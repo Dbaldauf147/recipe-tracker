@@ -12,6 +12,7 @@ import { sortNewestFirst, formatDateAdded } from '../utils/ingredientDates.js';
 import { locationToRegion, getSeasonalIngredients } from '../utils/seasonal.js';
 import { BarcodeScanner } from './BarcodeScanner.jsx';
 import { CompositeIngredientBuilder } from './CompositeIngredientBuilder.jsx';
+import { IngredientDetailModal } from './IngredientDetailModal.jsx';
 import { ManualIngredientModal as ManualAddModal } from './ManualIngredientModal.jsx';
 import { searchUSDA, usdaNutrients, fmtVal } from '../utils/usda.js';
 import styles from './IngredientsPage.module.css';
@@ -181,6 +182,9 @@ export function IngredientsPage({ onClose, user, addFor = null, addForFood = nul
       return updated;
     });
   }, []);
+
+  // The ingredient popup: index into `rows` of the one that's open, or null.
+  const [detailIdx, setDetailIdx] = useState(null);
 
   const removeRow = useCallback((origIdx) => {
     setRows(prev => {
@@ -667,7 +671,16 @@ export function IngredientsPage({ onClose, user, addFor = null, addForFood = nul
                   {DISPLAY_KEYS.map(key => (
                     <React.Fragment key={key}>
                       <td style={{ width: getColWidth(key), minWidth: getColWidth(key) }}>
-                        {isAdmin ? (
+                        {key === 'ingredient' ? (
+                          <button
+                            type="button"
+                            className={styles.nameBtn}
+                            onClick={() => setDetailIdx(origIdx)}
+                            title="Open ingredient"
+                          >
+                            {row.ingredient || <span className={styles.nameBtnEmpty}>Unnamed — click to name</span>}
+                          </button>
+                        ) : isAdmin ? (
                           <input
                             className={styles.cellInput}
                             style={{ maxWidth: 'none' }}
@@ -757,6 +770,17 @@ export function IngredientsPage({ onClose, user, addFor = null, addForFood = nul
           onScan={handleBarcodeScan}
           onResult={() => {}}
           onClose={() => setShowBarcodeScanner(false)}
+        />
+      )}
+
+      {detailIdx !== null && rows[detailIdx] && (
+        <IngredientDetailModal
+          key={detailIdx}
+          row={rows[detailIdx]}
+          canEdit={isAdmin}
+          inSeason={isIngredientInSeason(rows[detailIdx].ingredient, seasonalSet)}
+          onChange={(key, value) => updateField(detailIdx, key, value)}
+          onClose={() => setDetailIdx(null)}
         />
       )}
 
