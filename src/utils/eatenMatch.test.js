@@ -58,3 +58,13 @@ test('the most recent date wins', () => {
   const map = new Map([[eatenKey('bananas'), '2026-07-01'], [eatenKey('banana'), '2026-07-20']]);
   assert.equal(lookupEatenDate('banana(s)', map), '2026-07-20');
 });
+
+// The reported bug: cherries suggested right after frozen cherries were eaten.
+test('how the food was sold or cut is ignored: frozen cherries are cherries', () => {
+  assert.equal(lookupEatenDate('cherries', ate('Frozen Cherries')), '2026-07-29');
+  assert.equal(lookupEatenDate('cherry(s)_frozen', ate('frozen cherries')), '2026-07-29');
+  assert.equal(lookupEatenDate('mango(s)', ate('organic sliced mango')), '2026-07-29');
+  assert.equal(lookupEatenDate('apricot(s)', ate('dried apricots')), null, 'dried fruit is a different purchase');
+  assert.equal(lookupEatenDate('potato', ate('sweet potato')), null);
+  assert.deepEqual(foodWords('frozen'), ['frozen'], 'a name of only state words is kept');
+});

@@ -24,6 +24,12 @@
 // matches a logged "black olives", and tracked `grapes_red` matches both a
 // logged "grapes" and a logged "red grapes".
 //
+// Words that say how a food was sold or cut rather than which food it is —
+// frozen, fresh, organic, sliced … (STATE_WORDS) — are dropped from both sides
+// first, so a logged "frozen cherries" is the tracked "cherries" having been
+// eaten. "Dried" is NOT one of them: dried cherries are a different thing to
+// buy. Keep the list in step with the phone app's src/utils/pantryAutoAdd.ts.
+//
 // The trade is recall: an ingredient written more loosely than the tracked name
 // ("kimchi, spicy") no longer matches, so Since reads higher than it might.
 // That's the safe direction to be wrong in — and one click on the row resets it.
@@ -38,9 +44,19 @@ function singular(w) {
   return w;
 }
 
+// How a food was sold or prepped, not which food it is. Compared after
+// singular(), so list the singular form.
+const STATE_WORDS = new Set([
+  'frozen', 'thawed', 'fresh', 'raw', 'ripe', 'organic', 'whole', 'sliced',
+  'diced', 'chopped', 'cubed', 'halved', 'pitted', 'seedless', 'peeled',
+  'unsweetened',
+]);
+
 /**
  * A food name as a set of comparable words: lowercased, "(s)" dropped,
- * punctuation and separators flattened to spaces, each word singularized.
+ * punctuation and separators flattened to spaces, each word singularized,
+ * STATE_WORDS removed (kept when they are all the name has, so nothing
+ * collapses to empty).
  * @param {string} name
  * @returns {string[]} unique words, sorted so word order never matters
  */
@@ -52,7 +68,8 @@ export function foodWords(name) {
     .split(' ')
     .filter(Boolean)
     .map(singular);
-  return [...new Set(words)].sort();
+  const food = words.filter(w => !STATE_WORDS.has(w));
+  return [...new Set(food.length ? food : words)].sort();
 }
 
 /**
