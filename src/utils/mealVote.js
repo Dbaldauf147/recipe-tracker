@@ -19,7 +19,7 @@
 // A ballot:
 //   { weekOf, createdAt, lastSentAt, cronSent,
 //     options: { breakfast: [option], 'lunch-dinner': [option] },
-//              option = { id, title, joanne?: 'yes'|'no', why?: string }
+//              option = { id, title, joanne?: 'yes'|'ok'|'no', why?: string }
 //     more:    [ { breakfast: [option], 'lunch-dinner': [option] } ]
 //              further rounds, added when someone replies with the
 //              "more meals" number; numbered after everything before them
@@ -111,13 +111,14 @@ export function weekLabel(weekOf) {
 }
 
 /**
- * Does Joanne like this recipe? 'yes', 'no' or '' (nobody has said).
+ * Does Joanne like this recipe? 'yes', 'ok' (she thinks it's OK), 'no' or ''
+ * (nobody has said).
  * The recipe's own `joanneLikes` field (set on the recipe pop-up and in the
  * mobile app) wins; failing that, its tags — "Joanne" is a yes and
  * "Not Joanne" a no, the same reading the Recipes list badge uses.
  */
 export function joanneVerdict(recipe) {
-  if (recipe?.joanneLikes === 'yes' || recipe?.joanneLikes === 'no') return recipe.joanneLikes;
+  if (['yes', 'ok', 'no'].includes(recipe?.joanneLikes)) return recipe.joanneLikes;
   let verdict = '';
   for (const t of [...(recipe?.customTags || []), ...(recipe?.tags || [])]) {
     const s = String(t || '').trim();
