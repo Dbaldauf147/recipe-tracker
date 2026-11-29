@@ -617,7 +617,7 @@ export function ShoppingListPage({ weeklyRecipes, weeklyServings = {}, getRecipe
         }
         if (!hit) return item;
         changed = true;
-        return { ...item, lastPurchased: today };
+        return { ...item, lastPurchased: today, lastPurchasedVia: 'reset' };
       });
       return { next, changed };
     }
