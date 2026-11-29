@@ -24,7 +24,7 @@ function sinceBg(days) {
   return `rgba(220, 38, 38, ${alpha.toFixed(2)})`;
 }
 
-export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title, subtitle, highlightNames, initialItems, eatenMap }) {
+export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title, subtitle, highlightNames, initialItems, eatenMap, getEatenHistory }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -35,6 +35,14 @@ export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title
   // The season popup: { idx, anchorEl } — opened by clicking an item's name.
   const [seasonFor, setSeasonFor] = useState(null);
   const thisMonth = new Date().getMonth() + 1;
+  // When the open item was last eaten and in which meals — re-read when the
+  // log changes (eatenMap is rebuilt then).
+  const seasonName = seasonFor ? items[seasonFor.idx]?.ingredient : null;
+  const seasonHistory = useMemo(
+    () => (seasonName && getEatenHistory ? getEatenHistory(seasonName) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- eatenMap changing means the log did
+    [seasonName, getEatenHistory, eatenMap],
+  );
 
   const allIngredientNames = useMemo(() => {
     const db = loadIngredients() || [];
@@ -243,7 +251,7 @@ export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title
                             const el = e.currentTarget;
                             setSeasonFor(cur => (cur?.idx === i ? null : { idx: i, anchorEl: el }));
                           }}
-                          title="Choose the months this is on your list"
+                          title="Months on your list, and when you last ate it"
                         >
                           {item.ingredient}
                         </button>
@@ -281,6 +289,7 @@ export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title
               key={seasonFor.idx}
               anchorEl={seasonFor.anchorEl}
               item={items[seasonFor.idx]}
+              history={seasonHistory}
               onChange={months => setSeasonMonths(seasonFor.idx, months)}
               onClose={() => setSeasonFor(null)}
             />

@@ -7,7 +7,7 @@ import styles from './SeasonPopover.module.css';
 // when the food is naturally in season (utils/pantrySeasons.js). Portalled to
 // <body> with position: fixed next to the clicked name, so the grid widget's
 // scroll box can't clip it; it follows the name on scroll.
-export function SeasonPopover({ anchorEl, item, onChange, onClose }) {
+export function SeasonPopover({ anchorEl, item, history, onChange, onClose }) {
   const ref = useRef(null);
   const [style, setStyle] = useState(() => place(anchorEl));
   const closeRef = useRef(onClose);
@@ -111,6 +111,29 @@ export function SeasonPopover({ anchorEl, item, onChange, onClose }) {
           ? 'On the list all year.'
           : `On the list ${formatMonths(months)}${picked.has(nowMonth) ? '' : ' — skipped this month'}.`}
       </div>
+      {/* When it was last eaten, and in what (utils/pantryAutoAdd.js). */}
+      {Array.isArray(history) && (
+        <div className={styles.eaten}>
+          <div className={styles.label}>Last eaten</div>
+          {history.length === 0 ? (
+            <span className={styles.hint}>Not in any logged meal yet.</span>
+          ) : (
+            <>
+              <div className={styles.eatenWhen}>
+                <strong>{formatDay(history[0].date)}</strong> · {agoLabel(history[0].date)}
+              </div>
+              <ul className={styles.eatenList}>
+                {history.map(day => (
+                  <li key={day.date}>
+                    <span className={styles.eatenDate}>{formatDay(day.date)}</span>
+                    <span>{day.meals.map(m => (m.solo ? `${m.name} (on its own)` : m.name)).join(', ')}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
       <div className={styles.actions}>
         <button type="button" className={styles.done} onClick={onClose}>Done</button>
       </div>
@@ -119,12 +142,31 @@ export function SeasonPopover({ anchorEl, item, onChange, onClose }) {
   );
 }
 
+// 'YYYY-MM-DD' as a local day (new Date(str) would read it as UTC midnight).
+function localDay(key) {
+  const [y, m, d] = String(key).slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+function formatDay(key) {
+  const d = localDay(key);
+  if (isNaN(d)) return key;
+  const opts = { month: 'short', day: 'numeric' };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
+  return d.toLocaleDateString(undefined, opts);
+}
+function agoLabel(key) {
+  const now = new Date();
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - localDay(key)) / 86400000);
+  if (!(days >= 0)) return '';
+  return days === 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+}
+
 // Below the name, or above it when there isn't room; clamped to the screen.
 function place(el) {
   const rect = el.getBoundingClientRect();
   const width = Math.min(300, window.innerWidth - 32);
   const left = Math.max(16, Math.min(rect.left, window.innerWidth - width - 16));
-  const above = window.innerHeight - rect.bottom < 360 && rect.top > 360;
+  const above = window.innerHeight - rect.bottom < 480 && rect.top > 480;
   return {
     left,
     width,
