@@ -8,7 +8,7 @@
 //
 // The Air Fryer page asks exactly that question, to flag the food that's
 // actually coming into the house.
-import { eatenKey, lookupEatenDate } from './eatenMatch.js';
+import { eatenKey, isTrackedFood, lookupEatenDate } from './eatenMatch.js';
 import { inSeasonMonth } from './pantrySeasons.js';
 
 export function daysSinceDate(d) {
@@ -60,51 +60,90 @@ export function weeklyAutoPicks({ snacks, fruit, eatenMap, now = new Date(), ski
     .filter(Boolean);
 }
 
+function readDailyLog() {
+  try {
+    const log = JSON.parse(localStorage.getItem('sunday-daily-log') || '{}');
+    return log && typeof log === 'object' ? log : {};
+  } catch { return {}; }
+}
+
+// Every ingredient name one daily-log entry stands for.
+export function entryIngredientNames(entry, getRecipe) {
+  const names = [];
+  if (!entry) return names;
+  if (Array.isArray(entry.ingredientNutrition)) {
+    for (const ing of entry.ingredientNutrition) {
+      if (ing?.ingredient) names.push(ing.ingredient);
+    }
+  }
+  // Always also pull the recipe's current ingredient list (even when
+  // ingredientNutrition was stored at log time) — the stored list may be
+  // stale, and the recipe itself may have been updated since.
+  if (entry.recipeId && typeof getRecipe === 'function') {
+    const r = getRecipe(entry.recipeId);
+    if (r && Array.isArray(r.ingredients)) {
+      for (const ing of r.ingredients) {
+        if (ing?.ingredient) names.push(ing.ingredient);
+      }
+    }
+  }
+  // A food logged on its own ("Log ingredient", a quick snack) IS the
+  // ingredient. These are stored as `ingredientName`; this used to read only
+  // `mealName`, which no entry carries, so a snack logged by itself never
+  // counted as eaten.
+  if (entry.type === 'custom') {
+    const solo = entry.ingredientName || (names.length === 0 ? entry.mealName : '');
+    if (solo) names.push(solo);
+  }
+  // Custom-meal entries can also store their own ingredient list.
+  if (Array.isArray(entry.ingredients)) {
+    for (const ing of entry.ingredients) {
+      if (typeof ing === 'string') names.push(ing);
+      else if (ing?.ingredient) names.push(ing.ingredient);
+    }
+  }
+  return names;
+}
+
 // Build a map of normalized-ingredient-name → ISO date of the most recent
 // daily-log entry that included that ingredient. Used by the Snacks widget
 // to show "days since last eaten".
-export function buildIngredientEatenMap(getRecipe) {
+export function buildIngredientEatenMap(getRecipe, log = readDailyLog()) {
   const map = new Map();
-  let log;
-  try { log = JSON.parse(localStorage.getItem('sunday-daily-log') || '{}'); } catch { return map; }
   if (!log || typeof log !== 'object') return map;
   const dates = Object.keys(log).sort(); // ascending so later overwrites earlier
   for (const date of dates) {
-    const entries = log[date]?.entries || [];
-    for (const entry of entries) {
-      const names = [];
-      if (Array.isArray(entry.ingredientNutrition)) {
-        for (const ing of entry.ingredientNutrition) {
-          if (ing?.ingredient) names.push(ing.ingredient);
-        }
-      }
-      // Always also pull the recipe's current ingredient list (even when
-      // ingredientNutrition was stored at log time) — the stored list may be
-      // stale, and the recipe itself may have been updated since.
-      if (entry.recipeId && typeof getRecipe === 'function') {
-        const r = getRecipe(entry.recipeId);
-        if (r && Array.isArray(r.ingredients)) {
-          for (const ing of r.ingredients) {
-            if (ing?.ingredient) names.push(ing.ingredient);
-          }
-        }
-      }
-      if (names.length === 0 && entry.type === 'custom' && entry.mealName) {
-        names.push(entry.mealName);
-      }
-      // Custom-meal entries can also store their own ingredient list.
-      if (Array.isArray(entry.ingredients)) {
-        for (const ing of entry.ingredients) {
-          if (typeof ing === 'string') names.push(ing);
-          else if (ing?.ingredient) names.push(ing.ingredient);
-        }
-      }
-      for (const n of names) {
+    for (const entry of log[date]?.entries || []) {
+      for (const n of entryIngredientNames(entry, getRecipe)) {
         const key = eatenKey(n);
-        if (!key) continue;
-        map.set(key, date); // dates are iterated ascending → last-write-wins = latest
+        if (key) map.set(key, date); // ascending → last-write-wins = latest
       }
     }
   }
   return map;
+}
+
+/**
+ * When a tracked Snacks / Fruit item was eaten and in which meals, newest day
+ * first — the "Last eaten" block of the item's popup. A food logged by itself
+ * is its own "meal", flagged `solo`.
+ * @returns {{ date: string, meals: { name: string, solo: boolean }[] }[]}
+ */
+export function ingredientEatenHistory(trackedName, getRecipe, { log = readDailyLog(), limit = 5 } = {}) {
+  const out = [];
+  if (!log || typeof log !== 'object') return out;
+  for (const date of Object.keys(log).sort().reverse()) {
+    const meals = [];
+    for (const entry of log[date]?.entries || []) {
+      if (!entryIngredientNames(entry, getRecipe).some(n => isTrackedFood(trackedName, n))) continue;
+      const recipe = entry.recipeId && typeof getRecipe === 'function' ? getRecipe(entry.recipeId) : null;
+      const mealName = entry.recipeName || recipe?.title || entry.mealName;
+      const name = String(mealName || entry.ingredientName || 'Untitled meal').trim();
+      const solo = !mealName && !!entry.ingredientName;
+      if (!meals.some(m => m.name.toLowerCase() === name.toLowerCase())) meals.push({ name, solo });
+    }
+    if (meals.length) out.push({ date, meals });
+    if (out.length >= limit) break;
+  }
+  return out;
 }

@@ -2,7 +2,7 @@ import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { ShoppingList } from './ShoppingList';
 import { GroceryStaples } from './GroceryStaples';
 import { PantryList } from './PantryList';
-import { findTopSince, buildIngredientEatenMap } from '../utils/pantryAutoAdd';
+import { findTopSince, buildIngredientEatenMap, ingredientEatenHistory } from '../utils/pantryAutoAdd';
 import { lastShoppingListExtras } from '../utils/shoppingHistory';
 import { openAutoIndex } from '../utils/shoppingListAutoSave';
 import { todayKey } from '../utils/localDate';
@@ -161,6 +161,7 @@ export function ShoppingListPage({ weeklyRecipes, weeklyServings = {}, getRecipe
   // Map of normalized ingredient → most-recent date eaten. Rebuilt when the
   // daily log changes on disk (or when another device syncs).
   const [eatenMap, setEatenMap] = useState(() => buildIngredientEatenMap(getRecipe));
+  const getEatenHistory = useCallback(name => ingredientEatenHistory(name, getRecipe), [getRecipe]);
   useEffect(() => {
     function rebuild() { setEatenMap(buildIngredientEatenMap(getRecipe)); }
     window.addEventListener('firestore-sync', rebuild);
@@ -925,6 +926,7 @@ export function ShoppingListPage({ weeklyRecipes, weeklyServings = {}, getRecipe
                     highlightNames={pantryMatchedItems.names}
                     initialItems={DEFAULT_SNACKS}
                     eatenMap={eatenMap}
+                    getEatenHistory={getEatenHistory}
                     hideHeader
                   />
                 </div>
@@ -944,6 +946,7 @@ export function ShoppingListPage({ weeklyRecipes, weeklyServings = {}, getRecipe
                     highlightNames={pantryMatchedItems.names}
                     initialItems={DEFAULT_FRUITS}
                     eatenMap={eatenMap}
+                    getEatenHistory={getEatenHistory}
                     hideHeader
                   />
                 </div>

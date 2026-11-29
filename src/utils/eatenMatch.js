@@ -117,3 +117,12 @@ export function lookupEatenDate(trackedName, eatenMap) {
   }
   return best;
 }
+
+/**
+ * Is this one logged ingredient the tracked item? Same rule as lookupEatenDate,
+ * for callers walking the log entry by entry.
+ */
+export function isTrackedFood(trackedName, loggedName) {
+  const key = eatenKey(loggedName);
+  return !!key && lookupEatenDate(trackedName, new Map([[key, '1']])) != null;
+}
