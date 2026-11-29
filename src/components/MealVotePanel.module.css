@@ -126,12 +126,6 @@
   text-decoration: underline;
 }
 
-.rowNone .meal,
-.rowNone .mealGone {
-  font-weight: 400;
-  color: var(--color-text-muted);
-}
-
 .chips {
   display: inline-flex;
   flex-wrap: wrap;

@@ -73,32 +73,40 @@ export function MealVotePanel({
                 ))}
               </p>
               <div className={styles.columns}>
-                {SUGGEST_CATEGORIES.map(cat => (
-                  <div key={cat} className={styles.column}>
-                    <div className={styles.columnLabel}>{MEAL_VOTE_COLUMN_LABEL[cat]}</div>
-                    {(tally.columns[cat] || []).length === 0 && <p className={styles.empty}>None offered.</p>}
-                    <ul className={styles.list}>
-                      {(tally.columns[cat] || []).map(row => {
-                        const known = !recipeIds || recipeIds.has(row.id);
-                        return (
-                          <li key={row.id} className={`${styles.row}${row.voters.length ? '' : ` ${styles.rowNone}`}`}>
-                            {known
-                              ? <button className={styles.meal} onClick={() => onSelect?.(row.id)}>{row.title}</button>
-                              : <span className={styles.mealGone}>{row.title}</span>}
-                            <span className={styles.chips}>
-                              {row.voters.map(name => <span key={name} className={styles.chip}>{name}</span>)}
-                            </span>
-                            {row.voters.length > 0 && known && onAddToWeek && (
-                              inWeek.has(row.id)
-                                ? <span className={styles.inWeek}>In this week</span>
-                                : <button className={styles.addBtn} onClick={() => onAddToWeek(row.id)}>Add to week</button>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                ))}
+                {SUGGEST_CATEGORIES.map(cat => {
+                  // Only the meals somebody picked: the rest of the ballot is
+                  // in the email, and listing it here buried the result.
+                  const offered = tally.columns[cat] || [];
+                  const picked = offered.filter(row => row.voters.length > 0);
+                  return (
+                    <div key={cat} className={styles.column}>
+                      <div className={styles.columnLabel}>{MEAL_VOTE_COLUMN_LABEL[cat]}</div>
+                      {picked.length === 0 && (
+                        <p className={styles.empty}>{offered.length === 0 ? 'None offered.' : 'No votes yet.'}</p>
+                      )}
+                      <ul className={styles.list}>
+                        {picked.map(row => {
+                          const known = !recipeIds || recipeIds.has(row.id);
+                          return (
+                            <li key={row.id} className={styles.row}>
+                              {known
+                                ? <button className={styles.meal} onClick={() => onSelect?.(row.id)}>{row.title}</button>
+                                : <span className={styles.mealGone}>{row.title}</span>}
+                              <span className={styles.chips}>
+                                {row.voters.map(name => <span key={name} className={styles.chip}>{name}</span>)}
+                              </span>
+                              {known && onAddToWeek && (
+                                inWeek.has(row.id)
+                                  ? <span className={styles.inWeek}>In this week</span>
+                                  : <button className={styles.addBtn} onClick={() => onAddToWeek(row.id)}>Add to week</button>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  );
+                })}
               </div>
             </>
           )}
