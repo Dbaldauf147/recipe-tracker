@@ -2,7 +2,7 @@ import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { ShoppingList } from './ShoppingList';
 import { GroceryStaples } from './GroceryStaples';
 import { PantryList } from './PantryList';
-import { findTopSince, buildIngredientEatenMap, ingredientEatenHistory } from '../utils/pantryAutoAdd';
+import { findTopSince, buildIngredientEatenMap, ingredientEatenHistory, markPurchased } from '../utils/pantryAutoAdd';
 import { lastShoppingListExtras } from '../utils/shoppingHistory';
 import { openAutoIndex } from '../utils/shoppingListAutoSave';
 import { todayKey } from '../utils/localDate';
@@ -617,7 +617,7 @@ export function ShoppingListPage({ weeklyRecipes, weeklyServings = {}, getRecipe
         }
         if (!hit) return item;
         changed = true;
-        return { ...item, lastPurchased: today, lastPurchasedVia: 'reset' };
+        return markPurchased(item, 'reset', today);
       });
       return { next, changed };
     }

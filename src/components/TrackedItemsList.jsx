@@ -3,7 +3,7 @@ import { auth } from '../firebase';
 import { saveField } from '../utils/firestoreSync';
 import { loadIngredients } from '../utils/ingredientsStore';
 import { lookupEatenDate } from '../utils/eatenMatch';
-import { sinceDriver } from '../utils/pantryAutoAdd';
+import { markPurchased, purchaseHistory, sinceDriver } from '../utils/pantryAutoAdd';
 import { cleanMonths, formatMonths, inSeasonMonth } from '../utils/pantrySeasons';
 import { SeasonPopover } from './SeasonPopover';
 import styles from './GroceryStaples.module.css';
@@ -97,21 +97,17 @@ export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title
       setAdding(false); setNewName(''); setNewQty(''); setNewMeas('');
       return;
     }
-    setItems(prev => [...prev, {
+    setItems(prev => [...prev, markPurchased({
       quantity: newQty.trim(),
       measurement: newMeas.trim(),
       ingredient: trimmed,
-      lastPurchased: new Date().toISOString(),
-      lastPurchasedVia: 'added',
-    }]);
+    }, 'added')]);
     setNewName(''); setNewQty(''); setNewMeas('');
     setAdding(false);
   }
 
   function bumpItem(idx) {
-    setItems(prev => prev.map((it, i) =>
-      i === idx ? { ...it, lastPurchased: new Date().toISOString(), lastPurchasedVia: 'manual' } : it
-    ));
+    setItems(prev => prev.map((it, i) => (i === idx ? markPurchased(it, 'manual') : it)));
   }
 
   function removeItem(idx) {
@@ -292,6 +288,7 @@ export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title
               anchorEl={seasonFor.anchorEl}
               item={items[seasonFor.idx]}
               history={seasonHistory}
+              marks={purchaseHistory(items[seasonFor.idx])}
               since={(() => {
                 const driver = sinceDriver(items[seasonFor.idx], eatenMap);
                 return { ...driver, days: daysSince(driver.date) };
