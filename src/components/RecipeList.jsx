@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { RecipeCard } from './RecipeCard';
 import { explainScoreTerm } from '../utils/suggestScoreExplain';
+import { recipeFrequency } from '../utils/recipeFrequency';
 import { loadStarterRecipes } from '../utils/starterRecipes';
 import { getUserKeyIngredients, normalize, recipeHasIngredient } from '../utils/keyIngredients';
 import { exportToCSV, importFromCSV, exportFullJSON } from '../utils/exportData';
@@ -1495,7 +1496,7 @@ export function RecipeList({
   );
 
   const passesFilters = (r) => {
-    const freq = r.frequency || 'common';
+    const freq = recipeFrequency(r);
     if (freq === 'retired') { if (!showRetired) return false; }
     else if (freq === 'rare') { if (!showRare) return false; }
     else if (freq === 'toTry') { if (!showToTry) return false; }
@@ -1716,7 +1717,7 @@ export function RecipeList({
     }));
     // Apply frequency filter
     available = available.filter(r => {
-      const freq = r.frequency || 'common';
+      const freq = recipeFrequency(r);
       if (freq === 'retired') return showRetired;
       if (freq === 'rare') return showRare;
       if (freq === 'common') return showCommon;
@@ -1838,7 +1839,7 @@ export function RecipeList({
 
     // Apply same filters as the recipe list
     let filtered = recipes.filter(r => {
-      const freq = r.frequency || 'common';
+      const freq = recipeFrequency(r);
       if (freq === 'retired') return showRetired;
       if (freq === 'rare') return showRare;
       if (freq === 'toTry') return showToTry || includeToTry;
@@ -1992,7 +1993,7 @@ export function RecipeList({
     const excluded = {};
     // Say WHICH thing leaves it out, so the recipe pop-up can tell you.
     const excludedReason = (r) => {
-      const freq = r.frequency || 'common';
+      const freq = recipeFrequency(r);
       if (freq === 'retired' && !showRetired) return 'retired';
       if (freq === 'rare' && !showRare) return 'rare';
       if (freq === 'toTry' && !(showToTry || includeToTry)) return 'toTry';

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useSyncExternalStore } from 'react';
+import { recipeFrequency } from '../utils/recipeFrequency';
 import { createPortal } from 'react-dom';
 import { NutritionPanel, PlateChart, MealScore } from './NutritionPanel';
 import { BarcodeScanner } from './BarcodeScanner';
@@ -496,7 +497,8 @@ function initFields(recipe) {
   return {
     title: recipe.title || '',
     category: recipe.category || 'lunch-dinner',
-    frequency: recipe.frequency || 'common',
+    // Normalised, so a recipe the phone saved as `to-try` shows as To Try here.
+    frequency: recipeFrequency(recipe),
     seasonOnly: recipe.seasonOnly || '',
     cuisineLegacy: isPresetCuisine ? cuisineVal : (cuisineVal ? 'other' : ''),
     customCuisine: (!isPresetCuisine && cuisineVal) ? cuisineVal : '',
