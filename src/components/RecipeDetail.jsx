@@ -643,7 +643,7 @@ export function RecipeDetail({ recipe, allTags = [], onSave, onDelete, onBack, o
 
   // Whether Joanne likes this recipe.
   //
-  // `joanneLikes` ('yes' | 'no' | absent) is the MOBILE app's existing field —
+  // `joanneLikes` ('yes' | 'ok' | 'no' | absent) is the MOBILE app's existing field —
   // its recipe screen has had this since before the web control existed. Same
   // field on purpose: a second one would mean answering the question twice,
   // once per device, with neither answer visible to the other.
@@ -2346,6 +2346,7 @@ export function RecipeDetail({ recipe, allTags = [], onSave, onDelete, onBack, o
                 className={[
                   styles.joanneChip,
                   joanne === 'yes' ? styles.joanneChipYes : '',
+                  joanne === 'ok' ? styles.joanneChipOk : '',
                   joanne === 'no' ? styles.joanneChipNo : '',
                 ].filter(Boolean).join(' ')}
               >
@@ -2358,6 +2359,7 @@ export function RecipeDetail({ recipe, allTags = [], onSave, onDelete, onBack, o
                 >
                   <option value="">Not said yet</option>
                   <option value="yes">Likes it</option>
+                  <option value="ok">Thinks it&apos;s OK</option>
                   <option value="no">Doesn&apos;t like it</option>
                 </select>
                 <span className={styles.joanneChipCaret} aria-hidden="true">▾</span>

@@ -210,6 +210,10 @@ test('weeks: newest is shown, oldest beyond the limit are pruned', () => {
 test('joanne: the recipe field wins, then the tags, and "Not Joanne" is a no', () => {
   assert.equal(joanneVerdict({ joanneLikes: 'yes', tags: ['Not Joanne'] }), 'yes');
   assert.equal(joanneVerdict({ joanneLikes: 'no', customTags: ['Joanne'] }), 'no');
+  // "Thinks it's OK" is her own answer too, so it beats the tags either way.
+  assert.equal(joanneVerdict({ joanneLikes: 'ok', tags: ['Not Joanne'] }), 'ok');
+  assert.equal(joanneVerdict({ joanneLikes: 'ok', customTags: ['Joanne'] }), 'ok');
+  assert.equal(joanneVerdict({ joanneLikes: 'maybe', customTags: ['Joanne'] }), 'yes');
   assert.equal(joanneVerdict({ customTags: ['Joanne'] }), 'yes');
   assert.equal(joanneVerdict({ tags: ['quick', 'Joanne approved'] }), 'yes');
   assert.equal(joanneVerdict({ tags: ['Joanne'], customTags: ['Not Joanne'] }), 'no');
