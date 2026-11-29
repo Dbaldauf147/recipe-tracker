@@ -28,6 +28,41 @@ export function effectiveDate(item, eatenMap) {
   return eaten || item.lastPurchased || null;
 }
 
+// How many bought marks an item keeps (purchaseLog), newest last.
+const PURCHASE_LOG_MAX = 30;
+const localDayKey = iso => {
+  const d = new Date(iso);
+  return isNaN(d) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/**
+ * Mark a tracked item bought now: sets lastPurchased / lastPurchasedVia and
+ * appends to its purchaseLog, which is what the popup's "Marked by hand" list
+ * shows. `via` is 'reset' (Reset Shopping List), 'manual' (a click on the
+ * Since number) or 'added'. One entry per local day — a second mark the same
+ * day replaces the first. An item marked before the log existed keeps that
+ * one earlier date as its first entry.
+ */
+export function markPurchased(item, via, nowIso = new Date().toISOString()) {
+  const log = Array.isArray(item.purchaseLog)
+    ? item.purchaseLog.filter(e => e?.date)
+    : (item.lastPurchased ? [{ date: item.lastPurchased, via: item.lastPurchasedVia || null }] : []);
+  const next = log.filter(e => localDayKey(e.date) !== localDayKey(nowIso));
+  next.push({ date: nowIso, via });
+  return { ...item, lastPurchased: nowIso, lastPurchasedVia: via, purchaseLog: next.slice(-PURCHASE_LOG_MAX) };
+}
+
+/**
+ * The days an item was marked bought, newest first, for the popup.
+ * @returns {{ date: string, via: string|null }[]}
+ */
+export function purchaseHistory(item, limit = 5) {
+  const log = Array.isArray(item?.purchaseLog) && item.purchaseLog.length
+    ? item.purchaseLog.filter(e => e?.date).map(e => ({ date: e.date, via: e.via || null }))
+    : (item?.lastPurchased ? [{ date: item.lastPurchased, via: item.lastPurchasedVia || null }] : []);
+  return log.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)).slice(0, limit);
+}
+
 /**
  * What the Since number counts from, for the item popup: whichever is later of
  * the last meal it was eaten in and the last time it was marked bought.

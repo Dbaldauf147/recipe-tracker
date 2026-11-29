@@ -7,7 +7,7 @@ import styles from './SeasonPopover.module.css';
 // when the food is naturally in season (utils/pantrySeasons.js). Portalled to
 // <body> with position: fixed next to the clicked name, so the grid widget's
 // scroll box can't clip it; it follows the name on scroll.
-export function SeasonPopover({ anchorEl, item, history, since, onChange, onClose }) {
+export function SeasonPopover({ anchorEl, item, history, marks, since, onChange, onClose }) {
   const ref = useRef(null);
   const [style, setStyle] = useState(() => place(anchorEl));
   const closeRef = useRef(onClose);
@@ -156,6 +156,26 @@ export function SeasonPopover({ anchorEl, item, history, since, onChange, onClos
           )}
         </div>
       )}
+      {/* Each day it was marked by hand rather than logged in a meal
+          (purchaseHistory). Kept from the day this list was added, so
+          earlier marks show only the most recent one. */}
+      {Array.isArray(marks) && (
+        <div className={styles.eaten}>
+          <div className={styles.label}>Marked by hand</div>
+          {marks.length === 0 ? (
+            <span className={styles.hint}>Never marked. Click its Since number to mark it today.</span>
+          ) : (
+            <ul className={styles.eatenList}>
+              {marks.map(m => (
+                <li key={m.date}>
+                  <span className={styles.eatenDate}>{formatDay(m.date)}</span>
+                  <span>{MARK_VIA[m.via] || MARK_VIA.unknown}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <div className={styles.actions}>
         <button type="button" className={styles.done} onClick={onClose}>Done</button>
       </div>
@@ -170,6 +190,13 @@ const BOUGHT_VIA = {
   manual: 'Marked bought by a click on its Since number.',
   added: 'When it was added to this list.',
   unknown: 'When it was marked bought: the shopping list was reset with it on the list, its Since number was clicked, or it was added.',
+};
+
+const MARK_VIA = {
+  reset: 'Shopping list reset',
+  manual: 'Since number clicked',
+  added: 'Added to this list',
+  unknown: 'Marked (cause not recorded)',
 };
 
 // 'YYYY-MM-DD' as a local day (new Date(str) would read it as UTC midnight);
@@ -202,7 +229,7 @@ function place(el) {
   const rect = el.getBoundingClientRect();
   const width = Math.min(300, window.innerWidth - 32);
   const left = Math.max(16, Math.min(rect.left, window.innerWidth - width - 16));
-  const above = window.innerHeight - rect.bottom < 560 && rect.top > 560;
+  const above = window.innerHeight - rect.bottom < 620 && rect.top > 620;
   return {
     left,
     width,

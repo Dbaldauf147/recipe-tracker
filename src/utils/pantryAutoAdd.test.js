@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildIngredientEatenMap, ingredientEatenHistory, sinceDriver } from './pantryAutoAdd.js';
+import {
+  buildIngredientEatenMap, ingredientEatenHistory, markPurchased, purchaseHistory, sinceDriver,
+} from './pantryAutoAdd.js';
 import { lookupEatenDate } from './eatenMatch.js';
 
 const recipes = { r1: { title: 'Cherry Smoothie', ingredients: [{ ingredient: 'frozen cherries' }, { ingredient: 'banana' }] } };
@@ -53,4 +55,30 @@ test('sinceDriver names whichever date the Since number counts from', () => {
   assert.equal(sinceDriver({ ingredient: 'cherries', lastPurchased: '2026-11-01T10:00:00.000Z' }, map).source, 'eaten');
   assert.deepEqual(sinceDriver({ ingredient: 'kiwi' }, map),
     { source: null, date: null, eaten: null, purchased: null, via: null });
+});
+
+test('markPurchased keeps a log of the days an item was marked', () => {
+  // Marked once before the log existed: that date becomes the first entry.
+  let item = { ingredient: 'brussel sprouts', lastPurchased: '2026-11-20T15:00:00.000Z' };
+  assert.deepEqual(purchaseHistory(item), [{ date: '2026-11-20T15:00:00.000Z', via: null }]);
+
+  item = markPurchased(item, 'manual', '2026-11-25T15:00:00.000Z');
+  item = markPurchased(item, 'manual', '2026-11-28T15:00:00.000Z');
+  item = markPurchased(item, 'reset', '2026-11-28T16:00:00.000Z'); // same day: replaces
+  assert.equal(item.lastPurchased, '2026-11-28T16:00:00.000Z');
+  assert.equal(item.lastPurchasedVia, 'reset');
+  assert.deepEqual(purchaseHistory(item), [
+    { date: '2026-11-28T16:00:00.000Z', via: 'reset' },
+    { date: '2026-11-25T15:00:00.000Z', via: 'manual' },
+    { date: '2026-11-20T15:00:00.000Z', via: null },
+  ]);
+  assert.equal(purchaseHistory(item, 1).length, 1);
+  assert.deepEqual(purchaseHistory({ ingredient: 'kiwi' }), []);
+});
+
+test('markPurchased caps the log', () => {
+  let item = { ingredient: 'pear' };
+  for (let d = 1; d <= 40; d++) item = markPurchased(item, 'manual', new Date(2026, 0, d, 12).toISOString());
+  assert.equal(item.purchaseLog.length, 30);
+  assert.equal(item.purchaseLog.at(-1).date, item.lastPurchased);
 });
