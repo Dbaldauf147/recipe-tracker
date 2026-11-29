@@ -28,6 +28,22 @@ export function effectiveDate(item, eatenMap) {
   return eaten || item.lastPurchased || null;
 }
 
+/**
+ * What the Since number counts from, for the item popup: whichever is later of
+ * the last meal it was eaten in and the last time it was marked bought.
+ * `via` says what marked it bought — 'reset' (Reset Shopping List / "Did you
+ * shop?"), 'manual' (a click on the Since number) or 'added' (new to the
+ * list) — and is absent on dates written before that was recorded.
+ * @returns {{ source: 'eaten'|'purchased'|null, date: string|null, eaten: string|null, purchased: string|null, via: string|null }}
+ */
+export function sinceDriver(item, eatenMap) {
+  const eaten = lookupEatenDate(item?.ingredient, eatenMap);
+  const purchased = item?.lastPurchased || null;
+  const date = effectiveDate(item || {}, eatenMap);
+  const source = !date ? null : (date === eaten ? 'eaten' : 'purchased');
+  return { source, date, eaten, purchased, via: purchased ? item.lastPurchasedVia || null : null };
+}
+
 // Pick the item from `list` with the highest Since (never-touched items win).
 // Items you've scheduled for other months (`seasonMonths`, set from the
 // widget's popup — utils/pantrySeasons.js) sit this month out, and so does

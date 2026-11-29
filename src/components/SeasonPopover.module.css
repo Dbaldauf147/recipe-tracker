@@ -8,6 +8,8 @@
   border-radius: var(--radius-lg, 12px);
   box-shadow: var(--shadow-lift, 0 8px 24px rgba(0, 0, 0, 0.18));
   padding: 0.8rem;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 0.55rem;

@@ -3,6 +3,7 @@ import { auth } from '../firebase';
 import { saveField } from '../utils/firestoreSync';
 import { loadIngredients } from '../utils/ingredientsStore';
 import { lookupEatenDate } from '../utils/eatenMatch';
+import { sinceDriver } from '../utils/pantryAutoAdd';
 import { cleanMonths, formatMonths, inSeasonMonth } from '../utils/pantrySeasons';
 import { SeasonPopover } from './SeasonPopover';
 import styles from './GroceryStaples.module.css';
@@ -101,6 +102,7 @@ export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title
       measurement: newMeas.trim(),
       ingredient: trimmed,
       lastPurchased: new Date().toISOString(),
+      lastPurchasedVia: 'added',
     }]);
     setNewName(''); setNewQty(''); setNewMeas('');
     setAdding(false);
@@ -108,7 +110,7 @@ export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title
 
   function bumpItem(idx) {
     setItems(prev => prev.map((it, i) =>
-      i === idx ? { ...it, lastPurchased: new Date().toISOString() } : it
+      i === idx ? { ...it, lastPurchased: new Date().toISOString(), lastPurchasedVia: 'manual' } : it
     ));
   }
 
@@ -251,7 +253,7 @@ export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title
                             const el = e.currentTarget;
                             setSeasonFor(cur => (cur?.idx === i ? null : { idx: i, anchorEl: el }));
                           }}
-                          title="Months on your list, and when you last ate it"
+                          title="Months on your list, when you last ate it, and what Days Since counts from"
                         >
                           {item.ingredient}
                         </button>
@@ -290,6 +292,10 @@ export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title
               anchorEl={seasonFor.anchorEl}
               item={items[seasonFor.idx]}
               history={seasonHistory}
+              since={(() => {
+                const driver = sinceDriver(items[seasonFor.idx], eatenMap);
+                return { ...driver, days: daysSince(driver.date) };
+              })()}
               onChange={months => setSeasonMonths(seasonFor.idx, months)}
               onClose={() => setSeasonFor(null)}
             />

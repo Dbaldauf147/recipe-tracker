@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildIngredientEatenMap, ingredientEatenHistory } from './pantryAutoAdd.js';
+import { buildIngredientEatenMap, ingredientEatenHistory, sinceDriver } from './pantryAutoAdd.js';
 import { lookupEatenDate } from './eatenMatch.js';
 
 const recipes = { r1: { title: 'Cherry Smoothie', ingredients: [{ ingredient: 'frozen cherries' }, { ingredient: 'banana' }] } };
@@ -39,4 +39,18 @@ test('history honours the limit and is empty for food never logged', () => {
   assert.equal(ingredientEatenHistory('cherries', getRecipe, { log, limit: 1 }).length, 1);
   assert.deepEqual(ingredientEatenHistory('kiwi', getRecipe, { log }), []);
   assert.deepEqual(ingredientEatenHistory('cherries', getRecipe, { log: null }), []);
+});
+
+test('sinceDriver names whichever date the Since number counts from', () => {
+  const map = buildIngredientEatenMap(getRecipe, log); // cherries eaten 2026-11-24
+  assert.deepEqual(sinceDriver({ ingredient: 'cherries' }, map),
+    { source: 'eaten', date: '2026-11-24', eaten: '2026-11-24', purchased: null, via: null });
+  // Marked bought after it was last eaten: that's what Since counts from.
+  const bought = { ingredient: 'cherries', lastPurchased: '2026-11-29T10:00:00.000Z', lastPurchasedVia: 'reset' };
+  assert.deepEqual(sinceDriver(bought, map),
+    { source: 'purchased', date: bought.lastPurchased, eaten: '2026-11-24', purchased: bought.lastPurchased, via: 'reset' });
+  // Marked bought before it was last eaten: the meal wins.
+  assert.equal(sinceDriver({ ingredient: 'cherries', lastPurchased: '2026-11-01T10:00:00.000Z' }, map).source, 'eaten');
+  assert.deepEqual(sinceDriver({ ingredient: 'kiwi' }, map),
+    { source: null, date: null, eaten: null, purchased: null, via: null });
 });

@@ -7,7 +7,7 @@ import styles from './SeasonPopover.module.css';
 // when the food is naturally in season (utils/pantrySeasons.js). Portalled to
 // <body> with position: fixed next to the clicked name, so the grid widget's
 // scroll box can't clip it; it follows the name on scroll.
-export function SeasonPopover({ anchorEl, item, history, onChange, onClose }) {
+export function SeasonPopover({ anchorEl, item, history, since, onChange, onClose }) {
   const ref = useRef(null);
   const [style, setStyle] = useState(() => place(anchorEl));
   const closeRef = useRef(onClose);
@@ -111,6 +111,28 @@ export function SeasonPopover({ anchorEl, item, history, onChange, onClose }) {
           ? 'On the list all year.'
           : `On the list ${formatMonths(months)}${picked.has(nowMonth) ? '' : ' — skipped this month'}.`}
       </div>
+      {/* What the table's Since number counts from (sinceDriver). */}
+      {since && (
+        <div className={styles.eaten}>
+          <div className={styles.label}>Days since</div>
+          {since.source == null ? (
+            <span className={styles.hint}>— · never eaten in a logged meal or marked bought.</span>
+          ) : (
+            <>
+              <div className={styles.eatenWhen}>
+                <strong>{since.days ?? '—'}</strong> · counted from {formatDay(since.date)}
+                {agoLabel(since.date) ? ` (${agoLabel(since.date)})` : ''}
+              </div>
+              <span className={styles.hint}>
+                {since.source === 'eaten' ? 'When it was last eaten in a logged meal.' : BOUGHT_VIA[since.via] || BOUGHT_VIA.unknown}
+                {since.source === 'purchased' && since.eaten
+                  ? ` That is later than the last meal it was in (${formatDay(since.eaten)}), so it wins.`
+                  : ''}
+              </span>
+            </>
+          )}
+        </div>
+      )}
       {/* When it was last eaten, and in what (utils/pantryAutoAdd.js). */}
       {Array.isArray(history) && (
         <div className={styles.eaten}>
@@ -142,9 +164,23 @@ export function SeasonPopover({ anchorEl, item, history, onChange, onClose }) {
   );
 }
 
-// 'YYYY-MM-DD' as a local day (new Date(str) would read it as UTC midnight).
+// Why an item's "marked bought" date was set (TrackedItem.lastPurchasedVia).
+const BOUGHT_VIA = {
+  reset: 'Marked bought when the shopping list was reset — it was on that list.',
+  manual: 'Marked bought by a click on its Since number.',
+  added: 'When it was added to this list.',
+  unknown: 'When it was marked bought: the shopping list was reset with it on the list, its Since number was clicked, or it was added.',
+};
+
+// 'YYYY-MM-DD' as a local day (new Date(str) would read it as UTC midnight);
+// a full timestamp (a "marked bought" date) as the local day it happened on.
 function localDay(key) {
-  const [y, m, d] = String(key).slice(0, 10).split('-').map(Number);
+  const str = String(key);
+  if (str.length > 10) {
+    const t = new Date(str);
+    return new Date(t.getFullYear(), t.getMonth(), t.getDate());
+  }
+  const [y, m, d] = str.split('-').map(Number);
   return new Date(y, m - 1, d);
 }
 function formatDay(key) {
@@ -166,7 +202,7 @@ function place(el) {
   const rect = el.getBoundingClientRect();
   const width = Math.min(300, window.innerWidth - 32);
   const left = Math.max(16, Math.min(rect.left, window.innerWidth - width - 16));
-  const above = window.innerHeight - rect.bottom < 480 && rect.top > 480;
+  const above = window.innerHeight - rect.bottom < 560 && rect.top > 560;
   return {
     left,
     width,
