@@ -1747,7 +1747,7 @@ function App() {
   // same reason as the air fryer link above.
   const cookbook = cookbookShareRoute(window.location.pathname, window.location.search);
   if (cookbook !== null) {
-    return <CookbookPage token={cookbook.token} recipeId={cookbook.recipeId} />;
+    return <CookbookPage token={cookbook.token} recipeId={cookbook.recipeId} user={user} authLoading={loading} />;
   }
 
   if (loading || (user && !dataReady)) {

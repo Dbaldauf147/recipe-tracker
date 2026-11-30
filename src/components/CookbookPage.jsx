@@ -3,6 +3,8 @@ import { loadSharedCookbook } from '../utils/firestoreSync';
 import { displayMeasurement } from './SharedRecipePage';
 import shared from './SharedRecipePage.module.css';
 import styles from './CookbookPage.module.css';
+import { buildXlsx, downloadBlob, fileSafe } from '../utils/xlsx';
+import { recipeSheets, cookbookSheets } from '../utils/cookbookExport';
 
 const CATEGORIES = [
   { key: 'breakfast', label: 'Breakfast' },
@@ -33,6 +35,31 @@ function Photo({ src, className, alt = '', eager = false, fallback = null }) {
   );
 }
 
+/** Build and download a workbook; the button shows progress while it builds. */
+function ExportButton({ sheets, filename, label = 'Export to Excel' }) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function run() {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      downloadBlob(await buildXlsx(sheets()), `${fileSafe(filename)}.xlsx`);
+    } catch (err) {
+      console.error('cookbook export:', err);
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button type="button" className={styles.actionBtn} onClick={run} disabled={busy}>
+      <span className={styles.actionIcon} aria-hidden="true">⤓</span>
+      {busy ? 'Preparing…' : failed ? 'Export failed — try again' : label}
+    </button>
+  );
+}
+
 const categoryLabel = key => CATEGORIES.find(c => c.key === key)?.label || 'Other';
 
 /**
@@ -45,7 +72,7 @@ const categoryLabel = key => CATEGORIES.find(c => c.key === key)?.label || 'Othe
  * Opening a recipe pushes /cookbook/<token>/<id>, so the back button returns
  * to the index and a single recipe can be linked to directly.
  */
-export function CookbookPage({ token, recipeId: initialRecipeId = '' }) {
+export function CookbookPage({ token, recipeId: initialRecipeId = '', user = null, authLoading = false }) {
   const [data, setData] = useState(null);
   const [status, setStatus] = useState(token ? 'loading' : 'missing');
   const [recipeId, setRecipeId] = useState(initialRecipeId);
@@ -150,14 +177,33 @@ export function CookbookPage({ token, recipeId: initialRecipeId = '' }) {
         </div>,
       );
     }
-    return frame(<RecipeView recipe={open} photo={photoUrl(token, open)} onBack={() => go('')} />);
+    return frame(
+      <RecipeView
+        recipe={open}
+        photo={photoUrl(token, open)}
+        onBack={() => go('')}
+        token={token}
+        sharedByName={sharedBy}
+        user={user}
+        authLoading={authLoading}
+      />,
+    );
   }
 
   return frame(
     <div className={styles.container}>
       <div className={styles.hero}>
         <h1 className={styles.bookTitle}>{bookTitle}</h1>
-        <p className={styles.count}>{recipes.length} {recipes.length === 1 ? 'recipe' : 'recipes'}</p>
+        <div className={styles.heroRow}>
+          <p className={styles.count}>{recipes.length} {recipes.length === 1 ? 'recipe' : 'recipes'}</p>
+          {recipes.length > 0 && (
+            <ExportButton
+              sheets={() => cookbookSheets(recipes)}
+              filename={bookTitle.replace('’', "'")}
+              label="Export cookbook to Excel"
+            />
+          )}
+        </div>
       </div>
 
       {recipes.length === 0 ? (
@@ -222,7 +268,27 @@ export function CookbookPage({ token, recipeId: initialRecipeId = '' }) {
   );
 }
 
-function RecipeView({ recipe, photo, onBack }) {
+function RecipeView({ recipe, photo, onBack, token, sharedByName, user, authLoading }) {
+  // idle | saving | added | exists | error
+  const [saveState, setSaveState] = useState('idle');
+
+  async function addToPrepDay() {
+    if (saveState === 'saving' || authLoading) return;
+    const opts = { token, sharedByName, photoUrl: photo };
+    const { addCookbookRecipe, addCookbookRecipeAfterLogin } = await import('../utils/cookbookSave');
+    if (!user) {
+      addCookbookRecipeAfterLogin(recipe, opts);
+      return;
+    }
+    setSaveState('saving');
+    try {
+      setSaveState(await addCookbookRecipe(user.uid, recipe, opts));
+    } catch (err) {
+      console.error('cookbook add:', err);
+      setSaveState('error');
+    }
+  }
+
   const steps = (recipe.instructions || '')
     .split('\n')
     .map(s => s.replace(/^\d+[.)]\s*/, '').trim())
@@ -246,6 +312,30 @@ function RecipeView({ recipe, photo, onBack }) {
           </a>
         )}
       </div>
+
+      <div className={styles.actions}>
+        {saveState === 'added' || saveState === 'exists' ? (
+          <span className={styles.added}>
+            ✓ {saveState === 'added' ? 'Added to your Prep Day' : 'Already in your recipes'}
+            {' · '}
+            <a href={window.location.origin}>Open Prep Day</a>
+          </span>
+        ) : (
+          <button
+            type="button"
+            className={styles.addBtn}
+            onClick={addToPrepDay}
+            disabled={saveState === 'saving' || authLoading}
+            title={user ? 'Save a copy of this recipe to your recipes' : 'Log in or sign up to save this recipe to your Prep Day'}
+          >
+            {saveState === 'saving' ? 'Adding…' : user ? '+ Add to my Prep Day' : '+ Add to my Prep Day (log in)'}
+          </button>
+        )}
+        <ExportButton sheets={() => recipeSheets(recipe)} filename={recipe.title} />
+      </div>
+      {saveState === 'error' && (
+        <p className={styles.addError}>Couldn’t add it to your recipes. Check your connection and try again.</p>
+      )}
 
       {recipe.ingredients.length > 0 && (
         <div className={shared.section}>

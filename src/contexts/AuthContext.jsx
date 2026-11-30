@@ -232,15 +232,30 @@ export function AuthProvider({ children }) {
         // Add pending shared recipe to user's recipes after hydration
         if (pendingRecipe) {
           try {
+            // A recipe from a public cookbook carries its photo url along
+            // (see cookbookSave.js); it isn't part of the recipe itself.
+            const { _photoUrl: pendingPhotoUrl, ...recipeFields } = pendingRecipe;
             const newRecipe = {
-              ...pendingRecipe,
+              ...recipeFields,
               id: crypto.randomUUID(),
               createdAt: new Date().toISOString(),
             };
             const existing = JSON.parse(localStorage.getItem('recipe-tracker-recipes') || '[]');
-            const next = [newRecipe, ...existing];
-            localStorage.setItem('recipe-tracker-recipes', JSON.stringify(next));
-            saveField(firebaseUser.uid, 'recipes', next);
+            // Pressing "Add to my Prep Day" on a recipe you already added (or
+            // your own, from your own cookbook) shouldn't make a second copy.
+            const dup = recipeFields.fromRecipeId && existing.some(r => r && (
+              r.id === recipeFields.fromRecipeId
+              || (r.fromCookbook === recipeFields.fromCookbook && r.fromRecipeId === recipeFields.fromRecipeId)));
+            if (!dup) {
+              const next = [newRecipe, ...existing];
+              localStorage.setItem('recipe-tracker-recipes', JSON.stringify(next));
+              saveField(firebaseUser.uid, 'recipes', next);
+              if (pendingPhotoUrl) {
+                import('../utils/cookbookSave')
+                  .then(m => m.copyCookbookPhoto(pendingPhotoUrl, newRecipe.id, firebaseUser.uid))
+                  .catch(() => {});
+              }
+            }
           } catch {}
         }
 
