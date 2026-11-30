@@ -9,12 +9,13 @@
  * cookbook. What leaves this function is the allow-list in
  * lib/cookbookRecipes.js, never the raw recipe objects.
  *
- * Returns: { recipes, sharedByName }
+ * Returns: { recipes, sharedByName } — a recipe with a photo carries
+ * `photo: <version>`; the image itself is at /api/cookbook-photo.
  */
 
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { publicCookbookRecipes, deletedRecipeIds } from '../lib/cookbookRecipes.js';
+import { publicCookbookRecipes, deletedRecipeIds, attachPhotoVersions } from '../lib/cookbookRecipes.js';
 
 if (getApps().length === 0) {
   const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT
@@ -47,10 +48,17 @@ export default async function handler(req, res) {
     }
 
     const uid = String(link.createdBy);
-    const [userSnap, recipesSnap] = await Promise.all([
+    const [userSnap, recipesSnap, photoSnap] = await Promise.all([
       db.collection('users').doc(uid).get(),
       db.collection('users').doc(uid).collection('data').doc('recipes').get(),
+      // Which recipes have a photo — ids and update times only. select() with
+      // no fields leaves the image bytes (megabytes in total) on the server;
+      // the page fetches each one from /api/cookbook-photo.
+      db.collection('users').doc(uid).collection('mealImages').select().get()
+        .catch(err => { console.error('cookbook-share photos:', err); return null; }),
     ]);
+    const photoVersions = new Map();
+    photoSnap?.forEach(d => photoVersions.set(d.id, d.updateTime?.toMillis?.() || 1));
     const u = userSnap.exists ? (userSnap.data() || {}) : {};
     // Recipes live in users/{uid}/data/recipes; very old accounts still have
     // them on the user doc itself (see loadRecipesFromFirestore).
@@ -61,7 +69,7 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=86400');
 
     return res.status(200).json({
-      recipes: publicCookbookRecipes(raw, deletedRecipeIds(u)),
+      recipes: attachPhotoVersions(publicCookbookRecipes(raw, deletedRecipeIds(u)), photoVersions),
       sharedByName: String(link.createdByName || '').trim().slice(0, 80),
     });
   } catch (err) {

@@ -12,6 +12,27 @@ const CATEGORIES = [
   { key: 'drinks', label: 'Drinks' },
 ];
 const plural = (n, word) => `${n} ${word}${String(n).trim() === '1' ? '' : 's'}`;
+/** The url of a recipe's photo, or '' when it has none. */
+const photoUrl = (token, r) => (r?.photo
+  ? `/api/cookbook-photo?token=${encodeURIComponent(token)}&id=${encodeURIComponent(r.id)}&v=${r.photo}`
+  : '');
+
+/** An <img> that removes itself if the photo fails, rather than a broken icon. */
+function Photo({ src, className, alt = '', eager = false, fallback = null }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) return fallback;
+  return (
+    <img
+      className={className}
+      src={src}
+      alt={alt}
+      loading={eager ? 'eager' : 'lazy'}
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 const categoryLabel = key => CATEGORIES.find(c => c.key === key)?.label || 'Other';
 
 /**
@@ -90,6 +111,10 @@ export function CookbookPage({ token, recipeId: initialRecipeId = '' }) {
     return [...order, 'other'].filter(k => byCat.has(k)).map(k => ({ key: k, label: categoryLabel(k), recipes: byCat.get(k) }));
   }, [recipes, query, category]);
 
+  // Once any recipe has a photo every card gets a picture slot, so the grid
+  // stays even; a recipe without one shows its initial instead.
+  const anyPhotos = useMemo(() => recipes.some(r => r.photo), [recipes]);
+
   const presentCats = useMemo(
     () => CATEGORIES.filter(c => recipes.some(r => r.category === c.key)),
     [recipes],
@@ -125,7 +150,7 @@ export function CookbookPage({ token, recipeId: initialRecipeId = '' }) {
         </div>,
       );
     }
-    return frame(<RecipeView recipe={open} onBack={() => go('')} />);
+    return frame(<RecipeView recipe={open} photo={photoUrl(token, open)} onBack={() => go('')} />);
   }
 
   return frame(
@@ -173,6 +198,13 @@ export function CookbookPage({ token, recipeId: initialRecipeId = '' }) {
                       href={`/cookbook/${token}/${encodeURIComponent(r.id)}`}
                       onClick={e => { e.preventDefault(); go(r.id); }}
                     >
+                      {anyPhotos && (
+                        <Photo
+                          className={styles.thumb}
+                          src={photoUrl(token, r)}
+                          fallback={<span className={styles.thumbEmpty} aria-hidden="true">{r.title.charAt(0)}</span>}
+                        />
+                      )}
                       <span className={styles.cardTitle}>{r.title}</span>
                       <span className={styles.cardMeta}>
                         {[r.cuisine, r.servings && plural(r.servings, 'serving'), r.ingredients.length && plural(r.ingredients.length, 'ingredient')]
@@ -190,7 +222,7 @@ export function CookbookPage({ token, recipeId: initialRecipeId = '' }) {
   );
 }
 
-function RecipeView({ recipe, onBack }) {
+function RecipeView({ recipe, photo, onBack }) {
   const steps = (recipe.instructions || '')
     .split('\n')
     .map(s => s.replace(/^\d+[.)]\s*/, '').trim())
@@ -199,6 +231,7 @@ function RecipeView({ recipe, onBack }) {
   return (
     <div className={shared.container}>
       <button className={styles.back} onClick={onBack}>← All recipes</button>
+      <Photo className={styles.heroPhoto} src={photo} alt={recipe.title} eager />
       <div className={shared.header}>
         <h1 className={shared.title}>{recipe.title}</h1>
         <div className={shared.meta}>
