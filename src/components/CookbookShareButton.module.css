@@ -1,0 +1,84 @@
+.wrap { position: relative; flex: 0 0 auto; }
+
+.btn,
+.btnOn {
+  padding: 0.45rem 1rem;
+  border-radius: var(--radius-full, 999px);
+  font-size: var(--font-size-sm, 0.85rem);
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+}
+.btn:hover { color: var(--color-accent); border-color: var(--color-accent); }
+.btnOn {
+  color: var(--color-success);
+  background: var(--color-success-light);
+  border: 1px solid rgba(46, 125, 79, 0.28);
+}
+
+.panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  width: min(380px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 0.85rem 0.95rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-accent-subtle, var(--color-border));
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.14));
+}
+.title { font-size: 0.92rem; font-weight: 700; margin-bottom: 0.25rem; color: var(--color-text); }
+.blurb { margin: 0 0 0.6rem; font-size: 0.84rem; line-height: 1.5; color: var(--color-text-secondary); }
+
+.row { display: flex; gap: 0.4rem; }
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.6rem;
+  font-family: inherit;
+  font-size: 0.88rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+.input:focus { outline: none; border-color: var(--color-accent); }
+.copy {
+  flex: 0 0 auto;
+  padding: 0.5rem 0.9rem;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #fff;
+  background: var(--color-accent);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.copy:hover { background: var(--color-accent-hover); }
+
+.actions { display: flex; align-items: center; gap: 1rem; margin-top: 0.55rem; }
+.openLink { font-size: 0.82rem; font-weight: 600; color: var(--color-accent); text-decoration: none; }
+.openLink:hover { text-decoration: underline; }
+.off {
+  margin-left: auto;
+  padding: 0;
+  background: none;
+  border: none;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.off:hover { color: var(--color-danger); }
+.off:disabled { opacity: 0.5; cursor: default; }
+.error { margin-top: 0.5rem; font-size: 0.82rem; color: var(--color-danger); }
