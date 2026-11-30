@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { cookbookShareRoute } from './cookbookShareRoute.js';
 import { publicCookbookRecipes, deletedRecipeIds } from '../../lib/cookbookRecipes.js';
 
@@ -66,4 +67,22 @@ test('deletedRecipeIds reads both tombstone fields', () => {
     ['a', 'b'],
   );
   assert.deepEqual(deletedRecipeIds(undefined), []);
+});
+
+test('attachPhotoVersions marks only recipes that have a photo', async () => {
+  const { attachPhotoVersions } = await import('../../lib/cookbookRecipes.js');
+  const out = attachPhotoVersions([{ id: 'a' }, { id: 'b' }], new Map([['a', 1700000000000], ['zzz', 5]]));
+  assert.deepEqual(out, [{ id: 'a', photo: 1700000000000 }, { id: 'b' }]);
+  assert.deepEqual(attachPhotoVersions([{ id: 'a' }], { a: 0 }), [{ id: 'a', photo: 1 }]);
+});
+
+test('decodePhotoDataUrl accepts image data urls only', async () => {
+  const { decodePhotoDataUrl } = await import('../../lib/cookbookRecipes.js');
+  const jpeg = decodePhotoDataUrl('data:image/jpeg;base64,' + Buffer.from('hello').toString('base64'));
+  assert.equal(jpeg.type, 'image/jpeg');
+  assert.equal(jpeg.bytes.toString(), 'hello');
+  assert.equal(decodePhotoDataUrl('data:text/html;base64,PGI+'), null);
+  assert.equal(decodePhotoDataUrl('data:image/svg+xml;base64,PHN2Zz4='), null);
+  assert.equal(decodePhotoDataUrl('https://example.com/x.jpg'), null);
+  assert.equal(decodePhotoDataUrl(undefined), null);
 });
