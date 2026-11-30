@@ -2,10 +2,13 @@
    SharedRecipePage.module.css so a shared recipe and a shared cookbook look
    like the same product. */
 .container {
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 2rem 1.25rem;
+  /* Full width of the window: on a desktop the cookbook is a wall of photos,
+     and a 760px column left most of the screen empty. */
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2rem clamp(1rem, 3vw, 2.5rem);
 }
+
 
 .hero { margin-bottom: 1.25rem; }
 .bookTitle {
@@ -23,7 +26,9 @@
 }
 
 .search {
+  display: block;
   width: 100%;
+  max-width: 640px;    /* full-width page, but a search box 1800px wide reads as a banner */
   box-sizing: border-box;
   padding: 0.7rem 0.9rem;
   font: inherit;
