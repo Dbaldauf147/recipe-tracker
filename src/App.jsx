@@ -35,6 +35,8 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { SharedRecipePage } from './components/SharedRecipePage';
 import { AirFryerSharePage } from './components/AirFryerSharePage';
 import { airFryerShareRoute } from './utils/airFryerShareRoute';
+import { cookbookShareRoute } from './utils/cookbookShareRoute';
+import { CookbookPage } from './components/CookbookPage';
 import { GoalsPage } from './components/GoalsPage';
 import { SeasonalGuidePage } from './components/SeasonalGuidePage';
 import { AirFryerPage } from './components/AirFryerPage';
@@ -1739,6 +1741,13 @@ function App() {
   const airFryerToken = airFryerShareRoute(window.location.pathname, window.location.search);
   if (airFryerToken !== null) {
     return <AirFryerSharePage token={airFryerToken} />;
+  }
+
+  // The public cookbook — every recipe, no login. Before the auth gate for the
+  // same reason as the air fryer link above.
+  const cookbook = cookbookShareRoute(window.location.pathname, window.location.search);
+  if (cookbook !== null) {
+    return <CookbookPage token={cookbook.token} recipeId={cookbook.recipeId} />;
   }
 
   if (loading || (user && !dataReady)) {

@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { CookbookShareButton } from './CookbookShareButton';
 import { RecipeCard } from './RecipeCard';
 import { explainScoreTerm } from '../utils/suggestScoreExplain';
 import { recipeFrequency } from '../utils/recipeFrequency';
@@ -2197,6 +2198,7 @@ export function RecipeList({
         <button className={`${styles.addBtn} ${showAddTip ? styles.addBtnHighlight : ''}`} onClick={() => { onAdd(); setShowAddTip(false); }}>
           + Add New
         </button>
+        <CookbookShareButton user={user} />
         <div className={styles.searchWrap}>
           <input
             className={styles.topSearchInput}

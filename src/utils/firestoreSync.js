@@ -3178,6 +3178,62 @@ export async function loadSharedAirFryer(token) {
   return res.json();
 }
 
+/* ── Cookbook: one public link to all your recipes ── */
+
+// Same design as the air fryer link above: one stable token kept on the user
+// doc (a second press hands back the SAME url), and a pointer doc in
+// sharedLinks that /api/cookbook-share follows to read your recipes live.
+const COOKBOOK_TOKEN_FIELD = 'cookbookShareToken';
+const isToken = t => typeof t === 'string' && /^[A-Za-z0-9]{6,32}$/.test(t);
+
+/** The public link to your cookbook, creating it on first use. Returns the token. */
+export async function createCookbookShareLink(uid, createdByName = '') {
+  const existing = await loadField(uid, COOKBOOK_TOKEN_FIELD);
+  const pointer = {
+    kind: 'cookbook',
+    createdBy: uid,
+    createdByName: String(createdByName || '').trim(),
+    createdAt: new Date().toISOString(),
+  };
+  if (isToken(existing)) {
+    // Re-assert the pointer: heals a token whose doc was deleted elsewhere.
+    await setDoc(doc(db, 'sharedLinks', existing), pointer, { merge: true });
+    return existing;
+  }
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  let token = '';
+  for (const b of bytes) token += chars[b % chars.length];
+  await setDoc(doc(db, 'sharedLinks', token), pointer);
+  await saveField(uid, COOKBOOK_TOKEN_FIELD, token);
+  return token;
+}
+
+/** The existing token, or '' when the cookbook has never been shared. */
+export async function getCookbookShareToken(uid) {
+  const existing = await loadField(uid, COOKBOOK_TOKEN_FIELD);
+  return isToken(existing) ? existing : '';
+}
+
+/** Kill the link: pointer doc first (that's what stops every copy), then the token. */
+export async function revokeCookbookShareLink(uid) {
+  const token = await getCookbookShareToken(uid);
+  if (token) {
+    try { await deleteDoc(doc(db, 'sharedLinks', token)); } catch {}
+  }
+  await saveField(uid, COOKBOOK_TOKEN_FIELD, '');
+}
+
+/** Load a shared cookbook by token, for a visitor who is not signed in. */
+export async function loadSharedCookbook(token) {
+  if (!token) return null;
+  const res = await fetch(`/api/cookbook-share?token=${encodeURIComponent(token)}`);
+  if (res.status === 404 || res.status === 400) return null;
+  if (!res.ok) throw new Error(`cookbook-share ${res.status}`);
+  return res.json();
+}
+
 /* ── Login tracking ── */
 
 /**

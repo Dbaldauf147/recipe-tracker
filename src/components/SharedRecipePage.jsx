@@ -45,7 +45,7 @@ const PLURAL_UNITS = {
   teaspoon: 'teaspoons', teaspoons: 'teaspoons',
 };
 
-function displayMeasurement(measurement, ingredientName, qty) {
+export function displayMeasurement(measurement, ingredientName, qty) {
   if (!measurement) return '';
   const trimmed = measurement.trim();
   if (ingredientName) {
