@@ -47,6 +47,25 @@ function keyToUtc(key) {
   const [y, m, d] = key.split('-').map(Number);
   return Date.UTC(y, m - 1, d);
 }
+/**
+ * This week's meals count as eaten today: each key ingredient of a planned
+ * meal gets today's date, unless it already has a later one (a Week Plan day
+ * logged ahead). Adding a meal to the week therefore cools off its key
+ * ingredients in every other suggestion straight away, instead of only once
+ * the week is archived to Meal History. Shared by the live Suggested Meals
+ * ranking and the forecast below, so day 0 of the forecast stays that ranking.
+ * Mirrored in the app's src/utils/suggestForecast.ts.
+ */
+export function withPlannedIngredients(ingredientDates, plannedIngredients, today) {
+  const out = { ...(ingredientDates || {}) };
+  for (const keys of plannedIngredients || []) {
+    for (const k of keys || []) {
+      if (!out[k] || out[k] < today) out[k] = today;
+    }
+  }
+  return out;
+}
+
 export function addDaysKey(key, n) {
   const t = new Date(keyToUtc(key) + n * 86400000);
   return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
@@ -120,12 +139,15 @@ export function forecastSuggestion(snap, recipeId, { topN = SUGGEST_TOP_N, maxDa
   const today = snap.today;
   const wS = snap.weights?.staleness ?? 1;
   const wI = snap.weights?.ingredients ?? 1;
-  const ing = { ...(snap.ingredientDates || {}) };
   // This week's meals are as good as eaten: they sit out today and come back
   // tomorrow at the bottom, and their key ingredients count as eaten today.
+  const ing = withPlannedIngredients(
+    snap.ingredientDates,
+    snap.candidates.filter(c => c.planned).map(c => c.ingredients),
+    today,
+  );
   const state = snap.candidates.map((c, order) => {
     if (!c.planned) return { ...c, order };
-    for (const k of c.ingredients) ing[k] = today;
     return { ...c, order, lastCooked: today, availableFrom: addDaysKey(today, 1) };
   });
 

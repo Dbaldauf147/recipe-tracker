@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   forecastSuggestion, describeForecast, suggestPaceFromLog, addDaysKey, daysBetweenKeys, nextInSeasonKey, NEVER_DAYS,
+  withPlannedIngredients,
 } from './suggestForecast.js';
 
 const TODAY = '2026-10-17';
@@ -137,4 +138,25 @@ test('why a meal will not show up', () => {
   assert.equal(r.kind, 'not-soon');
   assert.ok(r.scoreNow < r.cutoff);
   assert.match(say(r), /scores/);
+});
+
+test("withPlannedIngredients dates this week's key ingredients today, keeping a later date", () => {
+  const out = withPlannedIngredients(
+    { chicken: '2026-09-01', rice: addDaysKey(TODAY, 2) },
+    [['chicken', 'rice'], ['salmon']],
+    TODAY,
+  );
+  assert.deepEqual(out, { chicken: TODAY, rice: addDaysKey(TODAY, 2), salmon: TODAY });
+});
+
+test('adding a meal to the week pushes down other meals sharing its key ingredients', () => {
+  // Two otherwise-equal meals; 'a' shares chicken with the planned meal.
+  const planned = cand('p', null, { planned: true, ingredients: ['chicken'] });
+  const a = cand('a', addDaysKey(TODAY, -30), { ingredients: ['chicken'] });
+  const b = cand('b', addDaysKey(TODAY, -30), { ingredients: ['tofu'] });
+  const dates = { chicken: addDaysKey(TODAY, -60), tofu: addDaysKey(TODAY, -60) };
+  assert.equal(forecastSuggestion(snap([a, b, planned], { ingredientDates: dates }), 'a', { topN: 1 }).kind, 'later');
+  assert.equal(forecastSuggestion(snap([a, b, planned], { ingredientDates: dates }), 'b', { topN: 1 }).kind, 'now');
+  // Without that meal in the week, 'a' ties with 'b' and wins on list order.
+  assert.equal(forecastSuggestion(snap([a, b], { ingredientDates: dates }), 'a', { topN: 1 }).kind, 'now');
 });
