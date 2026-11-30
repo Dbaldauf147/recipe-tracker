@@ -17,7 +17,7 @@ import {
   normalizeSuggestRequeues, requeueRecipe, laterDate, localDateKey,
 } from '../utils/suggestSkips';
 import {
-  publishSuggestionSnapshot, suggestPaceFromLog, nextInSeasonKey, forecastSuggestion,
+  publishSuggestionSnapshot, suggestPaceFromLog, nextInSeasonKey, forecastSuggestion, withPlannedIngredients,
 } from '../utils/suggestForecast';
 import { buildMealVoteSnapshot, normalizeMealVoteSettings } from '../utils/mealVote';
 import { publishMealVoteSnapshot } from '../utils/mealVoteStore';
@@ -412,7 +412,7 @@ export function WhySuggestedPanel({ item, onClose }) {
       detail: b.ingredientDetails.length === 0
         ? 'none of your key ingredients are in this recipe'
         : b.ingredientDetails
-          .map(i => `${i.label} ${i.days === 9999 ? '(never)' : `${i.days}d`}`)
+          .map(i => `${i.label} ${i.planned ? "(in this week's plan)" : i.days === 9999 ? '(never)' : `${i.days}d`}`)
           .join(', '),
       points: b.ingredientPoints,
       note: weightNote('ingredients', null),
@@ -1960,6 +1960,19 @@ export function RecipeList({
       }
     }
 
+    // This week's meals count as eaten today: adding a meal to the week puts
+    // its key ingredients in the eaten history now, so other meals built on
+    // them drop down straight away rather than once the week is archived.
+    const todayKey = localDateKey(new Date());
+    const plannedKeys = new Set();
+    const plannedIngredients = weeklyPlan.map(rid => {
+      const recipe = getRecipe(rid);
+      const keys = recipe ? userIngredients.map(k => normalize(k)).filter(k => recipeHasIngredient(recipe, k)) : [];
+      for (const k of keys) plannedKeys.add(k);
+      return keys;
+    });
+    Object.assign(ingredientDateMap, withPlannedIngredients(ingredientDateMap, plannedIngredients, todayKey));
+
     function daysSince(dateStr) {
       const then = new Date(dateStr + 'T00:00:00');
       const now = new Date();
@@ -1989,7 +2002,6 @@ export function RecipeList({
     // (utils/suggestForecast.js), so it gets the same inputs, for every meal
     // this list could offer — including the ones sitting out today (in this
     // week's plan, skipped, out of season) so they can come back.
-    const todayKey = localDateKey(new Date());
     const filteredIds = new Set(filtered.map(r => r.id));
     const excluded = {};
     // Say WHICH thing leaves it out, so the recipe pop-up can tell you.
@@ -2069,7 +2081,8 @@ export function RecipeList({
           const ingDays = ingDate ? daysSince(ingDate) : 9999;
           ingredientScore += ingDays;
           const label = keyIng.replace(/_/g, ' ');
-          ingredientDetails.push({ label, days: ingDays, lastEaten: ingDate || null });
+          const planned = plannedKeys.has(normKey) && ingDate === todayKey;
+          ingredientDetails.push({ label, days: ingDays, lastEaten: ingDate || null, planned });
           if (ingDays >= OVERDUE_DAYS) {
             neglectedIngredients.push(label);
           }
