@@ -58,9 +58,9 @@
 /* ── page frame ──────────────────────────────────────────────────────────── */
 
 .container {
-  max-width: 760px;
+  max-width: 1120px;
   margin: 0 auto;
-  padding: 1.25rem 1rem 4rem;
+  padding: 1rem 1rem 4rem;
 }
 
 .status {
@@ -84,16 +84,16 @@
   cursor: pointer;
 }
 
-.head { margin-bottom: 1rem; }
+.head { margin-bottom: 0.7rem; }
 .title {
   margin: 0;
-  font-size: 1.6rem;
+  font-size: 1.4rem;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
 .sub {
-  margin: 0.35rem 0 0;
-  font-size: 0.9rem;
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
   line-height: 1.45;
   color: var(--color-text-secondary, #4A5B6E);
 }
@@ -171,7 +171,7 @@
 
 /* ── the table itself ────────────────────────────────────────────────────── */
 
-.group { margin-top: 1.4rem; }
+.group { margin-top: 1rem; }
 .groupHead {
   display: flex;
   align-items: baseline;
@@ -191,28 +191,59 @@
   opacity: 0.8;
 }
 
+/* A grid of compact cards: one column on a phone, two or three on anything
+   wider, so a first screen shows a dozen-plus rows instead of four. */
 .list {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 0.45rem;
 }
 
 .row {
-  padding: 0.75rem 0.9rem;
+  padding: 0.5rem 0.75rem;
   background: var(--color-surface, #fff);
   border: 1px solid var(--color-border-light, #DDE6EE);
-  border-radius: 12px;
+  border-radius: 10px;
+}
+
+/* Name on the left, the answer on the right — one line for most rows. */
+.rowTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.75rem;
+}
+
+/* This week's food: the owner is cooking it, so it's lit up the way it is on
+   their own page. */
+.groupHeadWeek { color: var(--color-accent, #3B6B9C); }
+.rowWeek {
+  background: var(--color-accent-light, #EBF2F9);
+  border-color: var(--color-accent-subtle, #CFDFEE);
+  box-shadow: inset 3px 0 0 var(--color-accent, #3B6B9C);
+}
+.weekTag {
+  padding: 0.08rem 0.4rem;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #fff;
+  background: var(--color-accent, #3B6B9C);
+  border-radius: 4px;
+  white-space: nowrap;
 }
 
 .rowName {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 0.45rem;
-  font-size: 1.02rem;
+  gap: 0.4rem;
+  font-size: 0.98rem;
   font-weight: 650;
   line-height: 1.3;
 }
@@ -231,14 +262,13 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.5rem 0.9rem;
-  margin-top: 0.45rem;
+  gap: 0.3rem 0.7rem;
 }
 .temp {
   display: flex;
   align-items: baseline;
   gap: 0.35rem;
-  font-size: 1.45rem;
+  font-size: 1.2rem;
   font-weight: 700;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
@@ -255,7 +285,7 @@
   align-items: center;
   gap: 0.4rem;
   flex-wrap: wrap;
-  font-size: 0.95rem;
+  font-size: 0.9rem;
 }
 .legTime {
   font-weight: 700;
@@ -279,8 +309,8 @@
 .tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem 0.9rem;
-  margin-top: 0.5rem;
+  gap: 0.3rem 0.9rem;
+  margin-top: 0.35rem;
 }
 .tagGroup {
   display: flex;
@@ -314,8 +344,8 @@
 
 .timeNotes {
   list-style: none;
-  margin: 0.5rem 0 0;
-  padding: 0.45rem 0.6rem;
+  margin: 0.35rem 0 0;
+  padding: 0.35rem 0.55rem;
   background: var(--color-surface-alt, #EBF0F5);
   border-radius: 8px;
   font-size: 0.85rem;
@@ -326,10 +356,20 @@
 .timeNotes li + li { margin-top: 0.15rem; }
 
 .note {
-  margin: 0.5rem 0 0;
-  font-size: 0.87rem;
-  line-height: 1.5;
+  margin: 0.35rem 0 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
   color: var(--color-text-secondary, #4A5B6E);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  cursor: pointer;
+}
+.noteOpen {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
 }
 
 .foot {
@@ -341,7 +381,19 @@
 }
 
 @media (max-width: 420px) {
-  .container { padding: 1rem 0.75rem 3rem; }
-  .title { font-size: 1.35rem; }
-  .temp { font-size: 1.3rem; }
+  .container { padding: 0.75rem 0.75rem 3rem; }
+  .title { font-size: 1.25rem; }
+  .temp { font-size: 1.15rem; }
+  .list { grid-template-columns: 1fr; }
+  /* One swipeable row of chips instead of three wrapped lines above the food. */
+  .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-right: -0.75rem;
+    padding-right: 0.75rem;
+  }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: 0 0 auto; }
+  .sub { font-size: 0.8rem; }
 }

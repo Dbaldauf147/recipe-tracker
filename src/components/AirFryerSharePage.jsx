@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import GUIDE, {
   AIR_FRYER_CATEGORIES, AIR_FRYER_RULES, airFryerKey, toCelsius,
 } from '../data/airFryerGuide.js';
-import { mergeAirFryerGuide, cookLegs } from '../utils/airFryerRecipes';
+import { mergeAirFryerGuide, cookLegs, indexRecipesByGuide } from '../utils/airFryerRecipes';
 import { loadSharedAirFryer } from '../utils/firestoreSync';
 import styles from './AirFryerSharePage.module.css';
 
@@ -55,6 +55,18 @@ export function AirFryerSharePage({ token }) {
   const timeNotes = useMemo(() => data?.timeNotes || {}, [data]);
   const names = useMemo(() => data?.names || {}, [data]);
 
+  // Rows whose ingredient is in one of the owner's meals this week, matched by
+  // the same heuristic (and the same name links) the owner's page uses, so the
+  // two pages light up the same rows. The server sends only ingredient names,
+  // so they're wrapped here as one stand-in "recipe" for the matcher.
+  const weekKeys = useMemo(() => {
+    const ings = Array.isArray(data?.weekIngredients) ? data.weekIngredients : [];
+    if (ings.length === 0) return new Set();
+    const week = { id: 'week', ingredients: ings.map(ingredient => ({ ingredient })) };
+    const index = indexRecipesByGuide(rows, [week], new Set(['week']), names);
+    return new Set(Object.keys(index).filter(k => index[k].weekRecipes.length > 0));
+  }, [data, rows, names]);
+
   // The name the owner calls it, which is what they'd say out loud if you
   // asked them. The guide's own wording rides along in the search text so
   // looking up "chicken breast" still finds the row they call "cutlets".
@@ -88,9 +100,20 @@ export function AirFryerSharePage({ token }) {
   // Grouped by category, in the guide's own order. A stranger has no "this
   // week's shopping list" to sort by, so the shape of the page is the shape of
   // the food: all the chicken together, all the frozen things together.
+  //
+  // Except this week's food, which goes first under its own heading — that's
+  // what's actually in the owner's kitchen, and most likely what you were sent
+  // the link to look up.
+  const weekRows = useMemo(
+    () => visible
+      .filter(r => weekKeys.has(airFryerKey(r.name)))
+      .sort((a, b) => displayName(a).localeCompare(displayName(b))),
+    [visible, weekKeys, displayName],
+  );
   const groups = useMemo(() => {
     const byCat = new Map();
     for (const r of visible) {
+      if (weekKeys.has(airFryerKey(r.name))) continue;
       const c = r.cat || 'Other';
       if (!byCat.has(c)) byCat.set(c, []);
       byCat.get(c).push(r);
@@ -99,7 +122,7 @@ export function AirFryerSharePage({ token }) {
     return order
       .filter(c => byCat.has(c))
       .map(c => [c, byCat.get(c).sort((a, b) => displayName(a).localeCompare(displayName(b)))]);
-  }, [visible, liveCats, displayName]);
+  }, [visible, liveCats, displayName, weekKeys]);
 
   const sharedBy = (data?.sharedByName || '').trim();
 
@@ -190,7 +213,29 @@ export function AirFryerSharePage({ token }) {
             {query.trim() ? `Nothing for “${query.trim()}”.` : 'Nothing in this table yet.'}
           </div>
         ) : (
-          groups.map(([c, list]) => (
+          <>
+          {weekRows.length > 0 && (
+            <section className={`${styles.group} ${styles.groupWeek}`}>
+              <h2 className={`${styles.groupHead} ${styles.groupHeadWeek}`}>
+                {sharedBy ? `In ${sharedBy}’s meals this week` : 'In this week’s meals'}
+                <span className={styles.groupCount}>{weekRows.length}</span>
+              </h2>
+              <ul className={styles.list}>
+                {weekRows.map(row => (
+                  <Row
+                    key={airFryerKey(row.name)}
+                    row={row}
+                    name={displayName(row)}
+                    spices={spices[airFryerKey(row.name)] || []}
+                    oils={oils[airFryerKey(row.name)] || []}
+                    notes={timeNotes[airFryerKey(row.name)] || {}}
+                    thisWeek
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
+          {groups.map(([c, list]) => (
             <section key={c} className={styles.group}>
               <h2 className={styles.groupHead}>
                 {c}<span className={styles.groupCount}>{list.length}</span>
@@ -208,7 +253,8 @@ export function AirFryerSharePage({ token }) {
                 ))}
               </ul>
             </section>
-          ))
+          ))}
+          </>
         )}
 
         <p className={styles.foot}>
@@ -228,10 +274,14 @@ export function AirFryerSharePage({ token }) {
  * whoever opens this link is on a phone looking up exactly one thing, and a
  * seven-column table on a phone is how you end up reading 18 next to the wrong
  * name. The card puts the answer — temperature, then the cook as a sequence —
- * on its own line under the name, at a size that survives a kitchen.
+ * beside the name (wrapping under it when there's no room), compact enough
+ * that a first screen shows a good chunk of the table.
  */
-function Row({ row, name, spices, oils, notes }) {
+function Row({ row, name, spices, oils, notes, thisWeek = false }) {
   const legs = cookLegs(row);
+  // The note is clamped to two lines so more of the table fits on a screen;
+  // a tap opens the rest.
+  const [noteOpen, setNoteOpen] = useState(false);
   const min = Number(row.min) || 0;
   const max = Number(row.max) || 0;
   const single = !min || !max || min === max;
@@ -243,9 +293,11 @@ function Row({ row, name, spices, oils, notes }) {
   ].filter(Boolean);
 
   return (
-    <li className={styles.row}>
+    <li className={`${styles.row} ${thisWeek ? styles.rowWeek : ''}`}>
+      <div className={styles.rowTop}>
       <div className={styles.rowName}>
         {name}
+        {thisWeek && <span className={styles.weekTag}>This week</span>}
         {row.doneF ? <span className={styles.done}>done at {row.doneF}°F</span> : null}
       </div>
 
@@ -264,6 +316,7 @@ function Row({ row, name, spices, oils, notes }) {
               "22–26 min · NO FLIP ·  —" would just be a dangling mark. */}
           {legs.second && <span className={styles.legTime}>{legs.second}</span>}
         </span>
+      </div>
       </div>
 
       {(spices.length > 0 || oils.length > 0) && (
@@ -296,7 +349,13 @@ function Row({ row, name, spices, oils, notes }) {
       {/* The one thing that makes it come out right. Shown outright rather
           than behind a tap: the owner already knows it, a stranger doesn't,
           and it's the difference between crisp and pale. */}
-      {row.note && <p className={styles.note}>{row.note}</p>}
+      {row.note && (
+        <p
+          className={`${styles.note} ${noteOpen ? styles.noteOpen : ''}`}
+          onClick={() => setNoteOpen(v => !v)}
+          title={noteOpen ? undefined : 'Tap to read the whole note'}
+        >{row.note}</p>
+      )}
     </li>
   );
 }

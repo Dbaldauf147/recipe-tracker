@@ -14,11 +14,17 @@
  * app, so the response is an allow-list rather than a delete-list — a field
  * added to the doc next year must not silently become public.
  *
- * Returns: { rows, hidden, spices, oils, timeNotes, names, sharedByName }
+ * `weekIngredients` is the ingredient NAMES of the meals on the owner's plan
+ * this week (no titles, no ids — see lib/airFryerWeek.js), so the page can
+ * light up the rows they're actually cooking, the same way the owner's does.
+ *
+ * Returns: { rows, hidden, spices, oils, timeNotes, names, weekIngredients, sharedByName }
  */
 
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { weekIngredientNames } from '../lib/airFryerWeek.js';
+import { deletedRecipeIds } from '../lib/cookbookRecipes.js';
 
 if (getApps().length === 0) {
   const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT
@@ -113,8 +119,19 @@ export default async function handler(req, res) {
       return res.status(404).json({ error: 'Link not found or expired' });
     }
 
-    const userSnap = await db.collection('users').doc(String(link.createdBy)).get();
+    const uid = String(link.createdBy);
+    const [userSnap, recipesSnap] = await Promise.all([
+      db.collection('users').doc(uid).get(),
+      // Only for this week's highlight — a failure here costs the highlight,
+      // never the table.
+      db.collection('users').doc(uid).collection('data').doc('recipes').get()
+        .catch(err => { console.error('air-fryer-share recipes:', err); return null; }),
+    ]);
     const u = userSnap.exists ? (userSnap.data() || {}) : {};
+    // Recipes live in users/{uid}/data/recipes; very old accounts still have
+    // them on the user doc itself (same fallback as the cookbook link).
+    const sub = recipesSnap?.exists ? (recipesSnap.data()?.recipes || []) : [];
+    const recipes = sub.length > 0 ? sub : (Array.isArray(u.recipes) ? u.recipes : []);
 
     // A 30-minute CDN cache with a day of stale-while-revalidate: a link passed
     // round a family group chat is the same table for everyone who opens it,
@@ -130,6 +147,7 @@ export default async function handler(req, res) {
       oils: tagMap(u.airFryerOils),
       timeNotes: noteMap(u.airFryerTimeNotes),
       names: stringMap(u.airFryerLinks),
+      weekIngredients: weekIngredientNames(u.weeklyPlan, recipes, deletedRecipeIds(u)),
       sharedByName: String(link.createdByName || '').trim(),
     });
   } catch (err) {
