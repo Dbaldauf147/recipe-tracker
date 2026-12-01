@@ -18,7 +18,7 @@ import { StatusSelect } from './HabitStatusSelect';
 import { HabitStatusContext } from './habitStatusContext';
 import { effectiveStatusOptions, sanitizeStatusOptions, habitsByStatus, renameStatusOnHabits } from '../utils/habitStatusOptions';
 import { canonStatus, habitsWithStatus } from '../utils/habitStatusHistory';
-import { REFRESH_DAYS, advanceAutoRefresh, stampAutoStatusChanges, isRefreshRotation, refreshReturnKey, nextRefreshCandidate } from '../utils/habitAutoRefresh';
+import { REFRESH_DAYS, advanceAutoRefresh, stampAutoStatusChanges, isRefreshRotation, refreshReturnKey, refreshQueue, projectedRefreshStarts, REFRESH_WAVE2_SIZE } from '../utils/habitAutoRefresh';
 import { startQueue, dropInQueue, missingSetup, moveToNext, isWave2, wave2Seam } from '../utils/habitStartQueue';
 import {
   badHabitStats, badLongestStreak, badSecondStreak, badHabitTrend, streakCellLook, BAD_SILVER, BAD_GOLD, streakRangeLabel, recentDayKeys, cleanLabel, dayKeyOf, dateOfDayKey,
@@ -5231,7 +5231,7 @@ function shortDateOfKey(key) {
 }
 
 /** "Marked Oct 18" / "Refreshed Oct 18" on an Auto Review row. */
-function AutoSinceChip({ habit, nextUp }) {
+function AutoSinceChip({ habit, outKey }) {
   const since = (habit.autoSince || '').trim();
   const refreshed = habit.autoSinceHow === 'refreshed';
   const label = !since ? 'Date not recorded' : `${refreshed ? 'Refreshed' : 'Marked'} ${shortDateOfKey(since)}`;
@@ -5242,7 +5242,7 @@ function AutoSinceChip({ habit, nextUp }) {
       : `Marked automatic on ${shortDateOfKey(since)}`;
   return (
     <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-      {nextUp && <span title="Goes to the Current tab when the habit out refreshing comes back" style={{ ...cadenceTag, color: STATUS_COLOR[REFRESHING_STATUS], background: STATUS_COLOR[REFRESHING_STATUS] + '14' }}>Next refresh</span>}
+      {outKey && <span title={`Expected to go back to the Current tab for ${REFRESH_DAYS} days around then, if nothing changes`} style={{ ...cadenceTag, color: STATUS_COLOR[REFRESHING_STATUS], background: STATUS_COLOR[REFRESHING_STATUS] + '14' }}>Out ~{shortDateOfKey(outKey)}</span>}
       <span title={title} style={{ fontSize: '0.72rem', color: since ? 'var(--color-text-muted, #64748b)' : '#94a3b8', whiteSpace: 'nowrap' }}>{label}</span>
     </span>
   );
@@ -5274,9 +5274,26 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
   // Section labels only once there's a Wave 2 — otherwise the plain numbered list.
   const hasWave2 = queue.slice(1).some(isWave2);
 
+  // Auto Review is laid out like Not Started: the refresh rotation in the order
+  // it'll send habits back to Current — #1 next, then Wave 2 (the
+  // REFRESH_WAVE2_SIZE after it), then Later — and last, the automatic habits
+  // the rotation never picks (bad habits). No day key for the queue: one that
+  // landed today is only skipped for today, and its fresh date already puts it
+  // at the back of the line.
+  const isAuto = kind.id === 'autoreview';
+  const todayKey = dayKey(new Date());
+  const rotation = useMemo(() => (isAuto ? refreshQueue(habits, null) : []), [habits, isAuto]);
+  const outKeys = useMemo(() => (isAuto ? projectedRefreshStarts(habits, rotation, todayKey) : []), [habits, isAuto, rotation, todayKey]);
+
   // This kind's habits grouped by routine, routines in the canonical order.
   const groups = useMemo(() => {
     if (isQueue) return queue.length ? [['Up next', queue]] : [];
+    if (isAuto) {
+      const inRotation = new Set(rotation.map(h => h.id));
+      const rest = habits.filter(h => kind.matches(h) && !inRotation.has(h.id)).sort(compareByRoutine);
+      const list = [...rotation, ...rest];
+      return list.length ? [['Up next', list]] : [];
+    }
     const inBucket = habits.filter(h => kind.matches(h));
     const map = new Map();
     for (const h of inBucket) {
@@ -5289,13 +5306,11 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
       const ra = routineRank(a[0]), rb = routineRank(b[0]);
       return ra.typeOrder - rb.typeOrder || ra.dailyIdx - rb.dailyIdx || ra.num - rb.num || a[0].localeCompare(b[0]);
     });
-  }, [habits, kind, isQueue, queue]);
+  }, [habits, kind, isQueue, queue, isAuto, rotation]);
 
   const bucketCount = groups.reduce((n, [, list]) => n + list.length, 0);
   // The refresh rotation, shown on Auto Review only.
-  const isAuto = kind.id === 'autoreview';
   const outRefreshing = isAuto ? habits.find(isRefreshRotation) : null;
-  const nextUpId = isAuto ? nextRefreshCandidate(habits, dayKey(new Date()))?.id : null;
   const pending = kind.monthly ? groups.reduce((n, [, list]) => n + list.filter(h => (h[kind.confirmField] || '') !== currentMonth).length, 0) : 0;
   const flaggedCount = groups.reduce((n, [, list]) => n + list.filter(h => (h[kind.revisitField] || '').trim()).length, 0);
 
@@ -5365,7 +5380,7 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
           {outRefreshing
             ? <>“{outRefreshing.name || 'Untitled'}” is on the Current tab until {shortDateOfKey(refreshReturnKey(outRefreshing))}.</>
             : 'nothing out right now.'}
-          {' '}One automatic habit at a time goes back to Current (and your routines) for {REFRESH_DAYS} days — longest since it was marked or refreshed goes first.
+          {' '}One automatic habit at a time goes back to Current (and your routines) for {REFRESH_DAYS} days — longest since it was marked or refreshed goes first. #1 below is next; Wave 2 follows it, about {REFRESH_DAYS} days apart.
         </div>
       )}
 
@@ -5380,13 +5395,19 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
                 const canDrag = isQueue && !h.nextUp;
                 // #1 in the queue is the next habit to start — drawn as a card
                 // of its own so it stands out from the rest of the line.
-                const isNext = isQueue && idx === 0;
+                const inRotation = isAuto && idx < rotation.length;
+                const isNext = (isQueue || inRotation) && idx === 0;
                 const dropLine = isQueue && dragId && overId === h.id && dragId !== h.id;
                 // Wave 2: the habits lined up after the next one. A label opens
                 // Wave 2 and another opens "Later" where it ends.
                 const inWave2 = isQueue && !isNext && isWave2(h);
                 const prev = idx > 0 ? list[idx - 1] : null;
-                const waveLabel = !isQueue || !hasWave2 || isNext ? null
+                const waveLabel = isAuto
+                  ? (idx > 0 && idx === rotation.length ? 'Not in the rotation'
+                    : idx === 1 ? 'Wave 2 — after next'
+                    : idx === 1 + REFRESH_WAVE2_SIZE ? 'Later'
+                    : null)
+                  : !isQueue || !hasWave2 || isNext ? null
                   : inWave2 && (idx === 1 || !isWave2(prev)) ? 'Wave 2 — after next'
                   : !inWave2 && (idx === 1 || isWave2(prev)) ? 'Later'
                   : null;
@@ -5398,7 +5419,7 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
                 return (
                   <Fragment key={h.id}>
                   {waveLabel && (
-                    <div style={{ fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: waveLabel === 'Later' ? '#94a3b8' : '#7c3aed', margin: '6px 0 0 2px' }}>
+                    <div style={{ fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: waveLabel === 'Later' || waveLabel === 'Not in the rotation' ? '#94a3b8' : '#7c3aed', margin: '6px 0 0 2px' }}>
                       {waveLabel}
                     </div>
                   )}
@@ -5418,13 +5439,13 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
                   >
                     {isNext && (
                       <span style={{ flexBasis: '100%', fontSize: '0.68rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#b45309' }}>
-                        ★ Next habit to start
+                        {isAuto ? '★ Next habit to refresh' : '★ Next habit to start'}
                       </span>
                     )}
-                    {isQueue && (
+                    {(isQueue || inRotation) && (
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                        <span aria-hidden style={{ color: canDrag ? '#94a3b8' : 'transparent', fontSize: '0.95rem', lineHeight: 1, userSelect: 'none' }}>⠿</span>
-                        <span title={h.nextUp ? 'Starred: work on this next' : `#${idx + 1} in line`} style={{ minWidth: 26, height: 22, borderRadius: 999, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.74rem', fontWeight: 800, color: idx === 0 ? '#fff' : ACCENT, background: idx === 0 ? (h.nextUp ? '#d97706' : ACCENT) : ACCENT + '14' }}>
+                        {isQueue && <span aria-hidden style={{ color: canDrag ? '#94a3b8' : 'transparent', fontSize: '0.95rem', lineHeight: 1, userSelect: 'none' }}>⠿</span>}
+                        <span title={h.nextUp ? 'Starred: work on this next' : isAuto ? `#${idx + 1} in line for a refresh` : `#${idx + 1} in line`} style={{ minWidth: 26, height: 22, borderRadius: 999, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.74rem', fontWeight: 800, color: idx === 0 ? '#fff' : ACCENT, background: idx === 0 ? (h.nextUp ? '#d97706' : ACCENT) : ACCENT + '14' }}>
                           {h.nextUp ? '★1' : idx + 1}
                         </span>
                       </span>
@@ -5438,11 +5459,11 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
                     >
                       {h.name || <em style={{ color: '#aaa' }}>untitled</em>}
                     </button>
-                    {kind.showStatusSelect && (h.routine || '').trim() && <span style={routineTag} title="Routine">{(h.routine || '').trim()}</span>}
+                    {(kind.showStatusSelect || isAuto) && (h.routine || '').trim() && <span style={routineTag} title="Routine">{(h.routine || '').trim()}</span>}
                     {(h.cadence || '').trim() && <span style={cadenceTag}>{h.cadence}</span>}
                     {missing?.cadence && <span style={setupWarnTag} title="Set a tracking cadence (Daily / Weekly / …) in the habit popup">⚠ No cadence</span>}
                     {missing?.routine && <span style={setupWarnTag} title="Pick a routine in the habit popup">⚠ No routine</span>}
-                    {isAuto && <AutoSinceChip habit={h} nextUp={h.id === nextUpId} />}
+                    {isAuto && <AutoSinceChip habit={h} outKey={inRotation ? outKeys[idx] : ''} />}
                     {kind.showStatusSelect && (
                       <StatusSelect value={h.status} onChange={v => onUpdate(h.id, 'status', v)} />
                     )}

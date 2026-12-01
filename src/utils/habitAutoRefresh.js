@@ -43,20 +43,46 @@ export function refreshReturnKey(h) {
 }
 
 /**
- * Next Automatically habit in line for a refresh: never-dated ones first (they
- * predate this tracking, so they're the longest overdue), then oldest
- * `autoSince`. One that only landed on Auto Review today is never picked, so a
- * lone automatic habit doesn't bounce straight back out the day it returns.
+ * Every Automatically habit still waiting for a refresh, in the order the
+ * rotation will send them out — index 0 is the next one. Never-dated ones
+ * first (they predate this tracking, so they're the longest overdue), then
+ * oldest `autoSince`. One that only landed on Auto Review today is left out,
+ * so a lone automatic habit doesn't bounce straight back out the day it
+ * returns; bad habits never rotate.
  */
-export function nextRefreshCandidate(habits, todayKey) {
-  const pool = (habits || [])
+export function refreshQueue(habits, todayKey) {
+  return (habits || [])
     .map((h, i) => ({ h, i }))
-    .filter(({ h }) => status(h) === AUTO_STATUS && !isBadHabit(h) && (h.autoSince || '') !== todayKey);
-  pool.sort((a, b) =>
-    (a.h.autoSince || '').localeCompare(b.h.autoSince || '')
-    || (a.h.autoPromotedAt || '').localeCompare(b.h.autoPromotedAt || '')
-    || a.i - b.i);
-  return pool[0]?.h || null;
+    .filter(({ h }) => status(h) === AUTO_STATUS && !isBadHabit(h) && (h.autoSince || '') !== todayKey)
+    .sort((a, b) =>
+      (a.h.autoSince || '').localeCompare(b.h.autoSince || '')
+      || (a.h.autoPromotedAt || '').localeCompare(b.h.autoPromotedAt || '')
+      || a.i - b.i)
+    .map(({ h }) => h);
+}
+
+/** Next Automatically habit in line for a refresh (refreshQueue's #1), or null. */
+export function nextRefreshCandidate(habits, todayKey) {
+  return refreshQueue(habits, todayKey)[0] || null;
+}
+
+/** How many habits after the next one make up "Wave 2" on Auto Review. */
+export const REFRESH_WAVE2_SIZE = 2;
+
+/**
+ * 'YYYY-MM-DD' each habit in `queue` is expected to go out refreshing, if
+ * nothing is changed by hand: the next one leaves when the habit out now comes
+ * back (or today, when none is out), and each after it REFRESH_DAYS later.
+ */
+export function projectedRefreshStarts(habits, queue, todayKey) {
+  const out = (habits || []).find(isRefreshRotation);
+  const base = dateOf((out && refreshReturnKey(out)) || todayKey);
+  if (!base) return (queue || []).map(() => '');
+  return (queue || []).map((_, k) => {
+    const d = new Date(base);
+    d.setDate(d.getDate() + k * REFRESH_DAYS);
+    return keyOf(d);
+  });
 }
 
 /**
