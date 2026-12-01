@@ -32,6 +32,7 @@ import { ImportRecipePage } from './components/ImportRecipePage';
 import { LoginPage } from './components/LoginPage';
 import { OnboardingPage } from './components/OnboardingPage';
 import { AdminDashboard } from './components/AdminDashboard';
+import { ClaudeUsagePage } from './components/ClaudeUsagePage';
 import { SharedRecipePage } from './components/SharedRecipePage';
 import { AirFryerSharePage } from './components/AirFryerSharePage';
 import { airFryerShareRoute } from './utils/airFryerShareRoute';
@@ -1134,6 +1135,9 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
           {(!!ADMIN_UID && user?.uid === ADMIN_UID) && (
             <button className={styles.settingsMenuItem} onClick={() => { navigateTo('admin'); setSettingsOpen(false); }}>Admin Dashboard</button>
           )}
+          {user?.email === OWNER_EMAIL && (
+            <button className={styles.settingsMenuItem} onClick={() => { navigateTo('claude-usage'); setSettingsOpen(false); }}>Claude Usage</button>
+          )}
           {canView('history') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('history'); setSettingsOpen(false); }}>Meal History</button>}
           {canView('special-meals') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('special-meals'); setSettingsOpen(false); }}>Special Meals</button>}
           {canView('nutrient-search') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('nutrient-search'); setSettingsOpen(false); }}>Nutrient Search</button>}
@@ -1431,6 +1435,8 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
           />
         ) : view === 'features' ? (
           <FeaturesPage onClose={goBack} />
+        ) : view === 'claude-usage' && user?.email === OWNER_EMAIL ? (
+          <ClaudeUsagePage user={user} onClose={goBack} />
         ) : view === 'admin' ? (
           <AdminDashboard onClose={goBack} />
         ) : view === 'import' ? (
