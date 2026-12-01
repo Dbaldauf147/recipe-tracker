@@ -7,7 +7,7 @@ import {
   createAirFryerShareLink, getAirFryerShareToken, revokeAirFryerShareLink,
 } from '../utils/firestoreSync';
 import { indexRecipesByGuide, indexExtrasByGuide, rankIngredientsForGuide, bestIngredientForGuide, mergeAirFryerGuide, cookLegs, recentShoppingLists, hasMidCookStop, splitMinutes, normalizeRounds } from '../utils/airFryerRecipes';
-import { findTopSince, buildIngredientEatenMap } from '../utils/pantryAutoAdd';
+import { findTopSince, findTopSnack, buildIngredientEatenMap } from '../utils/pantryAutoAdd';
 import { lastShoppingListExtras } from '../utils/shoppingHistory';
 import { loadIngredients, ingredientRowByName } from '../utils/ingredientsStore';
 import { ingredientMatchScore } from '../utils/ingredientMatch';
@@ -661,7 +661,7 @@ export function AirFryerPage({ onClose, user, recipes = [], weeklyRecipeIds = []
     const has = (ing) => list.some(e => airFryerKey(e?.ingredient || '') === airFryerKey(ing || ''));
     // Same skip as the Shopping List: nothing from last week's list.
     const skip = lastShoppingListExtras(planHistory, localDateKey());
-    const topSnack = findTopSince(pantrySnacks, eatenMap, new Date(), skip);
+    const topSnack = findTopSnack(pantrySnacks, eatenMap, new Date(), skip);
     const topFruit = findTopSince(pantryFruit, eatenMap, new Date(), skip);
     if (topSnack?.ingredient && !has(topSnack.ingredient)) list.push({ ...topSnack, source: 'auto-snack' });
     if (topFruit?.ingredient && !has(topFruit.ingredient)) list.push({ ...topFruit, source: 'auto-fruit' });
