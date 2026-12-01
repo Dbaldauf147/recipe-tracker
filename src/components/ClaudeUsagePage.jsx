@@ -1,0 +1,402 @@
+import { useState, useEffect, useMemo, useRef } from 'react';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from 'recharts';
+import { db } from '../firebase';
+import {
+  FAMILIES, FAMILY_LABELS, parseTranscript, aggregateRecords, mergeRows, sanitizeRows,
+  totals, groupBy, costByFamily, lastNDays, dailySeries, monthlySeries, budgetPlan, usageInsights,
+  localDay, addDays, modelFamily, money, pct, compactTokens,
+} from '../utils/claudeUsage';
+import styles from './ClaudeUsagePage.module.css';
+
+// Fixed family → hue mapping (categorical slots, never re-assigned by rank).
+const FAMILY_COLORS = { fable: '#f2a600', opus: '#257de0', sonnet: '#f47230', haiku: '#00b894', other: '#9aa5b1' };
+const SOURCE_KEY = 'claude-usage-source';
+const RANGES = [
+  { key: 30, label: '30 days' },
+  { key: 90, label: '90 days' },
+  { key: 365, label: '1 year' },
+];
+
+const usageDoc = uid => doc(db, 'users', uid, 'data', 'claudeUsage');
+
+function readSourceName() {
+  try { return localStorage.getItem(SOURCE_KEY) || ''; } catch { return ''; }
+}
+function writeSourceName(v) {
+  try { localStorage.setItem(SOURCE_KEY, v); } catch { /* private mode */ }
+}
+
+const shortDay = d => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const shortMonth = m => {
+  const d = new Date(`${m}-15T12:00:00`);
+  return `${d.toLocaleDateString('en-US', { month: 'short' })} ’${String(d.getFullYear()).slice(2)}`;
+};
+
+function CostTooltip({ active, payload, label, labelFormat }) {
+  if (!active || !payload?.length) return null;
+  const items = payload.filter(p => p.value > 0.0049);
+  const total = payload.reduce((s, p) => s + (p.value || 0), 0);
+  return (
+    <div className={styles.tooltip}>
+      <div className={styles.tooltipTitle}>{labelFormat(label)} · {money(total)}</div>
+      {items.slice().reverse().map(p => (
+        <div key={p.dataKey} className={styles.tooltipRow}>
+          <span className={styles.swatch} style={{ background: p.color }} />
+          <span>{FAMILY_LABELS[p.dataKey]}</span>
+          <span className={styles.tooltipVal}>{money(p.value)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ClaudeUsagePage({ user, onClose }) {
+  const [data, setData] = useState(null); // { rows, sources, budget }
+  const [loadError, setLoadError] = useState('');
+  const [status, setStatus] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [source, setSource] = useState(readSourceName);
+  const [range, setRange] = useState(90);
+  const [project, setProject] = useState('all');
+  const [budgetDraft, setBudgetDraft] = useState('50');
+  const [dragOver, setDragOver] = useState(false);
+  const folderInput = useRef(null);
+  const fileInput = useRef(null);
+  const today = localDay(new Date().toISOString());
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    let cancelled = false;
+    getDoc(usageDoc(user.uid)).then(snap => {
+      if (cancelled) return;
+      const d = snap.exists() ? snap.data() : {};
+      const next = { rows: sanitizeRows(d.rows || []), sources: d.sources || {}, budget: Number(d.budget) || 50 };
+      setData(next);
+      setBudgetDraft(String(next.budget));
+    }).catch(err => {
+      if (!cancelled) { setLoadError(err.message || 'Could not load usage.'); setData({ rows: [], sources: {}, budget: 50 }); }
+    });
+    return () => { cancelled = true; };
+  }, [user?.uid]);
+
+  async function persist(next) {
+    setData(next);
+    await setDoc(usageDoc(user.uid), { ...next, updatedAt: new Date().toISOString() });
+  }
+
+  async function importFiles(fileList) {
+    const files = [...(fileList || [])];
+    if (!files.length || !data) return;
+    const name = source.trim() || 'This computer';
+    writeSourceName(name);
+    setBusy(true);
+    setStatus(`Reading ${files.length} file${files.length === 1 ? '' : 's'}…`);
+    try {
+      const seen = new Set();
+      const records = [];
+      let exported = [];
+      let transcripts = 0;
+      for (const f of files) {
+        if (f.name.endsWith('.jsonl')) {
+          transcripts += 1;
+          const rel = f.webkitRelativePath || '';
+          // <picked folder>/<project folder>/<session>.jsonl → the project folder.
+          const parts = rel.split('/');
+          const folder = parts.length > 2 ? parts[parts.length - (rel.includes('/subagents/') ? 4 : 2)] : '';
+          records.push(...parseTranscript(await f.text(), { folder, seen }));
+        } else if (f.name.endsWith('.json')) {
+          let parsed;
+          try { parsed = JSON.parse(await f.text()); } catch { continue; }
+          if (parsed?.kind === 'claude-usage') exported = exported.concat(sanitizeRows(parsed.rows));
+        }
+      }
+      const incoming = [...aggregateRecords(records, name), ...exported];
+      if (!incoming.length) {
+        setStatus(transcripts ? 'No Claude usage found in those transcripts.' : 'No transcripts (.jsonl) or exported usage files (.json) found.');
+        return;
+      }
+      const sources = { ...data.sources };
+      for (const s of new Set(incoming.map(r => r.source))) sources[s] = new Date().toISOString();
+      const rows = mergeRows(data.rows, incoming);
+      await persist({ ...data, rows, sources });
+      const t = totals(incoming);
+      const days = new Set(incoming.map(r => r.day)).size;
+      setStatus(`Imported ${t.msgs.toLocaleString()} messages across ${days} day${days === 1 ? '' : 's'} (${money(t.cost)} at API prices).`);
+    } catch (err) {
+      setStatus(`Import failed: ${err.message || err}`);
+    } finally {
+      setBusy(false);
+      if (folderInput.current) folderInput.current.value = '';
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  }
+
+  async function saveBudget() {
+    const v = Math.max(1, Number(budgetDraft) || 50);
+    setBudgetDraft(String(v));
+    if (data && v !== data.budget) await persist({ ...data, budget: v });
+  }
+
+  async function removeSource(name) {
+    if (!window.confirm(`Delete all stored usage imported from "${name}"?`)) return;
+    const sources = { ...data.sources };
+    delete sources[name];
+    await persist({ ...data, rows: data.rows.filter(r => r.source !== name), sources });
+  }
+
+  const allRows = useMemo(() => data?.rows || [], [data]);
+  const projects = useMemo(() => groupBy(allRows, r => r.project).map(g => g.key), [allRows]);
+  const rows = useMemo(() => (project === 'all' ? allRows : allRows.filter(r => r.project === project)), [allRows, project]);
+
+  const view = useMemo(() => {
+    const from = addDays(today, -(range - 1));
+    const inRange = rows.filter(r => r.day >= from && r.day <= today);
+    const rows30 = lastNDays(rows, 30, today);
+    const prev30 = rows.filter(r => r.day >= addDays(today, -59) && r.day <= addDays(today, -30));
+    const months = monthlySeries(rows, today);
+    return {
+      inRange,
+      t: totals(inRange),
+      t30: totals(rows30),
+      prevCost: prev30.reduce((s, r) => s + r.cost, 0),
+      fam: costByFamily(inRange),
+      daily: dailySeries(rows, from, today),
+      months: months.slice(-12),
+      thisMonth: months.find(m => m.month === today.slice(0, 7)),
+      plan: budgetPlan(rows30, data?.budget || 50),
+      insights: usageInsights(rows30.length ? rows30 : inRange),
+      byProject: groupBy(inRange, r => r.project),
+      byModel: groupBy(inRange, r => r.model),
+      hasPrev: rows.some(r => r.day < addDays(today, -29)),
+    };
+  }, [rows, range, today, data?.budget]);
+
+  const budget = data?.budget || 50;
+  const empty = data && allRows.length === 0;
+
+  return (
+    <div className={styles.page}>
+      <div className={styles.header}>
+        <button className={styles.backBtn} onClick={onClose}>← Back</button>
+        <h1 className={styles.title}>Claude Usage</h1>
+        <p className={styles.subtitle}>Claude Code across all your projects, priced at API rates and compared to a {money(budget)}/month target.</p>
+      </div>
+
+      {!data ? <div className={styles.loading}>Loading…</div> : (
+        <div className={styles.body}>
+          {loadError && <div className={styles.error}>{loadError}</div>}
+
+          <section
+            className={`${styles.card} ${styles.importCard} ${dragOver ? styles.dragOver : ''}`}
+            onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={e => { e.preventDefault(); setDragOver(false); importFiles(e.dataTransfer.files); }}
+          >
+            <div className={styles.importRow}>
+              <label className={styles.field}>
+                <span>This computer</span>
+                <input value={source} placeholder="e.g. Work laptop" onChange={e => setSource(e.target.value)} />
+              </label>
+              <button className={styles.primaryBtn} disabled={busy} onClick={() => folderInput.current?.click()}>
+                Import ~/.claude/projects folder
+              </button>
+              <button className={styles.secondaryBtn} disabled={busy} onClick={() => fileInput.current?.click()}>
+                Import exported file
+              </button>
+              <input ref={folderInput} type="file" webkitdirectory="" directory="" multiple hidden onChange={e => importFiles(e.target.files)} />
+              <input ref={fileInput} type="file" accept=".json,.jsonl" multiple hidden onChange={e => importFiles(e.target.files)} />
+            </div>
+            {status && <p className={styles.status} role="status">{status}</p>}
+            <details className={styles.help} open={empty}>
+              <summary>How importing works</summary>
+              <p>Claude Code keeps a transcript of every session on the computer it ran on, in <code>~/.claude/projects</code> (one folder per project). Pick that folder and the page reads token counts from every project in it — the files never leave your browser; only daily totals per project and model are saved to your account.</p>
+              <ul>
+                <li><strong>Mac:</strong> the folder is hidden — in the picker press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>.</kbd> to show it, or go to <code>~/.claude/projects</code> with <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd>.</li>
+                <li><strong>Windows:</strong> <code>C:\Users\&lt;you&gt;\.claude\projects</code>.</li>
+                <li><strong>Or from a terminal</strong> in this repo: <code>node scripts/claude-usage-export.mjs --source "Work laptop"</code>, then import the <code>claude-usage.json</code> it writes.</li>
+              </ul>
+              <p>Import from each computer under its own name; re-importing replaces the days it covers for that computer and keeps older history (Claude Code deletes transcripts after about 30 days, so import at least monthly). Cloud sessions on claude.ai keep their transcripts in the cloud container, so they only show up if you run the export script inside one.</p>
+            </details>
+          </section>
+
+          {!empty && (
+            <>
+              <div className={styles.filters}>
+                <div className={styles.segmented} role="tablist" aria-label="Time range">
+                  {RANGES.map(r => (
+                    <button key={r.key} role="tab" aria-selected={range === r.key}
+                      className={range === r.key ? styles.segOn : ''} onClick={() => setRange(r.key)}>{r.label}</button>
+                  ))}
+                </div>
+                <select className={styles.select} value={project} onChange={e => setProject(e.target.value)} aria-label="Project">
+                  <option value="all">All projects</option>
+                  {projects.map(p => <option key={p} value={p}>{p}</option>)}
+                </select>
+                <label className={styles.budgetField}>
+                  Monthly target $
+                  <input type="number" min="1" value={budgetDraft} onChange={e => setBudgetDraft(e.target.value)}
+                    onBlur={saveBudget} onKeyDown={e => e.key === 'Enter' && e.currentTarget.blur()} />
+                </label>
+              </div>
+
+              <div className={styles.tiles}>
+                <div className={styles.tile}>
+                  <div className={styles.tileLabel}>Last 30 days</div>
+                  <div className={styles.tileValue}>{money(view.t30.cost)}</div>
+                  <div className={styles.tileSub}>
+                    {view.hasPrev ? `${view.t30.cost >= view.prevCost ? '▲' : '▼'} ${money(Math.abs(view.t30.cost - view.prevCost))} vs prior 30 days` : 'API-price equivalent'}
+                  </div>
+                </div>
+                <div className={styles.tile}>
+                  <div className={styles.tileLabel}>This month (projected)</div>
+                  <div className={styles.tileValue}>{Number(today.slice(8, 10)) < 3 ? money(view.thisMonth?.total || 0) : money(view.thisMonth?.projected || 0)}</div>
+                  <div className={styles.tileSub}>
+                    {Number(today.slice(8, 10)) < 3
+                      ? 'too early in the month to project'
+                      : (view.thisMonth?.projected || 0) > budget
+                      ? `${(view.thisMonth.projected / budget).toFixed(1)}× the ${money(budget)} target`
+                      : `within the ${money(budget)} target`}
+                  </div>
+                </div>
+                <div className={styles.tile}>
+                  <div className={styles.tileLabel}>Cache hit rate</div>
+                  <div className={styles.tileValue}>{pct(view.t.cacheHitRate)}</div>
+                  <div className={styles.tileSub}>of prompt tokens read from cache</div>
+                </div>
+                <div className={styles.tile}>
+                  <div className={styles.tileLabel}>Messages</div>
+                  <div className={styles.tileValue}>{view.t.msgs.toLocaleString()}</div>
+                  <div className={styles.tileSub}>{money(view.t.costPerMsg)} each · {compactTokens(view.t.output)} output tokens</div>
+                </div>
+              </div>
+
+              <section className={styles.card}>
+                <h2 className={styles.cardTitle}>Daily cost by model</h2>
+                <div className={styles.chart}>
+                  <ResponsiveContainer width="100%" height={260}>
+                    <BarChart data={view.daily} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap={range > 90 ? 0 : 1}>
+                      <CartesianGrid vertical={false} stroke="var(--color-border-light)" />
+                      <XAxis dataKey="day" tickFormatter={shortDay} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} minTickGap={24} />
+                      <YAxis tickFormatter={v => `$${v}`} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} width={44} />
+                      <Tooltip cursor={{ fill: 'var(--color-surface-alt)' }} content={<CostTooltip labelFormat={shortDay} />} />
+                      <Legend formatter={k => FAMILY_LABELS[k]} iconType="square" wrapperStyle={{ fontSize: 12 }} />
+                      {FAMILIES.filter(f => view.fam[f] > 0).map(f => (
+                        <Bar key={f} dataKey={f} stackId="c" fill={FAMILY_COLORS[f]} isAnimationActive={false} />
+                      ))}
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </section>
+
+              <section className={styles.card}>
+                <h2 className={styles.cardTitle}>Monthly cost vs {money(budget)} target <span className={styles.cardHint}>dashed line</span></h2>
+                <div className={styles.chart}>
+                  <ResponsiveContainer width="100%" height={240}>
+                    <BarChart data={view.months} margin={{ top: 16, right: 8, left: 0, bottom: 0 }}>
+                      <CartesianGrid vertical={false} stroke="var(--color-border-light)" />
+                      <XAxis dataKey="month" tickFormatter={shortMonth} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} />
+                      <YAxis tickFormatter={v => `$${v}`} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} width={44} />
+                      <Tooltip cursor={{ fill: 'var(--color-surface-alt)' }} content={<CostTooltip labelFormat={shortMonth} />} />
+                      <ReferenceLine y={budget} stroke="var(--color-text)" strokeDasharray="4 4" />
+                      {FAMILIES.filter(f => view.months.some(m => m[f] > 0)).map(f => (
+                        <Bar key={f} dataKey={f} stackId="m" fill={FAMILY_COLORS[f]} isAnimationActive={false} maxBarSize={48} />
+                      ))}
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+                {view.thisMonth && <p className={styles.note}>The current month is month-to-date; at this pace it ends near {money(view.thisMonth.projected)}.</p>}
+              </section>
+
+              <section className={styles.card}>
+                <h2 className={styles.cardTitle}>Getting to {money(budget)} a month</h2>
+                {view.plan.underBudget ? (
+                  <p className={styles.good}>✓ The last 30 days came to {money(view.plan.current)} — already within {money(budget)}.</p>
+                ) : (
+                  <>
+                    <p>The last 30 days came to <strong>{money(view.plan.current)}</strong> — {money(view.plan.gap)} over, so usage needs to come down by <strong>{pct(view.plan.gap / view.plan.current)}</strong> in cost terms. Cheapest route first:</p>
+                    <ol className={styles.steps}>
+                      {view.plan.steps.map(s => (
+                        <li key={s.from}>
+                          Move <strong>{pct(s.share)}</strong> of your {FAMILY_LABELS[s.from]} work to {FAMILY_LABELS[s.to]} — saves {money(s.saves)}
+                          {s.share >= 1 ? ' (all of it)' : ''}.
+                        </li>
+                      ))}
+                      {view.plan.volumeCut > 0 && (
+                        <li>Then cut overall volume by <strong>{pct(view.plan.volumeCut)}</strong> (fewer or shorter sessions, fewer subagents) — switching models alone can't close the gap.</li>
+                      )}
+                    </ol>
+                    <p className={styles.note}>In practice that's about {money(budget / 30)} a day, or {Math.max(0, Math.floor(budget / Math.max(0.0001, view.t30.costPerMsg))).toLocaleString()} messages a month at your current {money(view.t30.costPerMsg)} per message.</p>
+                  </>
+                )}
+                <p className={styles.caveat}>Costs here are what the same tokens would cost on the API. Subscriptions don't bill per token — they cap usage per 5-hour window and per week — so treat the target as a yardstick, not an exact plan allowance.</p>
+              </section>
+
+              {view.insights.length > 0 && (
+                <section className={styles.card}>
+                  <h2 className={styles.cardTitle}>How well you're using the models <span className={styles.cardHint}>last 30 days</span></h2>
+                  <ul className={styles.insights}>
+                    {view.insights.map((i, n) => (
+                      <li key={n} className={i.level === 'good' ? styles.insightGood : styles.insightTip}>
+                        <span aria-hidden="true">{i.level === 'good' ? '✓' : '→'}</span>
+                        <span><span className={styles.srOnly}>{i.level === 'good' ? 'Good: ' : 'Tip: '}</span>{i.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              <div className={styles.twoCol}>
+                <section className={styles.card}>
+                  <h2 className={styles.cardTitle}>By project</h2>
+                  <UsageTable groups={view.byProject} total={view.t.cost} />
+                </section>
+                <section className={styles.card}>
+                  <h2 className={styles.cardTitle}>By model</h2>
+                  <UsageTable groups={view.byModel} total={view.t.cost} swatch={g => FAMILY_COLORS[modelFamily(g.key)]} />
+                </section>
+              </div>
+
+              <section className={styles.card}>
+                <h2 className={styles.cardTitle}>Imported computers</h2>
+                <ul className={styles.sources}>
+                  {Object.entries(data.sources).sort().map(([name, at]) => (
+                    <li key={name}>
+                      <span><strong>{name}</strong> · last import {new Date(at).toLocaleDateString()}</span>
+                      <button className={styles.linkBtn} onClick={() => removeSource(name)}>Remove</button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function UsageTable({ groups, total, swatch }) {
+  if (!groups.length) return <p className={styles.note}>No usage in this range.</p>;
+  return (
+    <table className={styles.table}>
+      <thead>
+        <tr><th>Name</th><th>Cost</th><th>Share</th><th>Msgs</th><th>Cache</th></tr>
+      </thead>
+      <tbody>
+        {groups.map(g => (
+          <tr key={g.key}>
+            <td className={styles.nameCell}>
+              {swatch && <span className={styles.swatch} style={{ background: swatch(g) }} />}
+              {g.key}
+            </td>
+            <td>{money(g.cost)}</td>
+            <td>{pct(total ? g.cost / total : 0)}</td>
+            <td>{g.msgs.toLocaleString()}</td>
+            <td>{pct(g.cacheHitRate)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
