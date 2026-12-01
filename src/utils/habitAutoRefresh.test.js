@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { advanceAutoRefresh, stampAutoStatusChanges, nextRefreshCandidate, refreshReturnKey, refreshQueue, projectedRefreshStarts } from './habitAutoRefresh.js';
+import { advanceAutoRefresh, stampAutoStatusChanges, nextRefreshCandidate, refreshReturnKey, refreshQueue, projectedRefreshStarts, refreshWave2Seam, placeRefreshQueue } from './habitAutoRefresh.js';
 
 const auto = (id, extra = {}) => ({ id, status: 'Automatically', ...extra });
 
@@ -101,4 +101,35 @@ test('projected start dates: from the out habit\'s return, then every 60 days', 
   // Nothing out → the next one goes today.
   const none = [auto('a'), auto('b')];
   assert.deepEqual(projectedRefreshStarts(none, refreshQueue(none, '2026-10-01'), '2026-10-01'), ['2026-10-01', '2026-11-30']);
+});
+
+test('made-next and Wave 2 placement beat the date order', () => {
+  const habits = [
+    auto('old', { autoSince: '2026-01-01' }), auto('mid', { autoSince: '2026-05-01' }),
+    auto('w', { autoSince: '2026-09-01', refreshWave2: true, refreshOrder: 1 }),
+    auto('n', { autoSince: '2026-10-01', refreshNext: true, refreshOrder: 0 }),
+  ];
+  assert.deepEqual(refreshQueue(habits, '2026-12-01').map(h => h.id), ['n', 'w', 'old', 'mid']);
+  // …and the rotation follows it.
+  assert.equal(advanceAutoRefresh(habits, '2026-12-01').find(h => h.status === 'Refreshing').id, 'n');
+});
+
+test('+ Wave 2 keeps #1 pinned and puts the habit at the end of Wave 2', () => {
+  const habits = [auto('a'), auto('b'), auto('c'), auto('d')];
+  const q = refreshQueue(habits, null);
+  const ids = refreshWave2Seam(q, 'd');
+  assert.deepEqual(ids, ['a', 'd', 'b', 'c']);
+  const placed = placeRefreshQueue(habits, ids, ['d']);
+  assert.deepEqual(refreshQueue(placed, null).map(h => h.id), ['a', 'd', 'b', 'c']);
+  assert.equal(placed.find(h => h.id === 'a').refreshNext, true);
+  assert.equal(refreshWave2Seam(q, 'a'), null);
+});
+
+test('going out to refresh, or leaving Automatically, drops the placement', () => {
+  const habits = [auto('n', { refreshNext: true, refreshOrder: 0 }), auto('w', { refreshWave2: true, refreshOrder: 1 })];
+  const out = advanceAutoRefresh(habits, '2026-12-01').find(h => h.id === 'n');
+  assert.deepEqual([out.status, out.refreshNext, out.refreshOrder], ['Refreshing', undefined, undefined]);
+  const demoted = stampAutoStatusChanges(habits, [habits[0], { ...habits[1], status: 'Most Days' }], '2026-12-01');
+  assert.equal(demoted[1].refreshWave2, undefined);
+  assert.equal(demoted[1].refreshOrder, undefined);
 });

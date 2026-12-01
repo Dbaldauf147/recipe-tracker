@@ -13,6 +13,15 @@
 //   refreshStartedAt   set ONLY while it's out on the Current tab; this is
 //                      what marks it as the rotation's habit rather than one
 //                      you set to Refreshing by hand
+//
+// Placement you set on Auto Review ("↑ Make next" / "+ Wave 2"), the same
+// shape as the Not Started queue's nextUp / wave2 / startOrder but separate
+// fields, so the two queues never tread on each other. All three are dropped
+// when the habit leaves Automatically (including going out to refresh), so it
+// comes back unplaced, at the back of the line:
+//   refreshNext        true → it's #1, the next to go out
+//   refreshWave2       true → Wave 2, lined up right after the next one
+//   refreshOrder       its place in the line (a number)
 import { isBadHabit } from './habitOutstanding.js';
 
 export const AUTO_STATUS = 'Automatically';
@@ -42,11 +51,34 @@ export function refreshReturnKey(h) {
   return keyOf(start);
 }
 
+const PLACEMENT_FIELDS = ['refreshNext', 'refreshWave2', 'refreshOrder'];
+
+/** The habit without its Auto Review placement (same object if it had none). */
+export function withoutRefreshPlacement(h) {
+  if (!PLACEMENT_FIELDS.some(f => f in (h || {}))) return h;
+  const out = { ...h };
+  for (const f of PLACEMENT_FIELDS) delete out[f];
+  return out;
+}
+
+/** In Auto Review's Wave 2 — lined up to refresh right after the next one? */
+export function isRefreshWave2(h) {
+  return !!h?.refreshWave2 && !h?.refreshNext;
+}
+
+// 0 = made next, 1 = Wave 2, 2 = Later.
+const placementGroup = h => (h.refreshNext ? 0 : isRefreshWave2(h) ? 1 : 2);
+function refreshOrderOf(h) {
+  const n = parseFloat(h?.refreshOrder);
+  return Number.isFinite(n) ? n : Infinity;
+}
+
 /**
  * Every Automatically habit still waiting for a refresh, in the order the
- * rotation will send them out — index 0 is the next one. Never-dated ones
- * first (they predate this tracking, so they're the longest overdue), then
- * oldest `autoSince`. One that only landed on Auto Review today is left out,
+ * rotation will send them out — index 0 is the next one. The one you made
+ * next, then Wave 2, then the rest; within each, the order you put them in,
+ * then never-dated ones (they predate this tracking, so they're the longest
+ * overdue), then oldest `autoSince`. One that only landed on Auto Review today is left out,
  * so a lone automatic habit doesn't bounce straight back out the day it
  * returns; bad habits never rotate.
  */
@@ -55,7 +87,9 @@ export function refreshQueue(habits, todayKey) {
     .map((h, i) => ({ h, i }))
     .filter(({ h }) => status(h) === AUTO_STATUS && !isBadHabit(h) && (h.autoSince || '') !== todayKey)
     .sort((a, b) =>
-      (a.h.autoSince || '').localeCompare(b.h.autoSince || '')
+      placementGroup(a.h) - placementGroup(b.h)
+      || refreshOrderOf(a.h) - refreshOrderOf(b.h)
+      || (a.h.autoSince || '').localeCompare(b.h.autoSince || '')
       || (a.h.autoPromotedAt || '').localeCompare(b.h.autoPromotedAt || '')
       || a.i - b.i)
     .map(({ h }) => h);
@@ -66,8 +100,39 @@ export function nextRefreshCandidate(habits, todayKey) {
   return refreshQueue(habits, todayKey)[0] || null;
 }
 
-/** How many habits after the next one make up "Wave 2" on Auto Review. */
-export const REFRESH_WAVE2_SIZE = 2;
+/**
+ * The queue's ids after "+ Wave 2" / "− Wave 2" on `id`: it goes to the seam
+ * between Wave 2 and Later (the end of Wave 2 when added, the top of Later
+ * when taken out — the same spot). The current #1 stays #1. Null when `id`
+ * isn't in the queue or is #1.
+ */
+export function refreshWave2Seam(queue, id) {
+  const ids = (queue || []).map(h => h.id);
+  if (ids.indexOf(id) <= 0) return null;
+  const [first, ...rest] = queue.filter(h => h.id !== id);
+  const wave = rest.filter(isRefreshWave2).map(h => h.id);
+  const later = rest.filter(h => !isRefreshWave2(h)).map(h => h.id);
+  return [first.id, ...wave, id, ...later];
+}
+
+/**
+ * Save a placement on Auto Review: each habit in `orderedIds` gets its index
+ * as `refreshOrder`; #1 is pinned as `refreshNext` (so a Wave 2 change never
+ * jumps a habit ahead of it); those in `wave2Ids` (other than #1) get
+ * `refreshWave2`. Habits not in `orderedIds` are left alone.
+ */
+export function placeRefreshQueue(habits, orderedIds, wave2Ids) {
+  const pos = new Map(orderedIds.map((id, i) => [id, i]));
+  const wave = new Set(wave2Ids);
+  return (habits || []).map(h => {
+    if (!pos.has(h.id)) return h;
+    const i = pos.get(h.id);
+    const row = { ...withoutRefreshPlacement(h), refreshOrder: i };
+    if (i === 0) row.refreshNext = true;
+    else if (wave.has(h.id)) row.refreshWave2 = true;
+    return row;
+  });
+}
 
 /**
  * 'YYYY-MM-DD' each habit in `queue` is expected to go out refreshing, if
@@ -114,7 +179,7 @@ export function advanceAutoRefresh(habits, todayKey) {
     const pick = nextRefreshCandidate(next, todayKey);
     if (pick) {
       changed = true;
-      next = next.map(h => (h.id === pick.id ? { ...h, status: REFRESH_STATUS, refreshStartedAt: todayKey } : h));
+      next = next.map(h => (h.id === pick.id ? { ...withoutRefreshPlacement(h), status: REFRESH_STATUS, refreshStartedAt: todayKey } : h));
     }
   }
   return changed ? next : habits;
@@ -150,6 +215,10 @@ export function stampAutoStatusChanges(prev, next, todayKey) {
     if (status(h) !== REFRESH_STATUS && (patched.refreshStartedAt || '').trim()) {
       patched = { ...patched };
       delete patched.refreshStartedAt;
+    }
+    // Left Automatically → its place in the refresh line goes with it.
+    if (status(was) === AUTO_STATUS && status(h) !== AUTO_STATUS) {
+      patched = withoutRefreshPlacement(patched);
     }
     if (patched !== h) changed = true;
     return patched;

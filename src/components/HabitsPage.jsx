@@ -18,7 +18,7 @@ import { StatusSelect } from './HabitStatusSelect';
 import { HabitStatusContext } from './habitStatusContext';
 import { effectiveStatusOptions, sanitizeStatusOptions, habitsByStatus, renameStatusOnHabits } from '../utils/habitStatusOptions';
 import { canonStatus, habitsWithStatus } from '../utils/habitStatusHistory';
-import { REFRESH_DAYS, advanceAutoRefresh, stampAutoStatusChanges, isRefreshRotation, refreshReturnKey, refreshQueue, projectedRefreshStarts, REFRESH_WAVE2_SIZE } from '../utils/habitAutoRefresh';
+import { REFRESH_DAYS, advanceAutoRefresh, stampAutoStatusChanges, isRefreshRotation, refreshReturnKey, refreshQueue, projectedRefreshStarts, isRefreshWave2, refreshWave2Seam, placeRefreshQueue } from '../utils/habitAutoRefresh';
 import { startQueue, dropInQueue, missingSetup, moveToNext, isWave2, wave2Seam } from '../utils/habitStartQueue';
 import {
   badHabitStats, badLongestStreak, badSecondStreak, badHabitTrend, streakCellLook, BAD_SILVER, BAD_GOLD, streakRangeLabel, recentDayKeys, cleanLabel, dayKeyOf, dateOfDayKey,
@@ -2134,6 +2134,11 @@ export function HabitsPage({ onBack, user }) {
       return rest;
     }));
   }
+  // "↑ Make next" / "± Wave 2" on Auto Review: save the refresh line's new
+  // order, #1 pinned as next and `wave2Ids` as Wave 2, in one persist.
+  function placeRefreshLine(orderedIds, wave2Ids) {
+    persist(placeRefreshQueue(habits, orderedIds, wave2Ids));
+  }
   // A routine group was dragged on the Routines tab: save that cadence's order.
   function reorderRoutines(cadence, names) {
     const next = { ...routineOrder, [cadence]: names };
@@ -2648,6 +2653,7 @@ export function HabitsPage({ onBack, user }) {
           onReorderStart={reorderStartQueue}
           onMakeNext={makeNextHabit}
           onSetWave2={setHabitWave2}
+          onPlaceRefresh={placeRefreshLine}
           onOpen={setOpenHabitId}
         />
       )}
@@ -2705,6 +2711,7 @@ export function HabitsPage({ onBack, user }) {
                   onReorderStart={reorderStartQueue}
                   onMakeNext={makeNextHabit}
                   onSetWave2={setHabitWave2}
+                  onPlaceRefresh={placeRefreshLine}
                   onOpen={id => { setOpenHabitId(id); setDetailForId(id); }}
                 />
               ))}
@@ -5248,7 +5255,7 @@ function AutoSinceChip({ habit, outKey }) {
   );
 }
 
-function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNext, onSetWave2, onOpen }) {
+function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNext, onSetWave2, onPlaceRefresh, onOpen }) {
   const currentMonth = periodKey('Monthly'); // 'YYYY-MM' in local time
   const monthLabel = new Date().toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 
@@ -5275,15 +5282,30 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
   const hasWave2 = queue.slice(1).some(isWave2);
 
   // Auto Review is laid out like Not Started: the refresh rotation in the order
-  // it'll send habits back to Current — #1 next, then Wave 2 (the
-  // REFRESH_WAVE2_SIZE after it), then Later — and last, the automatic habits
-  // the rotation never picks (bad habits). No day key for the queue: one that
+  // it'll send habits back to Current — #1 next, then Wave 2 (set with
+  // "+ Wave 2"), then Later — and last, the automatic habits the rotation
+  // never picks (bad habits). No day key for the queue: one that
   // landed today is only skipped for today, and its fresh date already puts it
   // at the back of the line.
   const isAuto = kind.id === 'autoreview';
   const todayKey = dayKey(new Date());
   const rotation = useMemo(() => (isAuto ? refreshQueue(habits, null) : []), [habits, isAuto]);
   const outKeys = useMemo(() => (isAuto ? projectedRefreshStarts(habits, rotation, todayKey) : []), [habits, isAuto, rotation, todayKey]);
+  const hasRefreshWave2 = rotation.slice(1).some(isRefreshWave2);
+  // "↑ Make next": it goes to #1 and the old #1 to the top of Wave 2.
+  function makeRefreshNext(id) {
+    const ids = moveToNext(rotation, id);
+    if (!ids) return;
+    const wave = rotation.filter(h => h.id !== id && isRefreshWave2(h)).map(h => h.id);
+    onPlaceRefresh?.(ids, [rotation[0].id, ...wave]);
+  }
+  // "+ Wave 2" / "− Wave 2".
+  function toggleRefreshWave2(h) {
+    const ids = refreshWave2Seam(rotation, h.id);
+    if (!ids) return;
+    const wave = rotation.filter(x => x.id !== h.id && isRefreshWave2(x)).map(x => x.id);
+    onPlaceRefresh?.(ids, isRefreshWave2(h) ? wave : [...wave, h.id]);
+  }
 
   // This kind's habits grouped by routine, routines in the canonical order.
   const groups = useMemo(() => {
@@ -5380,7 +5402,7 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
           {outRefreshing
             ? <>“{outRefreshing.name || 'Untitled'}” is on the Current tab until {shortDateOfKey(refreshReturnKey(outRefreshing))}.</>
             : 'nothing out right now.'}
-          {' '}One automatic habit at a time goes back to Current (and your routines) for {REFRESH_DAYS} days — longest since it was marked or refreshed goes first. #1 below is next; Wave 2 follows it, about {REFRESH_DAYS} days apart.
+          {' '}One automatic habit at a time goes back to Current (and your routines) for {REFRESH_DAYS} days — longest since it was marked or refreshed goes first, unless you’ve lined it up below: “↑ Make next” moves a habit to #1, “+ Wave 2” lines it up right after that.
         </div>
       )}
 
@@ -5400,16 +5422,13 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
                 const dropLine = isQueue && dragId && overId === h.id && dragId !== h.id;
                 // Wave 2: the habits lined up after the next one. A label opens
                 // Wave 2 and another opens "Later" where it ends.
-                const inWave2 = isQueue && !isNext && isWave2(h);
+                const inWave2 = isQueue ? !isNext && isWave2(h) : inRotation && !isNext && isRefreshWave2(h);
                 const prev = idx > 0 ? list[idx - 1] : null;
-                const waveLabel = isAuto
-                  ? (idx > 0 && idx === rotation.length ? 'Not in the rotation'
-                    : idx === 1 ? 'Wave 2 — after next'
-                    : idx === 1 + REFRESH_WAVE2_SIZE ? 'Later'
-                    : null)
-                  : !isQueue || !hasWave2 || isNext ? null
-                  : inWave2 && (idx === 1 || !isWave2(prev)) ? 'Wave 2 — after next'
-                  : !inWave2 && (idx === 1 || isWave2(prev)) ? 'Later'
+                const waveLabel = isAuto && idx > 0 && idx === rotation.length ? 'Not in the rotation'
+                  : isAuto && !inRotation ? null
+                  : !(isQueue || isAuto) || !(isQueue ? hasWave2 : hasRefreshWave2) || isNext ? null
+                  : inWave2 && (idx === 1 || !(isQueue ? isWave2 : isRefreshWave2)(prev)) ? 'Wave 2 — after next'
+                  : !inWave2 && (idx === 1 || (isQueue ? isWave2 : isRefreshWave2)(prev)) ? 'Later'
                   : null;
                 const flaggedMonth = (h[kind.revisitField] || '').trim();
                 const flagged = !!flaggedMonth;
@@ -5467,19 +5486,19 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
                     {kind.showStatusSelect && (
                       <StatusSelect value={h.status} onChange={v => onUpdate(h.id, 'status', v)} />
                     )}
-                    {isQueue && !isNext && (
+                    {(isQueue || inRotation) && !isNext && (
                       <button
                         type="button"
-                        onClick={() => { const ids = moveToNext(queue, h.id); if (ids) onMakeNext?.(ids); }}
-                        title="Make this the next habit to start (moves it to #1)"
+                        onClick={() => { if (isAuto) { makeRefreshNext(h.id); return; } const ids = moveToNext(queue, h.id); if (ids) onMakeNext?.(ids); }}
+                        title={isAuto ? 'Make this the next habit to refresh (moves it to #1)' : 'Make this the next habit to start (moves it to #1)'}
                         style={{ border: '1px solid #fcd34d', background: '#fffbeb', borderRadius: 999, padding: '2px 9px', fontSize: '0.7rem', fontWeight: 700, color: '#b45309', cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}
                       >↑ Make next</button>
                     )}
-                    {isQueue && !isNext && (
+                    {(isQueue || inRotation) && !isNext && (
                       <button
                         type="button"
-                        onClick={() => { const ids = wave2Seam(queue, h.id); if (ids) onSetWave2?.(h.id, !inWave2, ids); }}
-                        title={inWave2 ? 'Take it out of Wave 2 (back to Later)' : 'Add to Wave 2 — the habits to start after the next one'}
+                        onClick={() => { if (isAuto) { toggleRefreshWave2(h); return; } const ids = wave2Seam(queue, h.id); if (ids) onSetWave2?.(h.id, !inWave2, ids); }}
+                        title={inWave2 ? 'Take it out of Wave 2 (back to Later)' : isAuto ? 'Add to Wave 2 — the habits to refresh after the next one' : 'Add to Wave 2 — the habits to start after the next one'}
                         style={{ border: `1px solid ${inWave2 ? '#c4b5fd' : 'var(--color-border, #e2e8f0)'}`, background: inWave2 ? '#f5f3ff' : 'none', borderRadius: 999, padding: '2px 9px', fontSize: '0.7rem', fontWeight: 700, color: inWave2 ? '#6d28d9' : 'var(--color-text-muted, #64748b)', cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}
                       >{inWave2 ? '− Wave 2' : '+ Wave 2'}</button>
                     )}
