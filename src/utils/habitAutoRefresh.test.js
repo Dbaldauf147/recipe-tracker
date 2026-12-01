@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { advanceAutoRefresh, stampAutoStatusChanges, nextRefreshCandidate, refreshReturnKey } from './habitAutoRefresh.js';
+import { advanceAutoRefresh, stampAutoStatusChanges, nextRefreshCandidate, refreshReturnKey, refreshQueue, projectedRefreshStarts } from './habitAutoRefresh.js';
 
 const auto = (id, extra = {}) => ({ id, status: 'Automatically', ...extra });
 
@@ -81,4 +81,24 @@ test('moving into Refreshing stamps refreshingSince', () => {
 test('a stale marker on a habit moved off Refreshing elsewhere is cleared', () => {
   const habits = [{ id: 'b', status: 'Most Days', refreshStartedAt: '2026-10-01' }];
   assert.equal(advanceAutoRefresh(habits, '2026-10-18')[0].refreshStartedAt, undefined);
+});
+
+test('refreshQueue lists the whole rotation in order, #1 = nextRefreshCandidate', () => {
+  const habits = [
+    auto('a', { autoSince: '2026-09-01' }), auto('b'), auto('c', { autoSince: '2026-08-01' }),
+    auto('bad', { habitType: 'bad' }), auto('today', { autoSince: '2026-10-18' }),
+    { id: 'off', status: 'Most Days' },
+  ];
+  assert.deepEqual(refreshQueue(habits, '2026-10-18').map(h => h.id), ['b', 'c', 'a']);
+  assert.equal(nextRefreshCandidate(habits, '2026-10-18').id, 'b');
+});
+
+test('projected start dates: from the out habit\'s return, then every 60 days', () => {
+  const out = { id: 'o', status: 'Refreshing', refreshStartedAt: '2026-08-19' };
+  const habits = [out, auto('a'), auto('b'), auto('c')];
+  const q = refreshQueue(habits, '2026-10-01');
+  assert.deepEqual(projectedRefreshStarts(habits, q, '2026-10-01'), ['2026-10-18', '2026-12-17', '2027-02-15']);
+  // Nothing out → the next one goes today.
+  const none = [auto('a'), auto('b')];
+  assert.deepEqual(projectedRefreshStarts(none, refreshQueue(none, '2026-10-01'), '2026-10-01'), ['2026-10-01', '2026-11-30']);
 });
