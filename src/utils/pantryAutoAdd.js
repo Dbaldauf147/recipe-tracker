@@ -49,7 +49,44 @@ export function markPurchased(item, via, nowIso = new Date().toISOString()) {
     : (item.lastPurchased ? [{ date: item.lastPurchased, via: item.lastPurchasedVia || null }] : []);
   const next = log.filter(e => localDayKey(e.date) !== localDayKey(nowIso));
   next.push({ date: nowIso, via });
-  return { ...item, lastPurchased: nowIso, lastPurchasedVia: via, purchaseLog: next.slice(-PURCHASE_LOG_MAX) };
+  const out = { ...item, lastPurchased: nowIso, lastPurchasedVia: via, purchaseLog: next.slice(-PURCHASE_LOG_MAX) };
+  // Bought (a shop or a click on Since) = in the house and not finished yet.
+  // Putting a new name on the widget ('added') isn't buying it.
+  if (via !== 'added') {
+    out.onHand = true;
+    delete out.finishedAt;
+  }
+  return out;
+}
+
+/**
+ * The Snacks widget's Done column. A bought snack stays `onHand` until it's
+ * checked off as finished; `finishedAt` remembers the check so it can be
+ * undone. Unchecking puts it back on hand.
+ */
+export function setFinished(item, finished, nowIso = new Date().toISOString()) {
+  const out = { ...item };
+  if (finished) {
+    delete out.onHand;
+    out.finishedAt = nowIso;
+  } else {
+    out.onHand = true;
+    delete out.finishedAt;
+  }
+  return out;
+}
+
+// Snacks bought and not yet checked off as finished.
+export function unfinishedItems(list) {
+  return (list || []).filter(it => it?.onHand && (it.ingredient || '').trim());
+}
+
+// The week's auto-added snack: the usual longest-Since pick, but none at all
+// while any bought snack is still unchecked in the Done column — finish what's
+// in the house before the list brings in a new one.
+export function findTopSnack(snacks, eatenMap, now = new Date(), skipNames = []) {
+  if (unfinishedItems(snacks).length) return null;
+  return findTopSince(snacks, eatenMap, now, skipNames);
 }
 
 /**
@@ -106,7 +143,7 @@ export function findTopSince(list, eatenMap, now = new Date(), skipNames = []) {
 // This week's auto-added snack and fruit names (what the Shopping List shows),
 // for saving with the list. [] entries are dropped when there's no pick.
 export function weeklyAutoPicks({ snacks, fruit, eatenMap, now = new Date(), skipNames = [] }) {
-  return [findTopSince(snacks, eatenMap, now, skipNames), findTopSince(fruit, eatenMap, now, skipNames)]
+  return [findTopSnack(snacks, eatenMap, now, skipNames), findTopSince(fruit, eatenMap, now, skipNames)]
     .map(item => (item?.ingredient || '').trim())
     .filter(Boolean);
 }

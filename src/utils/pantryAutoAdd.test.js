@@ -82,3 +82,24 @@ test('markPurchased caps the log', () => {
   assert.equal(item.purchaseLog.length, 30);
   assert.equal(item.purchaseLog.at(-1).date, item.lastPurchased);
 });
+
+test('a bought snack must be checked off as done before a new one is auto-added', async () => {
+  const { markPurchased, setFinished, findTopSnack, unfinishedItems, weeklyAutoPicks } = await import('./pantryAutoAdd.js');
+  const now = new Date('2026-12-01T12:00:00Z');
+  const old = '2026-08-01T12:00:00Z';
+  const kefir = markPurchased({ ingredient: 'kefir' }, 'reset', '2026-11-28T12:00:00Z');
+  const venison = { ingredient: 'venison sticks', lastPurchased: old };
+  assert.equal(kefir.onHand, true);
+  assert.deepEqual(unfinishedItems([kefir, venison]).map(i => i.ingredient), ['kefir']);
+  assert.equal(findTopSnack([kefir, venison], new Map(), now), null);
+  assert.deepEqual(weeklyAutoPicks({ snacks: [kefir, venison], fruit: [{ ingredient: 'pear' }], eatenMap: new Map(), now }), ['pear']);
+
+  const done = setFinished(kefir, true, '2026-11-30T12:00:00Z');
+  assert.equal(done.onHand, undefined);
+  assert.equal(done.finishedAt, '2026-11-30T12:00:00Z');
+  assert.equal(findTopSnack([done, venison], new Map(), now)?.ingredient, 'venison sticks');
+  // Unchecking puts it back on hand.
+  assert.equal(setFinished(done, false).onHand, true);
+  // Adding a name to the widget isn't buying it.
+  assert.equal(markPurchased({ ingredient: 'popcorn' }, 'added').onHand, undefined);
+});

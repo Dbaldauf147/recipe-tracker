@@ -3,7 +3,7 @@ import { auth } from '../firebase';
 import { saveField } from '../utils/firestoreSync';
 import { loadIngredients } from '../utils/ingredientsStore';
 import { lookupEatenDate } from '../utils/eatenMatch';
-import { markPurchased, purchaseHistory, sinceDriver } from '../utils/pantryAutoAdd';
+import { markPurchased, purchaseHistory, setFinished, sinceDriver, unfinishedItems } from '../utils/pantryAutoAdd';
 import { cleanMonths, formatMonths, inSeasonMonth } from '../utils/pantrySeasons';
 import { SeasonPopover } from './SeasonPopover';
 import styles from './GroceryStaples.module.css';
@@ -25,7 +25,7 @@ function sinceBg(days) {
   return `rgba(220, 38, 38, ${alpha.toFixed(2)})`;
 }
 
-export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title, subtitle, highlightNames, initialItems, eatenMap, getEatenHistory }) {
+export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title, subtitle, highlightNames, initialItems, eatenMap, getEatenHistory, trackFinished }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -110,6 +110,10 @@ export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title
     setItems(prev => prev.map((it, i) => (i === idx ? markPurchased(it, 'manual') : it)));
   }
 
+  function toggleFinished(idx, finished) {
+    setItems(prev => prev.map((it, i) => (i === idx ? setFinished(it, finished) : it)));
+  }
+
   function removeItem(idx) {
     setItems(prev => prev.filter((_, i) => i !== idx));
     setSeasonFor(null);
@@ -179,6 +183,15 @@ export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title
               })()}
             </div>
           )}
+          {trackFinished && (() => {
+            const open = unfinishedItems(items).length;
+            if (!open) return null;
+            return (
+              <p className={styles.finishHint}>
+                Check off {open} bought snack{open === 1 ? '' : 's'} as done to add a new one to the shopping list.
+              </p>
+            );
+          })()}
           <table className={styles.table}>
             <thead>
               <tr>
@@ -186,6 +199,7 @@ export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title
                 <th>Unit</th>
                 <th>Ingredient</th>
                 <th>Since</th>
+                {trackFinished && <th title="Check off a bought snack once it's finished">Done</th>}
                 <th></th>
               </tr>
             </thead>
@@ -268,6 +282,22 @@ export function TrackedItemsList({ storageKey, firestoreField, hideHeader, title
                       >
                         <span className={styles.cellText}>{since == null ? '—' : since}</span>
                       </td>
+                      {trackFinished && (
+                        <td style={{ textAlign: 'center' }}>
+                          {(item.onHand || item.finishedAt) && (
+                            <input
+                              type="checkbox"
+                              className={styles.finishCheck}
+                              checked={!item.onHand}
+                              onChange={e => toggleFinished(i, e.target.checked)}
+                              aria-label={`${item.ingredient} finished`}
+                              title={item.onHand
+                                ? 'Bought and not finished yet — check it off when it\'s gone'
+                                : `Finished${item.finishedAt ? ` on ${item.finishedAt.slice(0, 10)}` : ''} — uncheck if there's still some left`}
+                            />
+                          )}
+                        </td>
+                      )}
                       <td>
                         <button
                           className={styles.removeBtn}

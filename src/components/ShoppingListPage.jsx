@@ -2,7 +2,7 @@ import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { ShoppingList } from './ShoppingList';
 import { GroceryStaples } from './GroceryStaples';
 import { PantryList } from './PantryList';
-import { findTopSince, buildIngredientEatenMap, ingredientEatenHistory, markPurchased } from '../utils/pantryAutoAdd';
+import { findTopSince, findTopSnack, buildIngredientEatenMap, ingredientEatenHistory, markPurchased } from '../utils/pantryAutoAdd';
 import { lastShoppingListExtras } from '../utils/shoppingHistory';
 import { openAutoIndex } from '../utils/shoppingListAutoSave';
 import { todayKey } from '../utils/localDate';
@@ -233,7 +233,7 @@ export function ShoppingListPage({ weeklyRecipes, weeklyServings = {}, getRecipe
     try { localStorage.setItem(SHOP_PROMPT_DISMISSED_KEY, openAutoKey); } catch { /* ignore */ }
   }
 
-  const topSnack = useMemo(() => findTopSince(snacksList, eatenMap, new Date(), lastListExtras), [snacksList, eatenMap, lastListExtras]);
+  const topSnack = useMemo(() => findTopSnack(snacksList, eatenMap, new Date(), lastListExtras), [snacksList, eatenMap, lastListExtras]);
   const topFruit = useMemo(() => findTopSince(fruitList, eatenMap, new Date(), lastListExtras), [fruitList, eatenMap, lastListExtras]);
 
   // Pull the daily log subcollection from Firestore on mount so this page
@@ -927,6 +927,7 @@ export function ShoppingListPage({ weeklyRecipes, weeklyServings = {}, getRecipe
                     initialItems={DEFAULT_SNACKS}
                     eatenMap={eatenMap}
                     getEatenHistory={getEatenHistory}
+                    trackFinished
                     hideHeader
                   />
                 </div>
