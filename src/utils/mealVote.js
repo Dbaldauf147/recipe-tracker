@@ -32,8 +32,14 @@
 
 import { NEVER_DAYS, SUGGEST_CATEGORIES, addDaysKey, daysBetweenKeys } from './suggestForecast.js';
 
-/** Meals offered per column in the email. */
-export const MEAL_VOTE_PER_COLUMN = 5;
+/**
+ * Meals offered per column in the email (and in each "more meals" round).
+ * Lunch & dinner gets twice breakfast's: it covers two meals a day.
+ */
+export const MEAL_VOTE_PER_COLUMN = { breakfast: 5, 'lunch-dinner': 10 };
+/** `perColumn` is a number for every column, or a { [category]: n } map. */
+const columnSize = (perColumn, cat) =>
+  (typeof perColumn === 'number' ? perColumn : (perColumn?.[cat] ?? 5));
 export const MEAL_VOTE_MAX_VOTERS = 4;
 /**
  * The number to reply with for the next round of meals. Zero, because every
@@ -265,7 +271,7 @@ export function rankForVote(snap, dateKey, { perColumn = MEAL_VOTE_PER_COLUMN, i
       .filter(c => c.category === cat && (!c.availableFrom || c.availableFrom <= dateKey) && snap.titles?.[c.id])
       .map(c => ({ c, s: scoreOf(c) }))
       .sort((a, b) => b.s - a.s || a.c.order - b.c.order)
-      .slice(0, perColumn)
+      .slice(0, columnSize(perColumn, cat))
       .map(({ c }) => describe(c));
   }
   return out;
@@ -311,7 +317,7 @@ export function nextRound(ballot, snap, dateKey, { perColumn = MEAL_VOTE_PER_COL
   const round = {};
   let any = false;
   for (const cat of SUGGEST_CATEGORIES) {
-    round[cat] = (ranked[cat] || []).filter(o => !offered.has(o.id)).slice(0, perColumn);
+    round[cat] = (ranked[cat] || []).filter(o => !offered.has(o.id)).slice(0, columnSize(perColumn, cat));
     if (round[cat].length) any = true;
   }
   return any ? round : null;
