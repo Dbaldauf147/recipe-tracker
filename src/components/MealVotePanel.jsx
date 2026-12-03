@@ -206,7 +206,7 @@ function MealVoteSettings({ user, settings, onSaved, onClose }) {
       <div className={styles.dialog} role="dialog" aria-modal="true" aria-label="Weekly meal vote email" onClick={e => e.stopPropagation()}>
         <h3 className={styles.dialogTitle}>Weekly meal vote email</h3>
         <p className={styles.dialogNote}>
-          Once a week, each voter is emailed the top 5 breakfasts and top 5 lunch &amp; dinner meals from
+          Once a week, each voter is emailed the top 5 breakfasts and top 10 lunch &amp; dinner meals from
           Suggested Meals, numbered. They vote by replying to the email with the numbers they want —
           nothing to open — and the votes show on this page within a few minutes.
         </p>

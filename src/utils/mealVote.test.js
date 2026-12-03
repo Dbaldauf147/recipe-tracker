@@ -82,16 +82,18 @@ test('snapshot: keeps the two columns and only meals that have a title', () => {
   assert.equal(buildMealVoteSnapshot({ today: '2026-11-10', candidates: [] }, []), null);
 });
 
-test('rank: longest since eaten first, never-eaten on top, five per column', () => {
+test('rank: longest since eaten first, never-eaten on top, five breakfasts and ten lunch & dinners', () => {
   const list = [
     cand('b1', 'breakfast', '2026-11-09'),
     cand('b2', 'breakfast', '2026-10-01'),
     cand('b3', 'breakfast', null),
-    ...[1, 2, 3, 4, 5, 6, 7].map(n => cand(`l${n}`, 'lunch-dinner', `2026-10-0${n}`)),
+    ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(n => cand(`l${n}`, 'lunch-dinner', `2026-10-${String(n).padStart(2, '0')}`)),
   ];
   const r = rankForVote(snapOf(list), '2026-11-13');
   assert.deepEqual(r.breakfast.map(o => o.id), ['b3', 'b2', 'b1']);
-  assert.deepEqual(r['lunch-dinner'].map(o => o.id), ['l1', 'l2', 'l3', 'l4', 'l5']);
+  assert.deepEqual(r['lunch-dinner'].map(o => o.id), ['l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7', 'l8', 'l9', 'l10']);
+  // An explicit number still applies to every column.
+  assert.equal(rankForVote(snapOf(list), '2026-11-13', { perColumn: 2 })['lunch-dinner'].length, 2);
   assert.deepEqual(r.breakfast[0], { id: 'b3', title: 'Meal b3', why: 'never cooked' });
 });
 
