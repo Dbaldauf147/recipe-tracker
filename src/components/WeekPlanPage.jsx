@@ -20,6 +20,7 @@ import { subscribeWorkouts, writeWorkoutsMirror } from '../utils/workoutsSync';
 import { typesInRotation, normalizeTypePaused } from '../utils/workoutTypeRotation';
 import { MAIN_MEALS, mealStatsForDay, mealStatsForDays, mealsTrackedGoalOf } from '../utils/mealsTracked';
 import { produceForDay, produceAveragePerDay } from '../utils/produceServings';
+import { mappableEvents, normalizeSeenWeeks, withSeenWeek, MAP_MEAL_SLOTS } from '../utils/weekEventMapping';
 import styles from './WeekPlanPage.module.css';
 
 const SLOTS = [
@@ -765,6 +766,16 @@ function loadDailyLog() {
     if (r && typeof r === 'object') return r;
   } catch { /* ignore */ }
   return {};
+}
+
+// This browser's copy of the weeks the quick-map popup has opened for (the
+// user doc's `weekEventMapSeen` is the shared one).
+const SEEN_MAP_KEY = 'sunday-week-event-map-seen';
+
+/** 'YYYY-MM-DD' → local midnight (new Date('YYYY-MM-DD') would be UTC). */
+function parseDate(s) {
+  const [y, m, d] = String(s).split('-').map(Number);
+  return new Date(y, m - 1, d);
 }
 
 const LOG_MEAL_SLOTS = ['breakfast', 'lunch', 'dinner', 'snack'];
@@ -1537,6 +1548,10 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
   const [rallyByDate, setRallyByDate] = useState({});
   // ── Voting Calendar (civic election dates from the Rally app's Voting page) ──
   const [votingByDate, setVotingByDate] = useState({});
+  // The week each of those last answered for (either way), so the quick-map
+  // popup waits for every source before it decides what the week holds.
+  const [rallyWeek, setRallyWeek] = useState(null);
+  const [votingWeek, setVotingWeek] = useState(null);
 
   // Render the "Events" cell for a given date (Prepare table bottom row):
   // Rally events (🎉) first, then the Google Calendar events for that day
@@ -1569,6 +1584,80 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
       </>
     );
   }, [rallyByDate, votingByDate, eventsByDate]);
+
+  // ── Quick map ── the first time a week with trips or meals out in its events
+  // is shown, a popup lists just those events with one-tap "travel day" and
+  // "eating out" marks. Same rules and same `weekEventMapSeen` field as the
+  // PrepDay app, so a week mapped on one isn't offered again on the other.
+  const dayMarksRef = useRef(null);
+  const [mapOpen, setMapOpen] = useState(false);
+  // null until read: this browser's copy merged with the user doc's.
+  const [seenWeeks, setSeenWeeks] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    let cached = [];
+    try { cached = normalizeSeenWeeks(JSON.parse(localStorage.getItem(SEEN_MAP_KEY))); } catch { /* none */ }
+    if (!user?.uid) { setSeenWeeks(cached); return undefined; }
+    loadField(user.uid, 'weekEventMapSeen')
+      .then(remote => { if (!cancelled) setSeenWeeks(normalizeSeenWeeks([...cached, ...normalizeSeenWeeks(remote)])); })
+      .catch(() => { if (!cancelled) setSeenWeeks(cached); });
+    return () => { cancelled = true; };
+  }, [user?.uid]);
+
+  const markWeekSeen = useCallback((weekKey) => {
+    setSeenWeeks(prev => {
+      const next = withSeenWeek(prev || [], weekKey);
+      if (next !== prev) {
+        try { localStorage.setItem(SEEN_MAP_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+        if (user?.uid) saveField(user.uid, 'weekEventMapSeen', next).catch(err => console.warn('Failed to save weekEventMapSeen', err));
+      }
+      return next;
+    });
+  }, [user?.uid]);
+
+  // Every source's events for the visible week, in the shape the helper reads.
+  const mapEvents = useMemo(() => {
+    const byDate = {};
+    for (const d of days) {
+      byDate[d] = [
+        ...(rallyByDate[d] || []).map((e, i) => ({ key: `rally-${e.id ?? i}`, title: e.title, allDay: true, sortAt: 0, source: 'Rally' })),
+        ...(votingByDate[d] || []).map((e, i) => ({ key: `vote-${e.id ?? i}`, title: e.title, allDay: true, sortAt: 0, source: 'Vote' })),
+        ...(eventsByDate[d] || []).map(e => ({ key: e._key, title: e.title, allDay: !!e.allDay, sortAt: e.rawStart, source: e.calendar })),
+      ];
+    }
+    return mappableEvents(byDate, days, todayKey);
+  }, [days, rallyByDate, votingByDate, eventsByDate, todayKey]);
+
+  const weekKey = days[0];
+  const eventsSettled = rallyWeek === weekKey && votingWeek === weekKey && !calLoading;
+
+  // Open by itself once per week, after the sources have settled (a short beat,
+  // so a calendar load that starts just behind them isn't missed). Marked seen
+  // as it opens, so navigating away without closing it doesn't nag next time.
+  useEffect(() => {
+    if (!eventsSettled || seenWeeks == null || mapEvents.length === 0) return undefined;
+    if (seenWeeks.includes(weekKey) || mapOpen || calModalOpen) return undefined;
+    const t = setTimeout(() => { markWeekSeen(weekKey); setMapOpen(true); }, 600);
+    return () => clearTimeout(t);
+  }, [eventsSettled, seenWeeks, mapEvents.length, weekKey, mapOpen, calModalOpen, markWeekSeen]);
+
+  useEffect(() => {
+    if (!mapOpen) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') setMapOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mapOpen]);
+
+  const isTravel = (d) => !!dailyLog[d]?.travelDay && !!dailyLog[d]?.daySkipped;
+  function toggleTripDays(dates) {
+    const marks = dayMarksRef.current;
+    if (!marks) return;
+    const on = !dates.every(isTravel);
+    for (const d of dates) marks.setTravelDay(d, on);
+  }
+  function toggleMealOut(date, slot) {
+    dayMarksRef.current?.toggleEatingOut(date, slot);
+  }
 
   useEffect(() => {
     try { localStorage.setItem(SELECTED_KEY, JSON.stringify(selectedCalIds)); } catch { /* ignore */ }
@@ -1680,6 +1769,7 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
     } catch {
       setRallyByDate({});
     }
+    setRallyWeek(isoDate(weekStart));
   }, [weekStart]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1697,6 +1787,7 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
     } catch {
       setVotingByDate({});
     }
+    setVotingWeek(isoDate(weekStart));
   }, [weekStart]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -1854,6 +1945,7 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
           onImportRecipe={() => {}}
           onClose={() => {}}
           renderDayWorkout={renderDayWorkout}
+          dayMarksRef={dayMarksRef}
           renderDayEvents={(calConnected || Object.values(rallyByDate).some(a => a?.length) || Object.values(votingByDate).some(a => a?.length)) ? renderDayEvents : undefined}
         />
         {legendItems.length > 0 && (
@@ -1887,6 +1979,86 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
             </span>
           </button>
         </div>
+
+        {mapEvents.length > 0 && (
+          <div className={styles.calBar}>
+            <button className={styles.calConnectBtn} onClick={() => setMapOpen(true)} aria-haspopup="dialog">
+              ✈️🍔 Quick map this week’s events
+              <span className={styles.calBtnNote}>
+                {mapEvents.length} event{mapEvents.length === 1 ? '' : 's'} to mark as travel or eating out
+              </span>
+            </button>
+          </div>
+        )}
+
+        {mapOpen && (
+          <div
+            className={styles.modalOverlay}
+            onClick={() => setMapOpen(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quick map this week's events"
+          >
+            <div className={styles.modalCard} onClick={e => e.stopPropagation()}>
+              <div className={styles.modalHeader}>
+                <h3 className={styles.modalTitle}>✈️🍔 Quick map · {rangeLabel}</h3>
+                <button className={styles.modalClose} onClick={() => setMapOpen(false)} aria-label="Close">×</button>
+              </div>
+              <p className={styles.mapHint}>
+                Events this week that look like a trip or a meal out. Mark a travel day and that day
+                isn’t tracked; mark a meal as eating out and it counts as accounted for. The dashed
+                button is the best guess.
+              </p>
+              {mapEvents.length === 0 ? (
+                <p className={styles.mapHint}>Nothing left to map this week.</p>
+              ) : mapEvents.map(ev => {
+                const travelOn = ev.dates.every(isTravel);
+                const oneDay = ev.dates.length === 1 ? ev.dates[0] : null;
+                const dayOff = oneDay ? !!dailyLog[oneDay]?.daySkipped : false;
+                const out = oneDay && Array.isArray(dailyLog[oneDay]?.eatingOutMeals) ? dailyLog[oneDay].eatingOutMeals : [];
+                const fmt = (d) => parseDate(d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+                const when = oneDay
+                  ? `${fmt(oneDay)} · ${ev.allDay ? 'All day' : new Date(ev.sortAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
+                  : `${fmt(ev.dates[0])} – ${fmt(ev.dates[ev.dates.length - 1])}`;
+                return (
+                  <div key={ev.key} className={styles.mapRow} data-testid="map-row">
+                    <div className={styles.mapTitle}>{ev.title}</div>
+                    <div className={styles.mapWhen}>{when}{ev.source ? ` · ${ev.source}` : ''}</div>
+                    <div className={styles.mapBtns}>
+                      <button
+                        type="button"
+                        className={`${styles.mapBtn} ${travelOn ? styles.mapBtnOn : ev.kind === 'travel' ? styles.mapBtnSuggested : ''}`}
+                        onClick={() => toggleTripDays(ev.dates)}
+                        aria-pressed={travelOn}
+                      >
+                        ✈️ {ev.dates.length > 1 ? `${ev.dates.length} travel days` : 'Travel day'}
+                      </button>
+                      {oneDay && MAP_MEAL_SLOTS.map(slot => {
+                        const on = out.includes(slot);
+                        return (
+                          <button
+                            key={slot}
+                            type="button"
+                            className={`${styles.mapBtn} ${on ? styles.mapBtnOn : ev.slot === slot ? styles.mapBtnSuggested : ''}`}
+                            onClick={() => toggleMealOut(oneDay, slot)}
+                            disabled={dayOff}
+                            title={dayOff ? 'This day isn’t tracked' : undefined}
+                            aria-pressed={on}
+                          >
+                            🍔 {slot[0].toUpperCase() + slot.slice(1)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+              <div className={styles.mapFooter}>
+                <button type="button" className={`${styles.mapBtn} ${styles.mapBtnOn}`} onClick={() => setMapOpen(false)}>Done</button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {calModalOpen && (
           <div

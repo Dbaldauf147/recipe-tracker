@@ -5221,7 +5221,7 @@ export function KpiAlerts({ dailyLog, recipes, onImportRecipe, cacheVersion, onV
   );
 }
 
-export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan, weeklyServings = {}, onViewRecipe, onImportRecipe, prepareOnly = false, prepareWeekStart, renderDayWorkout, renderDayEvents }) {
+export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan, weeklyServings = {}, onViewRecipe, onImportRecipe, prepareOnly = false, prepareWeekStart, renderDayWorkout, renderDayEvents, dayMarksRef }) {
   // Which week the Prepare table shows. Defaults to the current week, but the
   // Week Plan page passes the user's selected week so the ‹ › arrows move it.
   const prepareAnchorStr = prepareWeekStart || todayStr();
@@ -5477,6 +5477,30 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
       return next;
     });
   }
+
+  // Mark/unmark a whole day as travel. Same shape the PrepDay app writes
+  // (utils/dayMarks.ts): `daySkipped` is what every reader already treats as
+  // "not tracked", and `travelDay` only says why. Written as false, never
+  // removed, so un-skipping the day here un-marks it there too.
+  function setTravelDay(targetDate, on) {
+    setDailyLog(prev => {
+      const day = prev[targetDate];
+      const isTravel = !!day?.travelDay && !!day?.daySkipped;
+      if (isTravel === on) return prev;
+      const next = { ...prev, [targetDate]: { ...(day || { entries: [] }), daySkipped: on, travelDay: on } };
+      saveDailyLog(next, user);
+      return next;
+    });
+  }
+
+  // The Week Plan's quick-map popup marks days through these, so the edit lands
+  // in THIS component's log — the one the Prepare grid saves whole. Writing
+  // around it would be undone by the grid's next save.
+  useEffect(() => {
+    if (!dayMarksRef) return undefined;
+    dayMarksRef.current = { toggleEatingOut, setTravelDay };
+    return () => { dayMarksRef.current = null; };
+  });
 
   function addEntry(entry, targetDate, targetSlot) {
     const d = targetDate || date;

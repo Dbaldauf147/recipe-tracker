@@ -1084,3 +1084,59 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Quick map popup: this week's trips and meals out, one tap each ── */
+.mapHint {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}
+.mapRow {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border-light);
+}
+.mapTitle {
+  font-weight: 700;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+.mapWhen {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+.mapBtns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.2rem;
+}
+.mapBtn {
+  min-height: 2.25rem;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-alt);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.mapBtn:hover:not(:disabled) { background: var(--color-border); }
+.mapBtn:disabled { opacity: 0.45; cursor: default; }
+/* The mark the popup thinks fits the event best. */
+.mapBtnSuggested { border: 1.5px dashed var(--color-accent); }
+.mapBtnOn,
+.mapBtnOn:hover:not(:disabled) {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #fff;
+}
+.mapFooter {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border-light);
+}
