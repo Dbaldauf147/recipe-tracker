@@ -1127,7 +1127,10 @@ test('habit status renders in place of the completion stats', () => {
   const prior = summarizeWeek(emptyData({ habits }), previousWeek(WEEK), { asOf });
   const { html, text } = renderWeeklySummary({ stats, priorStats: prior });
   assert.match(html, /Working on now/);
-  assert.match(html, /Floss <span[^>]*>· 60 days to Automatic/);
+  // One table row per habit: status pill, name, routine, progress.
+  assert.match(html, /<th[^>]*>Status<\/th><th[^>]*>Habit<\/th><th[^>]*>Routine<\/th><th[^>]*>Progress<\/th>/);
+  assert.match(html, /<tr><td[^>]*border-left:4px solid #3b82f6[^>]*><span[^>]*color:#1d4ed8[^>]*>Working on now<\/span><\/td><td[^>]*>Floss<\/td><td[^>]*>.*?<\/td><td[^>]*><span[^>]*>60 days to Automatic<\/span><\/td><\/tr>/);
+  assert.match(html, /<span[^>]*color:#b45309[^>]*>Refreshing<\/span><\/td><td[^>]*><span[^>]*>none<\/span>/);
   assert.match(html, /1\. ★ Meditate/);
   assert.doesNotMatch(html, /Perfect week|Needs attention|above &amp; beyond/);
   assert.match(text, /Working on now:\n {4}Floss · 60 days to Automatic/);
@@ -1163,9 +1166,10 @@ test('habit status groups each section by routine, in the page\'s routine order'
   const prior = summarizeWeek(emptyData({ habits }), previousWeek(WEEK), { asOf });
   const { html, text } = renderWeeklySummary({ stats, priorStats: prior });
   // Each routine is a heading over its own habits, in order.
-  assert.match(html, />Morning<\/div>.*9:15 apartment clean.*Morning mouthguard wash.*>Lunch<\/div>.*Lunch walk.*>Sunday Reset<\/div>.*Weekly mouth guard soak.*>No routine<\/div>.*Relationship check in/s);
-  assert.match(html, /1\. ★ Chair stretches <span[^>]*>· Afternoon<\/span>/);
-  assert.match(html, /2\. &lt;b&gt;Odd&lt;\/b&gt;(?! <span)/);
+  // Rows follow the routine order, each carrying its routine in its own column.
+  assert.match(html, />9:15 apartment clean<\/td><td[^>]*>Morning<\/td>.*>Morning mouthguard wash<\/td><td[^>]*>Morning<\/td>.*>Lunch walk<\/td><td[^>]*>Lunch<\/td>.*>Weekly mouth guard soak<\/td><td[^>]*>Sunday Reset<\/td>.*>Relationship check in<\/td><td[^>]*><span[^>]*>—<\/span>/s);
+  assert.match(html, /1\. ★ Chair stretches<\/td><td[^>]*>Afternoon<\/td><td[^>]*><span[^>]*>Starred · next to start/);
+  assert.match(html, /2\. &lt;b&gt;Odd&lt;\/b&gt;<\/td><td[^>]*><span[^>]*>—<\/span><\/td><td[^>]*><span[^>]*>#2 in queue/);
   assert.match(text, /Working on now:\n {4}Morning:\n {6}9:15 apartment clean · 60 days to Automatic\n {6}Morning mouthguard wash · 60 days to Automatic\n {4}Lunch:\n {6}Lunch walk/);
   assert.match(text, /No routine:\n {6}Relationship check in · Daily habits only/);
   assert.match(text, /Refreshing:\n {4}Morning:\n {6}No Snoozing/);
