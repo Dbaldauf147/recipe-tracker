@@ -10,6 +10,7 @@ import {
 import {
   formatStretchDuration, clampGoalMin, STRETCH_GOAL_WINDOW_DAYS, MIN_GOAL_MIN, MAX_GOAL_MIN,
 } from '../utils/stretchGoal';
+import { holdScreenWakeLock } from '../utils/screenWakeLock';
 
 // ── Cue tones ─────────────────────────────────────────────────────────────
 // Synthesised through Web Audio rather than shipped as files: no asset to
@@ -100,22 +101,14 @@ function Player({ routine, onClose, onLog }) {
   const [logMsg, setLogMsg] = useState('');
   const endAtRef = useRef(null);
   const announcedRef = useRef(-1);
-  const wakeRef = useRef(null);
   const { play, unlock } = useCueTones();
 
-  // Keep the screen on while running, where supported. Progressive enhancement:
-  // a browser without the API just behaves as before.
+  // Keep the screen on while the countdown runs, until the routine is done.
+  // The helper re-takes the lock whenever the browser drops it (the page was
+  // briefly hidden, or iOS just let it go), which a single request didn't.
   useEffect(() => {
     if (!running || done) return;
-    let released = false;
-    navigator.wakeLock?.request('screen')
-      .then(l => { if (released) l.release().catch(() => {}); else wakeRef.current = l; })
-      .catch(() => {});
-    return () => {
-      released = true;
-      wakeRef.current?.release?.().catch(() => {});
-      wakeRef.current = null;
-    };
+    return holdScreenWakeLock();
   }, [running, done]);
 
   // Announce on ENTERING a cue, never on a re-render.
