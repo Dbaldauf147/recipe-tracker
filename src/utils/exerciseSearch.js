@@ -3,7 +3,15 @@
 // first choosing its type and group. The same ranking as the mobile app's
 // src/utils/exerciseSearch.ts — keep the two in step.
 
-const words = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+/**
+ * Lowercased, apostrophes dropped, spaces collapsed — so "Child's pose",
+ * "Child’s pose" and "Childs pose" all compare equal.
+ */
+export function foldExerciseName(s) {
+  return String(s || '').toLowerCase().replace(/['‘’`´]/g, '').trim().replace(/\s+/g, ' ');
+}
+
+const words = (s) => foldExerciseName(s).split(/[^a-z0-9]+/).filter(Boolean);
 
 /**
  * How well `name` matches `query` — lower is better, null for no match.
@@ -14,9 +22,9 @@ const words = (s) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
  *      ("db curl" → "DB Hammer Curl", "curl hammer" → "Hammer Curl")
  */
 export function exerciseMatchRank(name, query) {
-  const q = String(query || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const q = foldExerciseName(query);
   if (!q) return null;
-  const n = String(name || '').toLowerCase();
+  const n = foldExerciseName(name);
   if (n.startsWith(q)) return 0;
   const nameWords = words(n);
   if (nameWords.some(w => w.startsWith(q))) return 1;
@@ -51,6 +59,33 @@ export function searchExercises(items, query, limit = 50) {
 
 /** True when an exercise with exactly this name (any case) already exists. */
 export function hasExactExercise(items, query) {
-  const q = String(query || '').trim().toLowerCase();
-  return !!q && (items || []).some(i => String(i.name).trim().toLowerCase() === q);
+  const q = foldExerciseName(query);
+  return !!q && (items || []).some(i => foldExerciseName(i.name) === q);
+}
+
+/**
+ * Exercises in the workout log that the picker's catalog doesn't offer — ones
+ * logged by a stretch routine, a CSV import, or that were since retired,
+ * hidden or deleted from the Exercises table. One per name, carrying the
+ * group it was most recently logged under. `catalogNames` is every name the
+ * picker already shows; a match there (apostrophes and case aside) is left
+ * out so nothing is listed twice.
+ */
+export function historyOnlyExercises(workouts, catalogNames) {
+  const inCatalog = new Set((catalogNames || []).map(foldExerciseName));
+  const best = new Map();
+  for (const w of workouts || []) {
+    const date = String(w?.date || '');
+    for (const e of w?.entries || []) {
+      const name = String(e?.exercise || '').trim();
+      if (!name) continue;
+      const key = foldExerciseName(name);
+      if (inCatalog.has(key)) continue;
+      const prev = best.get(key);
+      if (!prev || date > prev.date) {
+        best.set(key, { name, group: String(e?.group || '').trim(), date });
+      }
+    }
+  }
+  return [...best.values()].map(({ name, group }) => ({ name, group }));
 }
