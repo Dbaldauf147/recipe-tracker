@@ -2559,6 +2559,16 @@
   white-space: nowrap;
 }
 
+.rankingUnratedHead {
+  margin: 0.35rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.rankingRowUnrated .rankingName { font-weight: 500; }
+
 .rankingGroupMore {
   margin: 0;
   padding-left: 0.85rem;
