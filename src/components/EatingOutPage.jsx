@@ -1351,10 +1351,11 @@ const CUISINE_TOP_N = 3;
  * folded case-insensitively keeping the first-seen casing, the same way the
  * cuisine suggestions elsewhere on the page are.
  *
- * Cuisines whose spots are all unrated for this metric are pulled out rather
- * than shown as empty groups — a heading with nothing under it reads as a bug.
- * Spots with no cuisine at all come back separately for the same reason; they
- * are not a cuisine called "Other".
+ * Each group carries its unrated spots too, listed under the ranked ones, so a
+ * category search shows every place in it rather than only the voted-on few.
+ * Cuisines with nothing rated yet still get a group (sorted after the rated
+ * ones), holding just those unrated rows. Spots with no cuisine at all come
+ * back separately; they are not a cuisine called "Other".
  */
 function rankSpotsByCuisine(spots, ratingsBySpot, metric, topN = CUISINE_TOP_N) {
   const byCuisine = new Map();
@@ -1370,28 +1371,29 @@ function rankSpotsByCuisine(spots, ratingsBySpot, metric, topN = CUISINE_TOP_N) 
   }
 
   const groups = [];
-  const unratedCuisines = [];
   for (const { label, spots: list } of byCuisine.values()) {
     const { ranked, unrated } = rankSpotsByRating(list, ratingsBySpot, metric);
-    if (ranked.length === 0) { unratedCuisines.push(label); continue; }
+    unrated.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
     groups.push({
       label,
       top: ranked.slice(0, topN),
       rankedCount: ranked.length,
+      unrated,
       unratedCount: unrated.length,
-      best: ranked[0].score,
+      best: ranked.length ? ranked[0].score : null,
     });
   }
   // Best cuisine first. This is the Rankings tab, so the interesting read is
   // "what am I best supplied for", not an alphabetical directory — and the
   // group you are hunting for is findable either way at this list length.
+  // Groups with nothing rated sort after every rated one.
   groups.sort((a, b) => (
-    b.best - a.best
+    (a.best == null) - (b.best == null)
+    || (b.best ?? 0) - (a.best ?? 0)
     || b.rankedCount - a.rankedCount
     || a.label.localeCompare(b.label)
   ));
-  unratedCuisines.sort((a, b) => a.localeCompare(b));
-  return { groups, unratedCuisines, noCuisine };
+  return { groups, noCuisine };
 }
 
 // ── Try Next, by cuisine ─────────────────────────────────────────────────────
@@ -3334,6 +3336,32 @@ function CategoryListRow({ r, onSelect, days = null, ratingDocs, userUid }) {
   );
 }
 
+/** A spot with no vote for the metric yet: listed under the ranked rows, no place or score. */
+function UnratedRankingRow({ spot, onSelect }) {
+  const dimClass = useDimClass();
+  return (
+    <li>
+      <button
+        type="button"
+        className={`${styles.rankingRow} ${styles.rankingRowUnrated}${dimClass(spot)}`}
+        onClick={() => onSelect(spot)}
+        data-unrated="true"
+      >
+        <span className={styles.rankingPlace}>–</span>
+        <span className={styles.rankingName}>
+          {spot.name}
+          {spot._ownerUsername && (
+            <span className={styles.rankingOwner}> @{spot._ownerUsername}</span>
+          )}
+        </span>
+        <span className={styles.rankingScore} />
+        <span />
+        <span className={styles.rankingVotes}>No votes</span>
+      </button>
+    </li>
+  );
+}
+
 function RankingRow({ row, place, onSelect }) {
   const dimClass = useDimClass();
   return (
@@ -4239,8 +4267,7 @@ function RestaurantRankings({
       {grouped ? (
         byCuisine.groups.length === 0 ? (
           <p className={styles.rankingEmpty}>
-            No category has a spot rated for {metricLabel} yet — open a place, give it a
-            category, and fill in the Ratings table.
+            No place here has a category yet — open a place and give it one.
           </p>
         ) : (
           <div className={styles.rankingGroups}>
@@ -4249,7 +4276,9 @@ function RestaurantRankings({
                 <h3 className={styles.rankingGroupHead}>
                   <span className={styles.rankingGroupName}>{g.label}</span>
                   <span className={styles.rankingGroupCount}>
-                    {g.rankedCount} rated{g.unratedCount > 0 ? ` · ${g.unratedCount} not yet` : ''}
+                    {g.rankedCount === 0
+                      ? `${g.unratedCount} not yet rated`
+                      : `${g.rankedCount} rated${g.unratedCount > 0 ? ` · ${g.unratedCount} not yet` : ''}`}
                   </span>
                 </h3>
                 <ol className={styles.rankingList}>
@@ -4267,15 +4296,25 @@ function RestaurantRankings({
                     +{g.rankedCount - g.top.length} more rated for {metricLabel}
                   </p>
                 )}
+                {g.unrated.length > 0 && (
+                  <>
+                    {g.rankedCount > 0 && (
+                      <p className={styles.rankingUnratedHead}>Not yet rated for {metricLabel}</p>
+                    )}
+                    <ol className={styles.rankingList}>
+                      {g.unrated.map(r => (
+                        <UnratedRankingRow key={`${r._ownerUid}:${r.id}`} spot={r} onSelect={onSelect} />
+                      ))}
+                    </ol>
+                  </>
+                )}
               </section>
             ))}
           </div>
         )
-      ) : ranked.length === 0 ? (
-        <p className={styles.rankingEmpty}>
-          Nothing rated for {metricLabel} yet — open a place and fill in the Ratings table.
-        </p>
-      ) : (
+      ) : ranked.length === 0 && unrated.length === 0 ? (
+        <p className={styles.rankingEmpty}>No places match this filter.</p>
+      ) : ranked.length > 0 && (
         <ol className={styles.rankingList}>
           {ranked.map((row, i) => (
             <RankingRow
@@ -4290,12 +4329,6 @@ function RestaurantRankings({
 
       {grouped ? (
         <>
-          {byCuisine.unratedCuisines.length > 0 && (
-            <p className={styles.rankingUnrated}>
-              No {metricLabel} rating yet in: {byCuisine.unratedCuisines.slice(0, 8).join(', ')}
-              {byCuisine.unratedCuisines.length > 8 ? '…' : ''}
-            </p>
-          )}
           {byCuisine.noCuisine.length > 0 && (
             <p className={styles.rankingUnrated}>
               {byCuisine.noCuisine.length} place{byCuisine.noCuisine.length === 1 ? '' : 's'} with
@@ -4306,10 +4339,18 @@ function RestaurantRankings({
           )}
         </>
       ) : unrated.length > 0 && (
-        <p className={styles.rankingUnrated}>
-          Not yet rated for {metricLabel}: {unrated.length} place{unrated.length === 1 ? '' : 's'}
-          {' — '}{unrated.slice(0, 6).map(r => r.name).join(', ')}{unrated.length > 6 ? '…' : ''}
-        </p>
+        <>
+          <p className={styles.rankingUnratedHead}>
+            Not yet rated for {metricLabel} · {unrated.length}
+          </p>
+          <ol className={styles.rankingList}>
+            {[...unrated]
+              .sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')))
+              .map(r => (
+                <UnratedRankingRow key={`${r._ownerUid}:${r.id}`} spot={r} onSelect={onSelect} />
+              ))}
+          </ol>
+        </>
       )}
     </div>
   );
