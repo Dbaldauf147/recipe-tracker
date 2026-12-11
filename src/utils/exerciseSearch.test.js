@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { exerciseMatchRank, searchExercises, hasExactExercise } from './exerciseSearch.js';
+import { exerciseMatchRank, searchExercises, hasExactExercise, historyOnlyExercises } from './exerciseSearch.js';
 
 const S = 'Strength Training';
 const items = [
@@ -42,4 +42,23 @@ test('exact: any case, surrounding spaces ignored', () => {
   assert.equal(hasExactExercise(items, '  bench press '), true);
   assert.equal(hasExactExercise(items, 'bench'), false);
   assert.equal(hasExactExercise(items, ''), false);
+});
+
+test('apostrophes are ignored, straight or curly, on either side', () => {
+  const pose = [{ name: 'Childs pose', group: 'Whole Body', exType: 'Stretching' }];
+  assert.deepEqual(searchExercises(pose, "child's pose").map(i => i.name), ['Childs pose']);
+  assert.deepEqual(searchExercises(pose, 'child’s').map(i => i.name), ['Childs pose']);
+  assert.equal(exerciseMatchRank("Child's pose", 'childs pose'), 0);
+  assert.equal(hasExactExercise(pose, 'Child’s Pose'), true);
+});
+
+test('history-only: logged names the catalog lacks, under their latest group', () => {
+  const workouts = [
+    { date: '2026-12-01', entries: [{ exercise: 'Childs pose', group: 'Yoga' }, { exercise: 'Bench Press', group: 'Chest' }] },
+    { date: '2026-12-09', entries: [{ exercise: 'Childs pose', group: 'Whole Body' }, { exercise: '', group: 'Abs' }] },
+    { date: '2026-11-01', entries: [{ exercise: "Child's Pose", group: 'Back' }] },
+  ];
+  assert.deepEqual(historyOnlyExercises(workouts, ['bench press']), [{ name: 'Childs pose', group: 'Whole Body' }]);
+  assert.deepEqual(historyOnlyExercises(workouts, ['Bench Press', "Child's pose"]), []);
+  assert.deepEqual(historyOnlyExercises([], []), []);
 });

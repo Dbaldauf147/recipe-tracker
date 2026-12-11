@@ -10,7 +10,7 @@ import { exportWorkoutHistoryToCSV } from '../utils/exportData';
 import { parseSetValue, formatSeconds, computeSetStats } from '../utils/setValue';
 import { ExerciseLibrary, effectiveMuscleGroup, videoSourceLabel } from './ExerciseLibrary';
 import { AddExerciseModal } from './AddExerciseModal';
-import { searchExercises, hasExactExercise } from '../utils/exerciseSearch';
+import { searchExercises, hasExactExercise, historyOnlyExercises } from '../utils/exerciseSearch';
 import { EXERCISE_TYPES, DEFAULT_EXERCISE_TYPE, effectiveExerciseType, normalizeExerciseType, inferExerciseType } from '../utils/exerciseTypes';
 import {
   entryBestE1rmLb, offsiteMarker, makeBodyweightLookupStrict, isBodyweightExercise,
@@ -2214,7 +2214,7 @@ function ExerciseSelector({ value, options, disabled, muscleGroup, onChange, onA
 // the discipline itself isn't stored on the row, it lives on the exercise.
 function GroupExercisePicker({
   initialGroup, initialType, exercisesForGroup, groupsForType,
-  addExerciseToLibrary, existingNames, onPick, onClose,
+  addExerciseToLibrary, existingNames, loggedOnly = [], onPick, onClose,
 }) {
   // Reopening a row that already has an exercise resumes at step 3, exactly
   // like the old two-step picker did — the back buttons walk up from there.
@@ -2259,7 +2259,22 @@ function GroupExercisePicker({
       .map(name => ({ name, group: g, exType: t }))));
   }, [type, groupsForType, exercisesForGroup]);
   const allHits = !type && q ? searchExercises(catalog, query) : [];
-  const allExact = !type && q ? hasExactExercise(catalog, query) : false;
+  // Exercises you've logged that the catalog doesn't offer — a pose typed into
+  // a stretch routine, a CSV import, or one since retired, hidden or deleted.
+  // Without these, something sitting right there in History searched as "No
+  // exercises matching". Picking one puts it back in the Exercises table.
+  const historyItems = useMemo(
+    () => loggedOnly.map(h => ({ name: h.name, group: h.group, exType: '' })),
+    [loggedOnly],
+  );
+  const historyHits = !type && q ? searchExercises(historyItems, query) : [];
+  const allExact = !type && q
+    ? hasExactExercise(catalog, query) || hasExactExercise(historyItems, query)
+    : false;
+  function pickFromHistory(h) {
+    addExerciseToLibrary(h.name, h.group, '');
+    onPick(h.group, h.name);
+  }
   function saveNewAny(row) {
     const g = String(row.muscleGroup || '').trim();
     if (!g) return 'Pick a muscle group so the exercise lands in the picker.';
@@ -2320,6 +2335,7 @@ function GroupExercisePicker({
                 if (e.key !== 'Enter' || !q) return;
                 e.preventDefault();
                 if (allHits.length > 0) onPick(allHits[0].group, allHits[0].name);
+                else if (historyHits.length > 0) pickFromHistory(historyHits[0]);
                 else setAddingAny(true);
               }}
             />
@@ -2346,7 +2362,7 @@ function GroupExercisePicker({
                     + Add “{query.trim()}” as a new exercise
                   </button>
                 )}
-                {allHits.length === 0 ? (
+                {allHits.length === 0 && historyHits.length === 0 ? (
                   <div className={styles.pickerEmpty}>No exercises matching "{query.trim()}".</div>
                 ) : allHits.map(h => (
                   <button
@@ -2359,6 +2375,23 @@ function GroupExercisePicker({
                     <span className={styles.pickerExerciseGroup}>{h.group} · {h.exType}</span>
                   </button>
                 ))}
+                {historyHits.length > 0 && (
+                  <>
+                    <div className={styles.pickerHint}>From your history, not in your Exercises table</div>
+                    {historyHits.map(h => (
+                      <button
+                        key={`history|${h.group}|${h.name}`}
+                        type="button"
+                        className={styles.pickerExerciseBtn}
+                        title="Logs it and adds it back to your Exercises table"
+                        onClick={() => pickFromHistory(h)}
+                      >
+                        {h.name}
+                        <span className={styles.pickerExerciseGroup}>{h.group} · logged before</span>
+                      </button>
+                    ))}
+                  </>
+                )}
               </div>
             )}
             {addingAny && (
@@ -3159,6 +3192,19 @@ export function WorkoutPage({ onBack, user }) {
     }
     return out;
   }, [exerciseLibrary, customExercises, hiddenExercises]);
+
+  // Logged exercises the picker's search can't otherwise reach (see
+  // historyOnlyExercises). A row logged without a group borrows the library's
+  // group for that name; one with neither is left out, since picking it
+  // couldn't fill in the row's group.
+  const loggedOnlyExercises = useMemo(
+    () => historyOnlyExercises(workouts, visibleExerciseNames)
+      .map(h => ({ ...h, group: h.group || muscleGroupForExercise(h.name) }))
+      .filter(h => h.group),
+    // muscleGroupForExercise reads exerciseLibrary / customExercises.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workouts, visibleExerciseNames, exerciseLibrary, customExercises],
+  );
 
   const allMuscleGroups = useMemo(() => {
     const seen = new Set(MUSCLE_GROUPS.map(g => g.toLowerCase()));
@@ -5914,6 +5960,7 @@ export function WorkoutPage({ onBack, user }) {
               groupsForType={groupsForType}
               addExerciseToLibrary={addExerciseToLibrary}
               existingNames={visibleExerciseNames}
+              loggedOnly={loggedOnlyExercises}
               onPick={(group, exercise) => {
                 setEntries(prev => prev.map((e, i) => i === pickerIdx
                   ? enrichEntry({ ...e, group, exercise })
