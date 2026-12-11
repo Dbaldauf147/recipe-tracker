@@ -5843,7 +5843,14 @@ export function WorkoutPage({ onBack, user }) {
                       <td>
                         <input className={`${styles.logCell} ${styles.logTimeInput} ${editedCls('time')}`} type="text" value={entry.time} onChange={e => updateEntry(i, 'time', e.target.value)} placeholder="2:00" />
                       </td>
-                      {entry.sets.map((s, si) => {
+                      {/* Always the four S1–S4 cells the header has. A row
+                          logged on the phone carries five sets, and mapping
+                          entry.sets drew a fifth cell that pushed weight,
+                          per-leg, total and ✕ one column right of the
+                          header. A fifth value stays in entry.sets and is
+                          saved untouched; History shows four the same way. */}
+                      {[0, 1, 2, 3].map(si => {
+                        const s = (entry.sets || [])[si] ?? '';
                         const done = !!(entry.setDone || [])[si];
                         const started = !done && !!(entry.setStarted || [])[si];
                         const pain = setPainFor(entry, si);
