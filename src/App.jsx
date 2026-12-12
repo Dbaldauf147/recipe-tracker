@@ -35,6 +35,8 @@ import { AdminDashboard } from './components/AdminDashboard';
 import { ClaudeUsagePage } from './components/ClaudeUsagePage';
 import { SharedRecipePage } from './components/SharedRecipePage';
 import { AirFryerSharePage } from './components/AirFryerSharePage';
+import { SharedSpotPage } from './components/SharedSpotPage';
+import { spotShareToken } from './utils/spotShareLink';
 import { airFryerShareRoute } from './utils/airFryerShareRoute';
 import { cookbookShareRoute } from './utils/cookbookShareRoute';
 import { CookbookPage } from './components/CookbookPage';
@@ -1732,6 +1734,13 @@ function App() {
   const shareToken = params.get('share');
   if (shareToken) {
     return <SharedRecipePage token={shareToken} user={user} />;
+  }
+
+  // A restaurant texted from the Eating Out page. Public, so it sits ahead of
+  // the auth gate like the links around it.
+  const spotToken = spotShareToken(window.location.search);
+  if (spotToken !== null) {
+    return <SharedSpotPage token={spotToken} />;
   }
 
   // The air fryer table on a public url. Returned BEFORE the auth gate below —

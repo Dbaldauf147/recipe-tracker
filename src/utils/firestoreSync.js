@@ -3097,6 +3097,19 @@ export async function loadSharedRecipe(token) {
   }
 }
 
+/**
+ * A restaurant shared from the Eating Out page (the app writes it): returns
+ * { spot, sharedByName }, or null when the link is dead or isn't a spot.
+ * sharedLinks/{token} is world-readable by `get`, so this works signed out.
+ */
+export async function loadSharedSpot(token) {
+  const snap = await getDoc(doc(db, 'sharedLinks', token));
+  if (!snap.exists()) return null;
+  const d = snap.data();
+  if (!d?.spot || typeof d.spot !== 'object') return null;
+  return { spot: d.spot, sharedByName: String(d.createdByName || '').trim() };
+}
+
 /* ── Air fryer: one public link to your table ── */
 
 // Where the token lives once it exists. Kept on the user doc rather than
