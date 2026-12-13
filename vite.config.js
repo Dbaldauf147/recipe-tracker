@@ -256,6 +256,27 @@ function buildVersionPlugin() {
   };
 }
 
+// Dev-only: run api/source-images.js in-process (the import photo picker).
+function sourceImagesDev() {
+  return {
+    name: 'source-images-dev',
+    configureServer(server) {
+      server.middlewares.use('/api/source-images', async (req, res) => {
+        const { default: handler } = await import('./api/source-images.js');
+        const query = Object.fromEntries(new URL(req.url, 'http://localhost').searchParams);
+        let code = 200;
+        const shim = {
+          setHeader: (k, v) => res.setHeader(k, v),
+          status(c) { code = c; return shim; },
+          json(body) { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); },
+          send(body) { res.statusCode = code; res.end(body); },
+        };
+        await handler({ query }, shim);
+      });
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   server: {
@@ -271,6 +292,7 @@ export default defineConfig({
     buildVersionPlugin(),
     react(),
     fetchUrlProxy(),
+    sourceImagesDev(),
     instagramCaptionProxy(),
     tiktokCaptionProxy(),
     restaurantSearchProxy(),

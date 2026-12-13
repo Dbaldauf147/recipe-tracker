@@ -697,3 +697,111 @@
   font-size: 0.78rem;
   color: var(--color-text-muted);
 }
+
+/* Import review: photos from the recipe's source */
+.sourcePhotos {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.sourcePhotosHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sourcePhotosTitle {
+  font-weight: 500;
+  font-size: 0.9rem;
+  color: var(--color-text-secondary);
+}
+
+.sourcePhotosClear {
+  background: none;
+  border: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0.15rem 0.25rem;
+}
+
+.sourcePhotosHint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--color-text-muted, var(--color-text-secondary));
+}
+
+.sourcePhotosError {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #b91c1c;
+}
+
+.sourcePhotoGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 0.5rem;
+}
+
+.sourcePhotoTile {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 2px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--color-surface-alt, #f3f4f6);
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.sourcePhotoTile:hover:not(:disabled) {
+  border-color: var(--color-accent);
+}
+
+.sourcePhotoTile:disabled {
+  cursor: progress;
+}
+
+.sourcePhotoTile img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.sourcePhotoTileSelected {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+.sourcePhotoCheck {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sourcePhotoBusy {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.7);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
