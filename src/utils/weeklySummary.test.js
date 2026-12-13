@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import {
   summarizeHabitStatus,
   lastCompleteWeek, previousWeek, summarizeWeek, isEmptyWeek, renderWeeklySummary, TREND_WEEKS,
@@ -734,7 +735,10 @@ test('with no protein goal the chart drops the goal line rather than inventing o
   const email = renderWeeklySummary({ stats: s, priorStats: summarizeWeek(data, previousWeek(WEEK)), goals: {} });
   assert.match(email.html, /Avg protein per meal/);
   assert.doesNotMatch(email.html, /daily goal/);
-  assert.doesNotMatch(email.html, /border-top:1px dashed/);
+  // Only the protein chart: the eating-out chart below has its own average rule.
+  const protein = email.html.slice(email.html.indexOf('Protein per meal'), email.html.indexOf('>Meals eaten out<'));
+  assert.ok(protein.length > 0);
+  assert.doesNotMatch(protein, /border-top:1px dashed/);
 });
 
 test('a week with no nutrition at all draws no protein chart', () => {
@@ -1215,4 +1219,25 @@ test('habit progress bar fills by how much of the 60-day run is done', () => {
   assert.match(html, />Floss<\/td>.*?<td width="70" style="[^"]*width:70px;background:#3b82f6;[^"]*">&nbsp;<\/td>.*?30 days to Automatic/s);
   // Nothing logged → empty track, no filled cell.
   assert.match(html, />Stretch<\/td>.*?<table[^>]*width:140px[^>]*><tr><td style="height:8px[^"]*">&nbsp;<\/td><\/tr><\/table><div[^>]*>60 days to Automatic/s);
+});
+
+test('the eating-out chart overlays its ten-week average and labels each point', () => {
+  const dailyLog = {};
+  for (const d of WEEK.days.slice(0, 3)) dailyLog[d] = { entries: [{ mealSlot: 'dinner', eatingOut: true }] };
+  dailyLog[previousWeek(WEEK).days[2]] = { entries: [{ mealSlot: 'lunch', eatingOut: true }] };
+  const data = emptyData({ dailyLog });
+  const s = summarizeWeek(data, WEEK);
+  const p = summarizeWeek(data, previousWeek(WEEK));
+  // 3 + 1 over ten weeks.
+  const svgs = [];
+  const email = renderWeeklySummary({ stats: s, priorStats: p, rasterize: svg => { svgs.push(svg); return Buffer.from('png'); } });
+  assert.match(email.html, /dashed line is your 10-week average \(0\.4 a week\)/);
+  const ateOut = svgs.find(svg => svg.includes('stroke-dasharray="3 5"'));
+  assert.ok(ateOut, 'the eating-out image carries the average rule');
+  assert.equal((ateOut.match(/fill="#374151"/g) || []).length, 10, 'a label over every week');
+  assert.match(email.text, /Average: 0\.4 a week/);
+  // Without a rasteriser the table fallback still draws the rule.
+  const plain = renderWeeklySummary({ stats: s, priorStats: p });
+  assert.match(plain.html, /Meals eaten out/);
+  assert.match(plain.html, /border-top:1px dashed/);
 });

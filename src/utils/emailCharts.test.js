@@ -83,3 +83,10 @@ test('the per-meal protein chart is a labelled line over the days, with no "this
   assert.match(email.html, />Sun<\/td>/);
   assert.match(email.html, />Thu<\/td>/);
 });
+
+test('an average draws its own dashed rule, distinct from a goal rule', () => {
+  const svg = lineChartSvg({ n: 3, hi: 10, average: 4, series: [{ values: [1, 4, 7], color: '#000' }] });
+  assert.match(svg, /stroke-dasharray="3 5"/);
+  assert.doesNotMatch(svg, /stroke-dasharray="8 6"/);
+  assert.doesNotMatch(lineChartSvg({ n: 2, hi: 10, series: [{ values: [1, 2], color: '#000' }] }), /stroke-dasharray/);
+});
