@@ -1129,7 +1129,7 @@ test('habit status renders in place of the completion stats', () => {
   assert.match(html, /Working on now/);
   // One table row per habit: status pill, name, routine, progress.
   assert.match(html, /<th[^>]*>Status<\/th><th[^>]*>Habit<\/th><th[^>]*>Routine<\/th><th[^>]*>Progress<\/th>/);
-  assert.match(html, /<tr><td[^>]*border-left:4px solid #3b82f6[^>]*><span[^>]*color:#1d4ed8[^>]*>Working on now<\/span><\/td><td[^>]*>Floss<\/td><td[^>]*>.*?<\/td><td[^>]*><span[^>]*>60 days to Automatic<\/span><\/td><\/tr>/);
+  assert.match(html, /<tr><td[^>]*border-left:4px solid #3b82f6[^>]*><span[^>]*color:#1d4ed8[^>]*>Working on now<\/span><\/td><td[^>]*>Floss<\/td><td[^>]*>.*?<\/td><td[^>]*><table[^>]*width:140px[^>]*><tr><td style="height:8px[^"]*">&nbsp;<\/td><\/tr><\/table><div[^>]*>60 days to Automatic<\/div><\/td><\/tr>/);
   assert.match(html, /<span[^>]*color:#b45309[^>]*>Refreshing<\/span><\/td><td[^>]*><span[^>]*>none<\/span>/);
   assert.match(html, /1\. ★ Meditate/);
   assert.doesNotMatch(html, /Perfect week|Needs attention|above &amp; beyond/);
@@ -1199,4 +1199,20 @@ test('no adjustments section when nothing is waiting', () => {
     assert.doesNotMatch(html, /Adjustments to make/);
     assert.doesNotMatch(text, /ADJUSTMENTS TO MAKE/);
   }
+});
+
+test('habit progress bar fills by how much of the 60-day run is done', () => {
+  const asOf = new Date(2026, 7, 2, 12);
+  const habits = [
+    { id: 'a', name: 'Floss', cadence: 'Daily', status: 'Current' },
+    { id: 'b', name: 'Stretch', cadence: 'Daily', status: 'Refreshing' },
+  ];
+  const habitLog = dailyLogFor('a', 30, 'done', asOf);
+  const stats = summarizeWeek(emptyData({ habits, habitLog }), WEEK, { asOf });
+  const prior = summarizeWeek(emptyData({ habits, habitLog }), previousWeek(WEEK), { asOf });
+  const { html } = renderWeeklySummary({ stats, priorStats: prior });
+  // 30 of 60 done → half of the 140px track, in the Working-on-now blue.
+  assert.match(html, />Floss<\/td>.*?<td width="70" style="[^"]*width:70px;background:#3b82f6;[^"]*">&nbsp;<\/td>.*?30 days to Automatic/s);
+  // Nothing logged → empty track, no filled cell.
+  assert.match(html, />Stretch<\/td>.*?<table[^>]*width:140px[^>]*><tr><td style="height:8px[^"]*">&nbsp;<\/td><\/tr><\/table><div[^>]*>60 days to Automatic/s);
 });
