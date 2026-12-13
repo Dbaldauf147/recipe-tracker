@@ -425,7 +425,10 @@ export function useRecipes() {
   function addRecipe(recipeIn) {
     // A photo picked from the import source is stored as the meal image once
     // the recipe has an id, never on the recipe itself.
-    const [recipe, sourcePhoto] = splitSourcePhoto(recipeIn);
+    const [recipeRaw, sourcePhoto] = splitSourcePhoto(recipeIn);
+    // A new recipe starts as Work in progress unless it arrives with a stage
+    // of its own. The mobile app's addRecipe does the same.
+    const recipe = recipeRaw ? { ...recipeRaw, devStage: recipeRaw.devStage || 'wip' } : recipeRaw;
     // Link stubs are just pointers — skip ingredient/step processing entirely.
     if (recipe?.source === 'shared-link') {
       const now = new Date().toISOString();
