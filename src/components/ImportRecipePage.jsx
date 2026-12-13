@@ -851,8 +851,11 @@ export function ImportRecipePage({ onSave, onAddWithoutClose, onCancel, onGoToRe
     return 'url';
   }
 
-  async function handleSmartImport() {
-    const url = linkUrl.trim();
+  // Callers that have just typed the URL pass it in: `linkUrl` set in the same
+  // event isn't visible to this render's closure yet, so reading it here alone
+  // made a single-link import silently do nothing.
+  async function handleSmartImport(urlArg) {
+    const url = (typeof urlArg === 'string' ? urlArg : linkUrl).trim();
     if (!url) return;
     const type = detectUrlType(url);
     setImportMode(type);
@@ -1576,7 +1579,7 @@ export function ImportRecipePage({ onSave, onAddWithoutClose, onCancel, onGoToRe
                         if (i === multiUrls.length - 1) setMultiUrls(prev => [...prev, '']);
                         // If only one URL, import it directly
                         const filled = multiUrls.filter(u => u.trim());
-                        if (filled.length <= 1) { setLinkUrl(url.trim()); setTimeout(() => handleSmartImport(), 0); }
+                        if (filled.length <= 1) { setLinkUrl(url.trim()); handleSmartImport(url.trim()); }
                       }
                     }}
                     onBlur={() => {
@@ -1599,7 +1602,7 @@ export function ImportRecipePage({ onSave, onAddWithoutClose, onCancel, onGoToRe
                     if (filled.length === 0) return;
                     if (filled.length === 1) {
                       setLinkUrl(filled[0]);
-                      handleSmartImport();
+                      handleSmartImport(filled[0]);
                       return;
                     }
                     // Multi-import with smart URL detection
