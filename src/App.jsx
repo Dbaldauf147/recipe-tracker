@@ -65,6 +65,7 @@ import { HOME_VIEW, LAYOUT_KEY, isEditorialEnabled, setEditorialEnabled, initial
 import React from 'react';
 import { adjustmentsOnAddToWeek, recipesToStartFromLog, stageFromLogSince } from './utils/recipeStage';
 import styles from './App.module.css';
+import { splitSourcePhoto, applySourcePhoto } from './utils/sourcePhoto';
 
 function HelpBubble({ user, currentView }) {
   const [open, setOpen] = useState(false);
@@ -1810,8 +1811,10 @@ function App() {
   }
 
   if (currentOnboardingStep === 'recipe-setup') {
-    const onboardingAddRecipe = (data) => {
+    const onboardingAddRecipe = (input) => {
+      const [data, sourcePhoto] = splitSourcePhoto(input);
       const newRecipe = { ...data, id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+      applySourcePhoto(newRecipe.id, sourcePhoto);
       try {
         const existing = JSON.parse(localStorage.getItem('recipe-tracker-recipes') || '[]');
         const next = [newRecipe, ...existing];

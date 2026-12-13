@@ -331,6 +331,7 @@ export function RecipeSetupPage({ onComplete, onBack, onSkip }) {
             recipe={parsedRecipe}
             onSave={handleUrlRecipeSave}
             onCancel={() => setParsedRecipe(null)}
+            photoSourceUrl={parsedRecipe.videoUrl || parsedRecipe.sourceUrl || ''}
           />
         </div>
       </div>

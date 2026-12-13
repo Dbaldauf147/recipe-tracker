@@ -7,6 +7,7 @@ import { classifyMealType } from '../utils/classifyMealType';
 import { parseIngredientLine } from '../utils/parseRecipeText';
 import { parsePastedSteps, splitClipboardRows } from '../utils/pastedSteps';
 import { pastedImageFile } from '../utils/clipboardImage';
+import { SourcePhotoPicker } from './SourcePhotoPicker';
 import styles from './RecipeForm.module.css';
 
 const emptyRow = { quantity: '', measurement: '', ingredient: '' };
@@ -113,7 +114,9 @@ function applyColumnMap(text, map, hasHeader) {
 // and left stray quote characters on the ends.
 const parsePastedInstructions = parsePastedSteps;
 
-export function RecipeForm({ recipe, onSave, onCancel, saveLabel, cancelLabel, headerAction, titleOverride, checkNutrition = false }) {
+export function RecipeForm({ recipe, onSave, onCancel, saveLabel, cancelLabel, headerAction, titleOverride, checkNutrition = false, photoSourceUrl = '' }) {
+  // Import only: a photo picked from the recipe's source ({ url, dataUrl }).
+  const [sourcePhoto, setSourcePhoto] = useState(null);
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('lunch-dinner');
   const [frequency, setFrequency] = useState('common');
@@ -383,6 +386,7 @@ export function RecipeForm({ recipe, onSave, onCancel, saveLabel, cancelLabel, h
       ingredients: ingredients.filter(row => row.ingredient.trim() !== ''),
       instructions: instructions.trim(),
       ...(recipe?.source ? { source: recipe.source } : {}),
+      ...(sourcePhoto?.dataUrl ? { sourcePhoto: sourcePhoto.dataUrl } : {}),
     });
   }
 
@@ -405,6 +409,10 @@ export function RecipeForm({ recipe, onSave, onCancel, saveLabel, cancelLabel, h
           required
         />
       </label>
+
+      {photoSourceUrl && (
+        <SourcePhotoPicker sourceUrl={photoSourceUrl} value={sourcePhoto} onChange={setSourcePhoto} />
+      )}
 
       <label className={styles.label}>
         Category

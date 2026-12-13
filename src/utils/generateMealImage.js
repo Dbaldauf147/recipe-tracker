@@ -127,6 +127,25 @@ export async function uploadMealImage(recipeId, file, uid) {
 }
 
 /**
+ * Compress any image Blob (e.g. a photo fetched from a recipe's source) to the
+ * same JPEG data URL an upload produces.
+ */
+export function compressImageBlob(blob) {
+  return compressImage(blob);
+}
+
+/**
+ * Store an already-compressed data URL as a recipe's photo: memory cache,
+ * Firestore, and a repaint of anything showing meal images.
+ */
+export async function saveMealImageDataUrl(recipeId, dataUrl, uid) {
+  if (!recipeId || !dataUrl) return;
+  memoryCache[recipeId] = dataUrl;
+  try { window.dispatchEvent(new Event('meal-images-synced')); } catch { /* SSR / no window */ }
+  if (uid) await saveImageToFirestore(uid, recipeId, dataUrl);
+}
+
+/**
  * Delete a meal image from memory cache and Firestore.
  */
 export function deleteMealImage(recipeId, uid) {

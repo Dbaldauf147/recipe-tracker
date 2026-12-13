@@ -1261,6 +1261,7 @@ export function ImportRecipePage({ onSave, onAddWithoutClose, onCancel, onGoToRe
           onSave={handleSave}
           onCancel={onCancel}
           checkNutrition
+          photoSourceUrl={parsedRecipe.videoUrl || parsedRecipe.sourceUrl || ''}
         />
       </div>
     );
@@ -2968,6 +2969,7 @@ export function ImportRecipePage({ onSave, onAddWithoutClose, onCancel, onGoToRe
                     onCancel={() => setMultiResults(prev => prev.map(r => r === multiFront ? { ...r, _status: 'failed' } : r))}
                     saveLabel="Save & Next"
                     cancelLabel="Skip"
+                    photoSourceUrl={multiFront.videoUrl || multiFront.sourceUrl || ''}
                   />
                 </div>
               </div>

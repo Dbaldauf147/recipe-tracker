@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { auth } from '../firebase';
 import { saveField, backupRecipes, loadFriendRecipes } from '../utils/firestoreSync';
 import { classifyMealType } from '../utils/classifyMealType';
+import { splitSourcePhoto, applySourcePhoto } from '../utils/sourcePhoto';
 
 // Merge a stub link recipe with its resolved owner data. Local id and link
 // metadata always win so Joanne's app keeps using her own pointer.
@@ -421,7 +422,10 @@ export function useRecipes() {
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, []);
 
-  function addRecipe(recipe) {
+  function addRecipe(recipeIn) {
+    // A photo picked from the import source is stored as the meal image once
+    // the recipe has an id, never on the recipe itself.
+    const [recipe, sourcePhoto] = splitSourcePhoto(recipeIn);
     // Link stubs are just pointers — skip ingredient/step processing entirely.
     if (recipe?.source === 'shared-link') {
       const now = new Date().toISOString();
@@ -481,6 +485,7 @@ export function useRecipes() {
       return next;
     });
     emitRecipeChange('added', newRecipe.title);
+    applySourcePhoto(newRecipe.id, sourcePhoto);
     return newRecipe;
   }
 
