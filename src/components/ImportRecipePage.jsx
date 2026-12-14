@@ -12,6 +12,51 @@ import { OWNER_EMAIL } from '../utils/pageAccess';
 import { RecipeForm } from './RecipeForm';
 import styles from './ImportRecipePage.module.css';
 import { MAX_RECIPE_PHOTOS, imageFileToDataUrl, parseRecipePhotos } from '../utils/recipePhotos';
+import { looksSpanishRecipe } from '../utils/recipeLanguage';
+
+// Asks the server to translate a Spanish recipe into English. Resolves to the
+// translated recipe, or null when it can't (the caller keeps the original).
+async function requestRecipeTranslation(recipe) {
+  try {
+    const res = await fetch('/api/translate-recipe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipe }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data.translated && data.recipe ? data.recipe : null;
+  } catch {
+    return null;
+  }
+}
+
+// For the import flows that skip the review screen (several links at once):
+// translates each Spanish recipe in place, flagging it so the form can say so.
+async function translateImportedRecipes(recipes) {
+  return Promise.all(recipes.map(async recipe => {
+    if (recipe._status === 'failed' || !looksSpanishRecipe(recipe)) return recipe;
+    const translated = await requestRecipeTranslation(recipe);
+    return translated ? { ...mergeTranslation(recipe, translated), _translatedFromSpanish: true } : recipe;
+  }));
+}
+
+// The translated copy keeps every field of the imported recipe and swaps in
+// the English text — the client-only fields (mealType, sourceUrl, …) survive.
+// The meal type, when it was auto-classified, is redone from the English
+// ingredients: the classifier only knows English, so "pollo" read as vegan.
+function mergeTranslation(original, translated) {
+  const ingredients = Array.isArray(translated.ingredients) ? translated.ingredients : original.ingredients;
+  const autoMealType = !original.mealType || original.mealType === classifyMealType(original.ingredients || []);
+  return {
+    ...original,
+    title: translated.title || original.title,
+    description: translated.description ?? original.description,
+    ingredients,
+    instructions: translated.instructions ?? original.instructions,
+    mealType: autoMealType ? classifyMealType(ingredients) : original.mealType,
+  };
+}
 
 const DISCOVER_CATEGORIES = [
   { key: 'breakfast', label: 'Breakfast' },
@@ -226,6 +271,12 @@ export function ImportRecipePage({ onSave, onAddWithoutClose, onCancel, onGoToRe
   const [tiktokUrl, setTiktokUrl] = useState('');
   const [pinterestUrl, setPinterestUrl] = useState('');
   const [parsedRecipe, setParsedRecipe] = useState(null);
+  // Spanish → English for the recipe under review: { status: 'translating' |
+  // 'translated' | 'failed', original, translated, showingOriginal }, or null.
+  const [translation, setTranslation] = useState(null);
+  // The parsedRecipe object last checked for Spanish, so the effect below runs
+  // once per import — not again when it swaps in the translation itself.
+  const translationCheckedRef = useRef(null);
   const [fetching, setFetching] = useState(false);
   const [fetchError, setFetchError] = useState('');
   const [urlImportError, setUrlImportError] = useState('');
@@ -360,7 +411,14 @@ export function ImportRecipePage({ onSave, onAddWithoutClose, onCancel, onGoToRe
       }
     }
 
-    setBulkRecipes(allRecipes);
+    // Uploaded docs bypass the review screen, so translate Spanish ones here.
+    const englishRecipes = await Promise.all(allRecipes.map(async recipe => {
+      if (!looksSpanishRecipe(recipe)) return recipe;
+      const translated = await requestRecipeTranslation(recipe);
+      return translated ? mergeTranslation(recipe, translated) : recipe;
+    }));
+
+    setBulkRecipes(englishRecipes);
     setBulkProcessing(false);
     e.target.value = '';
   }
@@ -1137,6 +1195,53 @@ export function ImportRecipePage({ onSave, onAddWithoutClose, onCancel, onGoToRe
     setPhase('review');
   }
 
+  // Every import path lands here through setParsedRecipe + the review phase,
+  // so this one effect translates a Spanish recipe however it was imported
+  // (link, pasted text, caption, Pinterest, …). Manual entry is the user's own
+  // typing and is left alone.
+  useEffect(() => {
+    if (phase !== 'review' || !parsedRecipe) {
+      translationCheckedRef.current = null;
+      setTranslation(null);
+      return;
+    }
+    if (translationCheckedRef.current === parsedRecipe) return;
+    translationCheckedRef.current = parsedRecipe;
+    if (importMode === 'manual' || !looksSpanishRecipe(parsedRecipe)) {
+      setTranslation(null);
+      return;
+    }
+    const original = parsedRecipe;
+    setTranslation({ status: 'translating', original });
+    requestRecipeTranslation(original).then(result => {
+      // Left the review screen or imported something else meanwhile.
+      if (translationCheckedRef.current !== original) return;
+      if (!result) {
+        setTranslation({ status: 'failed', original });
+        return;
+      }
+      const translated = mergeTranslation(original, result);
+      translationCheckedRef.current = translated;
+      // Keep the corrected meal type when flipping back to the Spanish text.
+      setTranslation({ status: 'translated', original: { ...original, mealType: translated.mealType }, translated, showingOriginal: false });
+      setParsedRecipe(translated);
+    });
+  }, [phase, parsedRecipe, importMode]);
+
+  function toggleTranslationOriginal() {
+    if (translation?.status !== 'translated') return;
+    const showingOriginal = !translation.showingOriginal;
+    const next = showingOriginal ? translation.original : translation.translated;
+    translationCheckedRef.current = next;
+    setTranslation({ ...translation, showingOriginal });
+    setParsedRecipe(next);
+  }
+
+  function retryTranslation() {
+    translationCheckedRef.current = null;
+    setParsedRecipe(translation?.original ? { ...translation.original } : parsedRecipe);
+  }
+
   function handleSave(data) {
     onSave({ ...data, title: titleCase(data.title || ''), source: importMode });
   }
@@ -1245,6 +1350,31 @@ export function ImportRecipePage({ onSave, onAddWithoutClose, onCancel, onGoToRe
         <button className={styles.backToPaste} onClick={handleBackToPaste}>
           &larr; Back to import
         </button>
+        {translation && (
+          <div
+            data-testid="translation-banner"
+            style={{ padding: '0.75rem 1rem', background: 'var(--color-accent-light)', border: '1px solid var(--color-border, #E5E7EB)', borderRadius: '8px', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}
+          >
+            <span style={{ fontSize: '1.1rem', lineHeight: 1 }}>🌐</span>
+            <div style={{ flex: 1, minWidth: '12rem', fontSize: '0.86rem', lineHeight: 1.4 }}>
+              {translation.status === 'translating' && <strong>Translating from Spanish to English…</strong>}
+              {translation.status === 'translated' && (translation.showingOriginal
+                ? <><strong>Showing the original Spanish.</strong> Saving now keeps it in Spanish.</>
+                : <><strong>Translated from Spanish.</strong> Check the ingredients and amounts before saving.</>)}
+              {translation.status === 'failed' && <><strong>This recipe looks like Spanish</strong>, but it couldn't be translated.</>}
+            </div>
+            {translation.status === 'translated' && (
+              <button type="button" onClick={toggleTranslationOriginal} style={{ background: 'none', border: 'none', color: 'var(--color-accent)', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.86rem', padding: '0.25rem 0.5rem' }}>
+                {translation.showingOriginal ? 'Show English' : 'Show original'}
+              </button>
+            )}
+            {translation.status === 'failed' && (
+              <button type="button" onClick={retryTranslation} style={{ background: 'none', border: 'none', color: 'var(--color-accent)', fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', fontSize: '0.86rem', padding: '0.25rem 0.5rem' }}>
+                Try again
+              </button>
+            )}
+          </div>
+        )}
         {parsedRecipe.estimated && (
           <div style={{ padding: '0.75rem 1rem', background: '#FEF3C7', border: '1px solid #FDE68A', borderRadius: '8px', marginBottom: '1rem', display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
             <span style={{ fontSize: '1.1rem', lineHeight: 1 }}>⚠️</span>
@@ -1256,13 +1386,15 @@ export function ImportRecipePage({ onSave, onAddWithoutClose, onCancel, onGoToRe
             </div>
           </div>
         )}
-        <RecipeForm
+        {/* Held back while translating, so nothing typed into the Spanish
+            version is thrown away when the English one arrives. */}
+        {translation?.status !== 'translating' && <RecipeForm
           recipe={parsedRecipe}
           onSave={handleSave}
           onCancel={onCancel}
           checkNutrition
           photoSourceUrl={parsedRecipe.videoUrl || parsedRecipe.sourceUrl || ''}
-        />
+        />}
       </div>
     );
   }
@@ -1494,7 +1626,7 @@ export function ImportRecipePage({ onSave, onAddWithoutClose, onCancel, onGoToRe
                           results.push({ title: url, _status: 'failed', sourceUrl: url, _error: err.message });
                         }
                       }
-                      setMultiResults(results);
+                      setMultiResults(await translateImportedRecipes(results));
                       setMultiImporting(false);
                     }}
                     disabled={!urlLinks.some(l => l.trim()) || urlImporting}
@@ -1662,7 +1794,7 @@ export function ImportRecipePage({ onSave, onAddWithoutClose, onCancel, onGoToRe
                         results.push({ title: url, _status: 'failed', sourceUrl: url, _error: err.message });
                       }
                     }
-                    setMultiResults(results);
+                    setMultiResults(await translateImportedRecipes(results));
                     setMultiImporting(false);
                   }}
                   style={{ flex: 'none', minWidth: '120px' }}
@@ -2944,6 +3076,11 @@ export function ImportRecipePage({ onSave, onAddWithoutClose, onCancel, onGoToRe
             <div style={{ display: 'flex', gap: '1.5rem', alignItems: 'flex-start' }}>
               {/* Current recipe — full form, same width as recipe detail page */}
               <div style={{ flex: '1 1 0', maxWidth: '1100px', minWidth: 0, position: 'relative' }}>
+                {multiFront._translatedFromSpanish && (
+                  <div data-testid="translation-banner" style={{ padding: '0.6rem 1rem', background: 'var(--color-accent-light)', borderRadius: '8px', marginBottom: '0.75rem', fontSize: '0.86rem' }}>
+                    🌐 <strong>Translated from Spanish.</strong> Check the ingredients and amounts before saving.
+                  </div>
+                )}
                 <div style={{ background: 'var(--color-surface)', borderRadius: '12px', boxShadow: '0 8px 32px rgba(0,0,0,0.12)', overflow: 'hidden' }}>
                   <RecipeForm
                     key={multiFront.title + multiAdded.length}

@@ -2,6 +2,7 @@
 // Auto-routed at /api/parse-recipe-image
 
 import heicConvert from 'heic-convert';
+import { englishRecipe } from '../lib/translateRecipe.js';
 
 const MAX_IMAGES = 8;
 
@@ -148,6 +149,7 @@ Rules:
 - Strip trailing zeros from numeric quantities ("9.00" → "9", "1.50" → "1.5")
 - Skip section headers in ingredients (e.g. "For the sauce:") and skip column headers themselves
 - Use "" for missing strings, [] for missing ingredients
+- Write the recipe in English. If it is in Spanish (or any other language), translate the title, ingredients and instructions into English — keep every quantity as written and use English unit names (taza → cup, cucharada → tbsp, cucharadita → tsp)
 - Never return an empty ingredients array if any ingredient text is visible in the image${multiNote}`;
 
   try {
@@ -191,7 +193,9 @@ Rules:
     if (typeof recipe.instructions !== 'string') recipe.instructions = '';
     if (typeof recipe.servings !== 'string') recipe.servings = '';
     if (typeof recipe.category !== 'string') recipe.category = '';
-    return res.status(200).json(recipe);
+    // The prompt asks for English; this catches a reply that came back in
+    // Spanish anyway. Ingredients here are plain lines, not structured rows.
+    return res.status(200).json(await englishRecipe(recipe, { structured: false }));
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
