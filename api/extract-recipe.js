@@ -11,6 +11,14 @@ import * as cheerio from 'cheerio';
 import { blockedMessage } from '../lib/fetchErrors.js';
 import { fetchPageHtml } from '../lib/fetchPage.js';
 import { readRecipeFromVideo, readRecipeFromImages, hasRecipeAmounts, tiktokMedia } from '../lib/videoRecipe.js';
+import { englishRecipe } from '../lib/translateRecipe.js';
+
+// Every recipe this route returns goes out in English: a Spanish one (most
+// often a JSON-LD page, which never passes through the AI) is translated first.
+// Translation failures fall back to the original — never fail the import.
+async function sendRecipe(res, body) {
+  return res.status(200).json(await englishRecipe(body));
+}
 
 // ── Fraction normalization (same as web app) ──
 
@@ -316,6 +324,7 @@ IMPORTANT RULES:
 - If the image/text mentions a dish but doesn't list full ingredients, use your cooking knowledge to fill in a realistic ingredient list.
 - Always provide clear step-by-step instructions.
 - Make the recipe practical and cookable with common measurements.
+- Write the recipe in English. If the source is in Spanish (or any other language), translate the title, ingredients and instructions into English, keeping every quantity as written.
 - If there is absolutely no food content at all, return {"error":"no recipe found"}.
 
 ${text ? `Social media caption:\n${text.slice(0, 2000)}` : ''}`;
@@ -369,7 +378,7 @@ async function fetchViaReaderHtml(url) {
 
 // Shared response shape for an AI-parsed recipe from a regular URL.
 function sendAiRecipe(res, aiRecipe, url) {
-  return res.status(200).json({
+  return sendRecipe(res, {
     title: aiRecipe.title || '',
     description: '',
     category: 'lunch-dinner',
@@ -396,7 +405,7 @@ async function processHtml(res, html, url) {
 
   const ld = extractJsonLdRecipe($);
   if (ld) {
-    return res.status(200).json({
+    return sendRecipe(res, {
       title: titleCase(decodeEntities(ld.name || '')),
       description: decodeEntities(ld.description || ''),
       category: 'lunch-dinner',
@@ -420,7 +429,7 @@ async function processHtml(res, html, url) {
   }
 
   // Last resort: hand raw text to the client to parse.
-  return res.status(200).json({
+  return sendRecipe(res, {
     title: '',
     description: '',
     category: 'lunch-dinner',
@@ -466,7 +475,7 @@ export default async function handler(req, res) {
         }
         const vr = video.recipe;
         if (vr && vr.ingredients.length > 0) {
-          return res.status(200).json({
+          return sendRecipe(res, {
             title: vr.title,
             description: caption.slice(0, 500),
             estimated: !vr.amountsFromVideo,
@@ -492,7 +501,7 @@ export default async function handler(req, res) {
         // Caption has the recipe, or the video couldn't be read: parse the caption.
         const aiRecipe = await parseRecipeWithAI(caption, url, null);
         if (aiRecipe) {
-          return res.status(200).json({
+          return sendRecipe(res, {
             title: aiRecipe.title || '',
             description: (social.caption || '').slice(0, 500),
             estimated: !captionHasRecipe,
@@ -517,7 +526,7 @@ export default async function handler(req, res) {
           });
         }
         // AI couldn't parse — return caption + transcript as raw text
-        return res.status(200).json({
+        return sendRecipe(res, {
           title: '',
           description: '',
           category: 'lunch-dinner',
