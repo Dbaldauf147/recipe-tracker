@@ -1,6 +1,8 @@
 // Vercel serverless function: recommends new meals based on user's eating history
 // Auto-routed at /api/recommend-meals
 
+import { anthropicFailure } from '../lib/aiErrors.js';
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -74,6 +76,8 @@ Rules:
 
     if (!response.ok) {
       const err = await response.text();
+      const aiFail = anthropicFailure(response.status, err);
+      if (aiFail) return res.status(aiFail.status).json(aiFail.body);
       console.error('Claude API error:', err);
       return res.status(502).json({ error: 'Failed to generate recommendations.' });
     }

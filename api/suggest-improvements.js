@@ -1,6 +1,8 @@
 // Vercel serverless function: suggests recipe improvements via Claude
 // Auto-routed at /api/suggest-improvements
 
+import { anthropicFailure } from '../lib/aiErrors.js';
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -62,6 +64,8 @@ ${instructions ? `Instructions: ${instructions.slice(0, 500)}` : ''}`;
 
     if (!response.ok) {
       const err = await response.text();
+      const aiFail = anthropicFailure(response.status, err);
+      if (aiFail) return res.status(aiFail.status).json(aiFail.body);
       console.error('Claude API error:', err);
       return res.status(502).json({ error: 'Failed to generate suggestions.' });
     }
