@@ -7016,12 +7016,6 @@ function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onImpo
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: '0.9rem' }}>
-        <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-muted, #64748b)', maxWidth: 620, lineHeight: 1.5 }}>
-          Habits you are trying <em>not</em> to do. These are logged only when they happen —
-          they never appear in a routine, never count toward the red badge, and never
-          trigger a reminder. An empty day is the good outcome. Click one to pick a
-          time range and see its trend.
-        </p>
         <button type="button" onClick={onAdd} style={{ ...primaryBtn, marginLeft: 'auto' }}>+ Add bad habit</button>
       </div>
 
