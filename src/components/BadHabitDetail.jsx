@@ -23,7 +23,6 @@ const GRID_LINE = '#e2e8f0';    // --color-border
 const AXIS_TEXT = '#64748b';    // --color-text-muted
 
 const UNIT_OPTIONS = ['days', 'weeks', 'months', 'years'];
-const BUCKET_NOUN = { day: 'Daily', week: 'Weekly', month: 'Monthly', year: 'Yearly' };
 const FULL_BUCKET_DAYS = { week: 7, month: 28, year: 365 };
 
 const chip = (on) => ({
@@ -196,7 +195,7 @@ export function BadHistoryImport({ habit, habitLog, todayKey, onImport, onClose 
   );
 }
 
-export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveRange, untracked = [], hideEmpty = false, trendLine = false, labels = false }) {
+export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveRange, untracked = [] }) {
   const [range, setRange] = useState(() => normalizeBadRange(habit.badRange));
   // The number box keeps its own text, so clearing it to type "12" doesn't snap to 1.
   const [nText, setNText] = useState(String(range.n));
@@ -279,12 +278,9 @@ export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveR
         <Stat value={trend.perWeek} label="per week, avg" />
       </div>
 
-      <div style={subhead}>{BUCKET_NOUN[trend.unit]} trend</div>
-      <BadTrendChart trend={trend} hideEmpty={hideEmpty} trendLine={trendLine} labels={labels} />
-
       {gridKeys && (
         <>
-          <div style={{ ...subhead, marginTop: '0.8rem' }}>Every day — click to log or unlog</div>
+          <div style={subhead}>Every day — click to log or unlog</div>
           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
             {gridKeys.map((key, i) => {
               const on = marked(key);
