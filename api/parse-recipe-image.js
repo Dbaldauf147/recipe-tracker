@@ -155,7 +155,9 @@ Rules:
 
   try {
     const response = await createMessage({
-      model: 'claude-sonnet-4-6',
+      // Haiku, not Sonnet: a few times cheaper per photo and reads printed recipe/workout
+      // text well. If extraction quality drops, switching back is this one line.
+      model: 'claude-haiku-4-5-20251001',
       max_tokens: imageBlocks.length > 1 ? 4096 : 2048,
       messages: [
         {

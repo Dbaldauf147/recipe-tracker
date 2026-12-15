@@ -1,21 +1,49 @@
 // Vercel serverless function: suggests recipe improvements via Claude
 // Auto-routed at /api/suggest-improvements
 
+import { initializeApp, cert, getApps } from 'firebase-admin/app';
+import { getFirestore } from 'firebase-admin/firestore';
 import { anthropicFailure } from '../lib/aiErrors.js';
 import { createMessage, aiConfigured } from '../lib/aiMessages.js';
+import { suggestionCacheKey, readCachedSuggestions, writeCachedSuggestions } from '../lib/suggestionCache.js';
+
+function cacheDb() {
+  try {
+    if (getApps().length === 0) {
+      const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT
+        ? JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)
+        : null;
+      if (serviceAccount) initializeApp({ credential: cert(serviceAccount) });
+      else initializeApp({ projectId: process.env.FIREBASE_PROJECT_ID || 'sunday-routine' });
+    }
+    return getFirestore();
+  } catch (err) {
+    console.error('suggestion cache unavailable:', err.message);
+    return null;
+  }
+}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { title, ingredients, instructions, cuisine } = req.body || {};
+  const { title, ingredients, instructions, cuisine, refresh } = req.body || {};
   if (!title) {
     return res.status(400).json({ error: 'Missing recipe title' });
   }
 
   if (!aiConfigured()) {
     return res.status(500).json({ error: 'No AI provider configured (set ANTHROPIC_API_KEY or GEMINI_API_KEY)' });
+  }
+
+  // Same recipe → same advice: serve it from the cache unless the user asked
+  // for a fresh set (Refresh). See lib/suggestionCache.js.
+  const db = cacheDb();
+  const cacheKey = suggestionCacheKey({ title, ingredients, instructions, cuisine });
+  if (db && !refresh) {
+    const cached = await readCachedSuggestions(db, cacheKey);
+    if (cached) return res.status(200).json(cached);
   }
 
   const ingredientList = (ingredients || []).map(i => `${i.quantity} ${i.measurement} ${i.ingredient}`.trim()).join(', ');
@@ -74,6 +102,7 @@ ${instructions ? `Instructions: ${instructions.slice(0, 500)}` : ''}`;
       return res.status(502).json({ error: 'Failed to parse suggestions.' });
     }
 
+    if (db) await writeCachedSuggestions(db, cacheKey, suggestions);
     return res.status(200).json(suggestions);
   } catch (err) {
     console.error('Suggest improvements error:', err);
