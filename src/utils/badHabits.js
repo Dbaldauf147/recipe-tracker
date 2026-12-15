@@ -39,6 +39,36 @@ export function daysBetween(aKey, bKey) {
   return Math.round((b.getTime() - a.getTime()) / 86400000);
 }
 
+// ── "Didn't track" periods ───────────────────────────────────────────────────
+//
+// A stretch you weren't keeping the log at all — saved on the habit as
+// `untracked: [{ from, to }]` (day keys, both ends inclusive). Those days are
+// not clean days: they don't count toward clean-day totals, a streak can't run
+// through them, and the calendar draws them as "not tracked". A slip logged
+// inside one still counts — a slip is data whatever the period says.
+
+/** Saved ranges made safe: valid keys, from ≤ to, sorted, overlaps merged. */
+export function normalizeUntracked(ranges) {
+  const ok = (Array.isArray(ranges) ? ranges : [])
+    .filter(r => r && DAY_KEY_RE.test(r.from || '') && DAY_KEY_RE.test(r.to || ''))
+    .map(r => (r.from <= r.to ? { from: r.from, to: r.to } : { from: r.to, to: r.from }))
+    .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+  const out = [];
+  for (const r of ok) {
+    const last = out[out.length - 1];
+    // Touching ranges (Mar 31 then Apr 1) merge too.
+    if (last && daysBetween(last.to, r.from) <= 1) { if (r.to > last.to) last.to = r.to; }
+    else out.push({ ...r });
+  }
+  return out;
+}
+
+/** Is this day inside a "didn't track" range? `ranges` should be normalized. */
+export function isUntrackedDay(ranges, key) {
+  for (const r of ranges || []) if (key >= r.from && key <= r.to) return true;
+  return false;
+}
+
 /**
  * Every day key on which this habit actually happened, oldest first.
  *
@@ -124,8 +154,8 @@ export function badHabitStats(habitId, habitLog, today = new Date()) {
  *
  * ⚠️ MIRRORED in the mobile app's src/utils/badHabitTrend.ts (badLongestStreak).
  */
-export function badLongestStreak(habitId, habitLog, today = new Date(), startKey = null) {
-  const runs = badStreakRuns(habitId, habitLog, today, startKey);
+export function badLongestStreak(habitId, habitLog, today = new Date(), startKey = null, untracked = []) {
+  const runs = badStreakRuns(habitId, habitLog, today, startKey, untracked);
   if (runs === null) return null;
   return runs[0] || { days: 0, fromKey: null, toKey: null };
 }
@@ -138,16 +168,17 @@ export function badLongestStreak(habitId, habitLog, today = new Date(), startKey
  *
  * ⚠️ MIRRORED in the mobile app's src/utils/badHabitTrend.ts (badSecondStreak).
  */
-export function badSecondStreak(habitId, habitLog, today = new Date(), startKey = null) {
-  const runs = badStreakRuns(habitId, habitLog, today, startKey);
+export function badSecondStreak(habitId, habitLog, today = new Date(), startKey = null, untracked = []) {
+  const runs = badStreakRuns(habitId, habitLog, today, startKey, untracked);
   return runs && runs[1] ? runs[1] : null;
 }
 
 /**
  * Every slip-free run, best first: longest, and on a tie the most recent.
  * null when there is nothing to measure yet (no slips and no start date).
+ * A "didn't track" range ends a run: the days either side are separate runs.
  */
-export function badStreakRuns(habitId, habitLog, today = new Date(), startKey = null) {
+export function badStreakRuns(habitId, habitLog, today = new Date(), startKey = null, untracked = []) {
   const slips = occurrenceDays(habitId, habitLog);
   const todayKey = dayKeyOf(today);
   const start = dateOfDayKey(startKey) && startKey <= todayKey ? startKey : null;
@@ -155,7 +186,25 @@ export function badStreakRuns(habitId, habitLog, today = new Date(), startKey = 
     const d = dateOfDayKey(key);
     return dayKeyOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + n));
   };
-  if (!slips.length) return start ? [{ days: daysBetween(start, todayKey) + 1, fromKey: start, toKey: todayKey }] : null;
+  const gaps = normalizeUntracked(untracked);
+  // Cut each slip-free span around the untracked ranges inside it.
+  const cut = (spans) => {
+    const out = [];
+    for (const [a, b] of spans) {
+      let from = a;
+      for (const g of gaps) {
+        if (g.to < from || g.from > b) continue;
+        if (g.from > from) out.push([from, shift(g.from, -1)]);
+        from = shift(g.to, 1);
+        if (from > b) break;
+      }
+      if (from <= b) out.push([from, b]);
+    }
+    return out
+      .map(([fromKey, toKey]) => ({ days: daysBetween(fromKey, toKey) + 1, fromKey, toKey }))
+      .sort((x, y) => (y.days - x.days) || (x.fromKey < y.fromKey ? 1 : -1));
+  };
+  if (!slips.length) return start ? cut([[start, todayKey]]) : null;
   const spans = [];
   // Slip-free days before the first slip: start through the day before it.
   if (start && start < slips[0]) spans.push([start, shift(slips[0], -1)]);
@@ -164,9 +213,7 @@ export function badStreakRuns(habitId, habitLog, today = new Date(), startKey = 
   }
   const last = slips[slips.length - 1];
   if (last < todayKey) spans.push([shift(last, 1), todayKey]);
-  return spans
-    .map(([fromKey, toKey]) => ({ days: daysBetween(fromKey, toKey) + 1, fromKey, toKey }))
-    .sort((a, b) => (b.days - a.days) || (a.fromKey < b.fromKey ? 1 : -1));
+  return cut(spans);
 }
 
 /**
@@ -178,6 +225,12 @@ export function badStreakRuns(habitId, habitLog, today = new Date(), startKey = 
  * ⚠️ MIRRORED in the mobile app's src/utils/badHabitTrend.ts (inStreakRun, BAD_GOLD).
  */
 export const BAD_GOLD = { background: '#fde68a', border: '#f59e0b', color: '#92400e' };
+/** A "didn't track" day: grey and striped, so it never reads as clean. */
+export const BAD_UNTRACKED = {
+  background: 'repeating-linear-gradient(135deg, #f1f5f9 0 4px, #e2e8f0 4px 8px)',
+  border: '#cbd5e1',
+  color: '#94a3b8',
+};
 /** The second-best run: silver, with a dashed edge so it never reads as gold. */
 export const BAD_SILVER = { background: '#e2e8f0', border: '#64748b', color: '#334155' };
 
@@ -322,10 +375,15 @@ function bucketLabel(date, unit) {
  * are clipped to the window, and each carries `days` — how many of its days
  * fall inside — so a part-week isn't mistaken for a good week.
  *
+ * Untracked days (see normalizeUntracked) are neither clean nor counted toward
+ * the weekly average; each bucket carries `untracked`, how many of its days
+ * were, and `tracked: false` when none of it was.
+ *
  * @returns {{ range, startKey, endKey, spanDays, unit, total, cleanDays,
- *   longestClean, perWeek, buckets: {key,label,days,count}[] }}
+ *   untrackedDays, longestClean, perWeek,
+ *   buckets: {key,label,days,count,untracked,tracked}[] }}
  */
-export function badHabitTrend(habitId, habitLog, range, today = new Date()) {
+export function badHabitTrend(habitId, habitLog, range, today = new Date(), untracked = []) {
   const r = normalizeBadRange(range);
   const all = occurrenceDays(habitId, habitLog);
   const end = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -335,6 +393,20 @@ export function badHabitTrend(habitId, habitLog, range, today = new Date()) {
   const spanDays = daysBetween(startKey, endKey) + 1;
   const inRange = all.filter(k => k >= startKey && k <= endKey);
   const unit = trendBucketUnit(spanDays);
+  const gaps = normalizeUntracked(untracked);
+  const slipSet = new Set(inRange);
+  // Untracked days in [fromKey, untilKey] that hold no slip.
+  const untrackedIn = (fromKey, untilKey) => {
+    let n = 0;
+    for (const g of gaps) {
+      const a = g.from > fromKey ? g.from : fromKey;
+      const b = g.to < untilKey ? g.to : untilKey;
+      if (a > b) continue;
+      n += daysBetween(a, b) + 1;
+      for (const k of inRange) if (k >= a && k <= b) n--;
+    }
+    return n;
+  };
 
   const buckets = [];
   for (let b = bucketStartOf(start, unit); b <= end; b = nextBucket(b, unit)) {
@@ -343,21 +415,29 @@ export function badHabitTrend(habitId, habitLog, range, today = new Date()) {
     const to = new Date(nb.getFullYear(), nb.getMonth(), nb.getDate() - 1);
     const until = to > end ? end : to;
     const fromKey = dayKeyOf(from), untilKey = dayKeyOf(until);
+    const days = daysBetween(fromKey, untilKey) + 1;
+    const count = inRange.filter(k => k >= fromKey && k <= untilKey).length;
+    const un = untrackedIn(fromKey, untilKey);
     buckets.push({
       key: dayKeyOf(b),
       label: bucketLabel(b, unit),
-      days: daysBetween(fromKey, untilKey) + 1,
-      count: inRange.filter(k => k >= fromKey && k <= untilKey).length,
+      days,
+      count,
+      untracked: un,
+      tracked: un < days,
     });
   }
 
-  // Longest run of slip-free days inside the window (edges count as runs).
+  // Longest run of slip-free, tracked days inside the window (edges count as runs).
   let longestClean = 0;
-  let prev = dayKeyOf(new Date(start.getFullYear(), start.getMonth(), start.getDate() - 1));
-  for (const k of [...inRange, dayKeyOf(new Date(end.getFullYear(), end.getMonth(), end.getDate() + 1))]) {
-    longestClean = Math.max(longestClean, daysBetween(prev, k) - 1);
-    prev = k;
+  let run = 0;
+  for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    const k = dayKeyOf(d);
+    if (slipSet.has(k) || isUntrackedDay(gaps, k)) run = 0;
+    else longestClean = Math.max(longestClean, ++run);
   }
+  const untrackedDays = untrackedIn(startKey, endKey);
+  const trackedDays = spanDays - untrackedDays;
 
   return {
     range: r,
@@ -366,9 +446,10 @@ export function badHabitTrend(habitId, habitLog, range, today = new Date()) {
     spanDays,
     unit,
     total: inRange.length,
-    cleanDays: spanDays - inRange.length,
+    cleanDays: spanDays - inRange.length - untrackedDays,
+    untrackedDays,
     longestClean,
-    perWeek: spanDays ? Math.round((inRange.length / spanDays) * 7 * 10) / 10 : 0,
+    perWeek: trackedDays > 0 ? Math.round((inRange.length / trackedDays) * 7 * 10) / 10 : 0,
     buckets,
   };
 }

@@ -23,6 +23,7 @@ import { startQueue, dropInQueue, missingSetup, moveToNext, isWave2, wave2Seam }
 import {
   badHabitStats, badLongestStreak, badSecondStreak, badHabitTrend, streakCellLook, BAD_SILVER, BAD_GOLD, streakRangeLabel, recentDayKeys, cleanLabel, dayKeyOf, dateOfDayKey,
   BAD_STRIP_CHOICES, BAD_STRIP_DEFAULT_DAYS, BAD_MONTHLY_FROM_DAYS, badHistoryMonths, BAD_HABIT_MARK,
+  BAD_UNTRACKED, normalizeUntracked, isUntrackedDay,
 } from '../utils/badHabits';
 import { BadHabitDetail, BadHistoryImport, BadTrendChart } from './BadHabitDetail';
 import {
@@ -6516,17 +6517,20 @@ const WEEKDAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 /* A bad habit's history as calendar months, newest first, with how many times
    it happened in each. Every day in the window is still a click to log or
    unlog. ⚠️ MIRRORS the phone's BadMonthGrid in HabitsScreen.tsx. */
-function BadMonthGrid({ months, isOn, lookOf, todayKey, onToggle }) {
+function BadMonthGrid({ months, isOn, lookOf, isUntracked = () => false, todayKey, onToggle }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '0.9rem 1.2rem' }}>
       {months.map(mo => {
-        const slips = mo.weeks.flat().filter(k => k && isOn(k)).length;
+        const days = mo.weeks.flat().filter(Boolean);
+        const slips = days.filter(k => isOn(k)).length;
+        // A month you didn't track at all says so, rather than "clean".
+        const notTracked = slips === 0 && days.length > 0 && days.every(k => isUntracked(k));
         return (
           <div key={mo.key} data-month={mo.key}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 4 }}>
               <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text, #0f172a)' }}>{mo.label}</span>
-              <span style={{ fontSize: '0.72rem', fontWeight: 700, color: slips ? BAD_COLOR : '#15803d' }}>
-                {slips === 0 ? 'clean' : `${slips} ${slips === 1 ? 'time' : 'times'}`}
+              <span style={{ fontSize: '0.72rem', fontWeight: 700, color: slips ? BAD_COLOR : notTracked ? BAD_UNTRACKED.color : '#15803d' }}>
+                {notTracked ? 'not tracked' : slips === 0 ? 'clean' : `${slips} ${slips === 1 ? 'time' : 'times'}`}
               </span>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 3 }}>
@@ -6536,7 +6540,8 @@ function BadMonthGrid({ months, isOn, lookOf, todayKey, onToggle }) {
               {mo.weeks.flat().map((key, i) => {
                 if (!key) return <span key={i} />;
                 const on = isOn(key);
-                const look = on || !lookOf ? null : lookOf(key);
+                const off = !on && isUntracked(key);
+                const look = on ? null : off ? { ...BAD_UNTRACKED, borderStyle: 'solid', title: ' — not tracked' } : lookOf ? lookOf(key) : null;
                 const d = dateOfDayKey(key);
                 const isToday = key === todayKey;
                 return (
@@ -6545,6 +6550,7 @@ function BadMonthGrid({ months, isOn, lookOf, todayKey, onToggle }) {
                     type="button"
                     data-record={look?.kind === 'record' ? 'true' : undefined}
                     data-second={look?.kind === 'second' ? 'true' : undefined}
+                    data-untracked={off ? 'true' : undefined}
                     title={`${d ? d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : key}${on ? ' — logged' : look ? look.title : ''}`}
                     onClick={() => onToggle(key, on)}
                     style={{
@@ -6565,28 +6571,85 @@ function BadMonthGrid({ months, isOn, lookOf, todayKey, onToggle }) {
   );
 }
 
+/**
+ * "Didn't track": the stretches of time a bad habit wasn't being logged, so
+ * they read as gaps rather than clean days. Saved on the habit as
+ * `untracked: [{ from, to }]`.
+ */
+function BadUntrackedEditor({ ranges, todayKey, onSave, onClose }) {
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to);
+  const fmt = (k) => {
+    const d = dateOfDayKey(k);
+    return d ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : k;
+  };
+  const days = (r) => Math.round((dateOfDayKey(r.to) - dateOfDayKey(r.from)) / 86400000) + 1;
+  const input = { padding: '0.25rem 0.4rem', borderRadius: 6, border: '1px solid var(--color-border, #e2e8f0)', font: 'inherit', fontSize: '0.8rem' };
+  return (
+    <div data-untracked-editor style={{ marginBottom: '0.8rem', border: '1px solid var(--color-border, #e2e8f0)', borderRadius: 10, padding: '0.75rem' }}>
+      <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--color-text-secondary, #475569)', marginBottom: 4 }}>Periods you didn't track</div>
+      <p style={{ margin: '0 0 0.6rem', fontSize: '0.78rem', color: 'var(--color-text-muted, #64748b)', lineHeight: 1.45 }}>
+        These days show as &quot;not tracked&quot; instead of clean, and don't count toward streaks, clean days or the weekly average.
+      </p>
+      {ranges.length > 0 && (
+        <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 0.6rem', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {ranges.map(r => (
+            <li key={r.from} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.8rem' }}>
+              <span aria-hidden="true" style={{ width: 14, height: 14, borderRadius: 3, background: BAD_UNTRACKED.background, border: `1px solid ${BAD_UNTRACKED.border}` }} />
+              <span>{fmt(r.from)} – {fmt(r.to)}</span>
+              <span style={{ color: 'var(--color-text-muted, #64748b)' }}>({days(r)} {days(r) === 1 ? 'day' : 'days'})</span>
+              <button
+                type="button"
+                aria-label={`Remove ${fmt(r.from)} – ${fmt(r.to)}`}
+                onClick={() => onSave(ranges.filter(x => x !== r))}
+                style={{ border: 'none', background: 'none', cursor: 'pointer', color: BAD_COLOR, fontSize: '0.8rem', fontWeight: 700 }}
+              >Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '0.8rem' }}>
+        From <input type="date" aria-label="Not tracked from" value={from} max={todayKey} onChange={e => setFrom(e.target.value)} style={input} />
+        to <input type="date" aria-label="Not tracked to" value={to} max={todayKey} onChange={e => setTo(e.target.value)} style={input} />
+        <button
+          type="button"
+          disabled={!valid}
+          onClick={() => { onSave([...ranges, { from, to }]); setFrom(''); setTo(''); }}
+          style={{ ...primaryBtn, padding: '0.3rem 0.8rem', fontSize: '0.8rem', opacity: valid ? 1 : 0.45, cursor: valid ? 'pointer' : 'default' }}
+        >Add</button>
+        <button type="button" onClick={onClose} style={{ ...ghostBtn, padding: '0.3rem 0.8rem', fontSize: '0.8rem', marginLeft: 'auto' }}>Done</button>
+      </div>
+    </div>
+  );
+}
+
 function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, view, todayKey, onCycleMark, onOpen, onUpdate, onImport, expanded, onToggle }) {
+  // "Didn't track" ranges, saved on the habit — see normalizeUntracked.
+  const untracked = useMemo(() => normalizeUntracked(habit.untracked), [habit.untracked]);
+  const [untrackedOpen, setUntrackedOpen] = useState(false);
   const stats = useMemo(
     () => badHabitStats(habit.id, habitLog, dateOfDayKey(todayKey) || new Date()),
     [habit.id, habitLog, todayKey],
   );
   const longest = useMemo(
-    () => badLongestStreak(habit.id, habitLog, dateOfDayKey(todayKey) || new Date(), habit.startDate),
-    [habit.id, habitLog, todayKey, habit.startDate],
+    () => badLongestStreak(habit.id, habitLog, dateOfDayKey(todayKey) || new Date(), habit.startDate, untracked),
+    [habit.id, habitLog, todayKey, habit.startDate, untracked],
   );
   // The runner-up run, drawn silver and dashed beside the gold record.
   const second = useMemo(
-    () => badSecondStreak(habit.id, habitLog, dateOfDayKey(todayKey) || new Date(), habit.startDate),
-    [habit.id, habitLog, todayKey, habit.startDate],
+    () => badSecondStreak(habit.id, habitLog, dateOfDayKey(todayKey) || new Date(), habit.startDate, untracked),
+    [habit.id, habitLog, todayKey, habit.startDate, untracked],
   );
-  const lookOf = (key) => streakCellLook(longest, second, key);
+  const offLook = { ...BAD_UNTRACKED, borderStyle: 'solid', title: ' — not tracked', kind: 'untracked' };
+  const lookOf = (key) => (isUntrackedDay(untracked, key) ? offLook : streakCellLook(longest, second, key));
   // Bar chart view: slips over the tab's History window, bucketed the same
   // way as the trend in the panel below (daily → weekly → monthly).
   const barTrend = useMemo(
     () => (view === 'bars'
-      ? badHabitTrend(habit.id, habitLog, { n: stripDays, unit: 'days' }, dateOfDayKey(todayKey) || new Date())
+      ? badHabitTrend(habit.id, habitLog, { n: stripDays, unit: 'days' }, dateOfDayKey(todayKey) || new Date(), untracked)
       : null),
-    [view, habit.id, habitLog, stripDays, todayKey],
+    [view, habit.id, habitLog, stripDays, todayKey, untracked],
   );
   // Only the slip mark counts — other machinery (a PTO range stamping Skip)
   // writes to these same cells, and those days are not slips.
@@ -6641,6 +6704,19 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
           </button>
           <button
             type="button"
+            onClick={() => setUntrackedOpen(o => !o)}
+            aria-expanded={untrackedOpen}
+            title="Mark a stretch of time you weren't tracking this habit"
+            style={{
+              border: '1px solid var(--color-border, #e2e8f0)', background: 'var(--color-surface, #fff)',
+              color: 'var(--color-text-muted, #64748b)', borderRadius: 999, padding: '0.35rem 0.85rem',
+              cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700,
+            }}
+          >
+            Didn't track{untracked.length ? ` (${untracked.length})` : ''}
+          </button>
+          <button
+            type="button"
             onClick={() => onCycleMark(habit.id, todayKey, marked(todayKey) ? null : BAD_MARK)}
             style={{
               border: `1px solid ${marked(todayKey) ? BAD_COLOR : 'var(--color-border, #e2e8f0)'}`,
@@ -6655,6 +6731,14 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
         </div>
       </div>
 
+      {untrackedOpen && (
+        <BadUntrackedEditor
+          ranges={untracked}
+          todayKey={todayKey}
+          onSave={next => onUpdate(habit.id, { untracked: normalizeUntracked(next) })}
+          onClose={() => setUntrackedOpen(false)}
+        />
+      )}
       {importOpen && (
         <BadHistoryImport
           habit={habit}
@@ -6684,6 +6768,7 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
           months={historyMonths}
           isOn={marked}
           lookOf={lookOf}
+          isUntracked={key => isUntrackedDay(untracked, key)}
           todayKey={todayKey}
           onToggle={(key, on) => onCycleMark(habit.id, key, on ? null : BAD_MARK)}
         />
@@ -6700,6 +6785,7 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
                 type="button"
                 data-record={look?.kind === 'record' ? 'true' : undefined}
                 data-second={look?.kind === 'second' ? 'true' : undefined}
+                data-untracked={look?.kind === 'untracked' ? 'true' : undefined}
                 title={`${d ? d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : key}${on ? ' — logged' : look ? look.title : ''}`}
                 onClick={() => onCycleMark(habit.id, key, on ? null : BAD_MARK)}
                 style={{
@@ -6751,6 +6837,7 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
           todayKey={todayKey}
           onCycleMark={onCycleMark}
           onSaveRange={badRange => onUpdate(habit.id, { badRange })}
+          untracked={untracked}
         />
       )}
     </div>
