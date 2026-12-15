@@ -461,6 +461,7 @@ export function badHabitTrend(habitId, habitLog, range, today = new Date(), untr
 
    ⚠️ MIRRORS the phone's HabitsScreen.tsx (BAD_STRIP_CHOICES) and
    utils/badHabitTrend.ts (badHistoryMonths). Keep the choices and layout the same. */
+export const BAD_STRIP_ALL = 0;
 export const BAD_STRIP_CHOICES = [
   { days: 30, label: '30D' },
   { days: 60, label: '60D' },
@@ -468,8 +469,26 @@ export const BAD_STRIP_CHOICES = [
   { days: 182, label: '6M' },
   { days: 365, label: '1Y' },
   { days: 730, label: '2Y' },
+  // 0 = "All": back to the earliest history any bad habit has (badHistoryAllDays).
+  { days: BAD_STRIP_ALL, label: 'All' },
 ];
 export const BAD_STRIP_DEFAULT_DAYS = 60;
+
+/**
+ * How many days "All" covers: from the earliest thing any of these habits has
+ * — a slip, a start date, or a "didn't track" range — through today. Never
+ * less than the month-view threshold, so "All" is always drawn as months.
+ */
+export function badHistoryAllDays(habits, habitLog, today = new Date()) {
+  const todayKey = dayKeyOf(today);
+  let first = todayKey;
+  for (const h of habits || []) {
+    const slips = occurrenceDays(h.id, habitLog);
+    const candidates = [slips[0], h.startDate, ...normalizeUntracked(h.untracked).map(r => r.from)];
+    for (const k of candidates) if (k && DAY_KEY_RE.test(k) && k < first) first = k;
+  }
+  return Math.max(BAD_MONTHLY_FROM_DAYS, daysBetween(first, todayKey) + 1);
+}
 export const BAD_MONTHLY_FROM_DAYS = 90;
 
 /**

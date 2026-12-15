@@ -36,3 +36,15 @@ test('the default is one of the choices, and months start at 90 days', () => {
   assert.ok(BAD_STRIP_CHOICES.some(c => c.days === BAD_STRIP_DEFAULT_DAYS));
   assert.equal(BAD_MONTHLY_FROM_DAYS, 90);
 });
+
+test('"All" reaches back to the earliest slip, start date or untracked range', async () => {
+  const { badHistoryAllDays, BAD_STRIP_ALL } = await import('./badHabits.js');
+  assert.ok(BAD_STRIP_CHOICES.some(c => c.days === BAD_STRIP_ALL && c.label === 'All'));
+  const today = new Date(2026, 11, 15);
+  const log = { '2019-02-18': { a: 'done' }, '2024-01-01': { b: 'done' } };
+  assert.equal(badHistoryAllDays([{ id: 'a' }, { id: 'b' }], log, today), 2858); // Feb 18 2019 → Dec 15 2026
+  assert.equal(badHistoryAllDays([{ id: 'b', startDate: '2023-12-01' }], log, today), 1111);
+  assert.equal(badHistoryAllDays([{ id: 'b', untracked: [{ from: '2022-01-01', to: '2022-02-01' }] }], log, today), 1810);
+  // Nothing at all: still a month view.
+  assert.equal(badHistoryAllDays([], {}, today), BAD_MONTHLY_FROM_DAYS);
+});

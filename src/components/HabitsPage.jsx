@@ -22,7 +22,7 @@ import { REFRESH_DAYS, advanceAutoRefresh, stampAutoStatusChanges, isRefreshRota
 import { startQueue, dropInQueue, missingSetup, moveToNext, isWave2, wave2Seam } from '../utils/habitStartQueue';
 import {
   badHabitStats, badLongestStreak, badSecondStreak, badHabitTrend, streakCellLook, BAD_SILVER, BAD_GOLD, streakRangeLabel, recentDayKeys, cleanLabel, dayKeyOf, dateOfDayKey,
-  BAD_STRIP_CHOICES, BAD_STRIP_DEFAULT_DAYS, BAD_MONTHLY_FROM_DAYS, badHistoryMonths, BAD_HABIT_MARK,
+  BAD_STRIP_CHOICES, BAD_STRIP_DEFAULT_DAYS, BAD_STRIP_ALL, badHistoryAllDays, BAD_MONTHLY_FROM_DAYS, badHistoryMonths, BAD_HABIT_MARK,
   BAD_UNTRACKED, normalizeUntracked, isUntrackedDay,
 } from '../utils/badHabits';
 import { BadHabitDetail, BadHistoryImport, BadTrendChart } from './BadHabitDetail';
@@ -7113,7 +7113,8 @@ function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onImpo
   // per browser (a way of looking, not habit data, so it isn't synced).
   const [stripDays, setStripDays] = useState(() => {
     try {
-      const n = Number(localStorage.getItem(BAD_STRIP_STORAGE_KEY));
+      const raw = localStorage.getItem(BAD_STRIP_STORAGE_KEY);
+      const n = raw == null || raw === '' ? NaN : Number(raw); // nothing saved isn't "All" (0)
       return BAD_STRIP_CHOICES.some(c => c.days === n) ? n : BAD_STRIP_DEFAULT_DAYS;
     } catch { return BAD_STRIP_DEFAULT_DAYS; }
   });
@@ -7138,10 +7139,16 @@ function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onImpo
     setView(v);
     try { localStorage.setItem(BAD_VIEW_STORAGE_KEY, v); } catch { /* per-browser nicety only */ }
   };
-  const stripKeys = useMemo(() => recentDayKeys(stripDays, dateOfDayKey(todayKey) || new Date()), [stripDays, todayKey]);
+  // "All" reaches back to the earliest history any bad habit has.
+  const allDays = useMemo(
+    () => badHistoryAllDays(habits, habitLog, dateOfDayKey(todayKey) || new Date()),
+    [habits, habitLog, todayKey],
+  );
+  const spanDays = stripDays === BAD_STRIP_ALL ? allDays : stripDays;
+  const stripKeys = useMemo(() => recentDayKeys(spanDays, dateOfDayKey(todayKey) || new Date()), [spanDays, todayKey]);
   const historyMonths = useMemo(
-    () => (stripDays >= BAD_MONTHLY_FROM_DAYS ? badHistoryMonths(stripKeys[0], todayKey) : null),
-    [stripDays, stripKeys, todayKey],
+    () => (spanDays >= BAD_MONTHLY_FROM_DAYS ? badHistoryMonths(stripKeys[0], todayKey) : null),
+    [spanDays, stripKeys, todayKey],
   );
 
   return (
@@ -7215,7 +7222,7 @@ function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onImpo
             habit={h}
             habitLog={habitLog}
             stripKeys={stripKeys}
-            stripDays={stripDays}
+            stripDays={spanDays}
             historyMonths={historyMonths}
             view={view}
             hideEmpty={hideEmpty}
