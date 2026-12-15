@@ -12,6 +12,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import {
   BAD_HABIT_MARK, BAD_RANGE_PRESETS, BAD_GRID_MAX_DAYS, badHabitTrend, badRangeLabel,
   normalizeBadRange, dateOfDayKey, dayKeyOf, badLongestStreak, badSecondStreak, streakCellLook,
+  BAD_UNTRACKED, isUntrackedDay,
 } from '../utils/badHabits';
 import { parseBadHabitPaste, importDateLabel } from '../utils/badHabitImport';
 
@@ -53,7 +54,9 @@ function TrendTooltip({ active, payload, unit }) {
   return (
     <div style={{ background: '#fff', border: `1px solid ${GRID_LINE}`, borderRadius: 8, padding: '0.4rem 0.6rem', fontSize: '0.78rem' }}>
       <div style={{ fontWeight: 700 }}>{when}</div>
-      <div>{b.count} {b.count === 1 ? 'time' : 'times'}{partial ? ` (${b.days} days in range)` : ''}</div>
+      {b.tracked === false
+        ? <div>Not tracked</div>
+        : <div>{b.count} {b.count === 1 ? 'time' : 'times'}{partial ? ` (${b.days} days in range)` : ''}{b.untracked ? ` · ${b.untracked} not tracked` : ''}</div>}
     </div>
   );
 }
@@ -175,13 +178,13 @@ export function BadHistoryImport({ habit, habitLog, todayKey, onImport, onClose 
   );
 }
 
-export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveRange }) {
+export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveRange, untracked = [] }) {
   const [range, setRange] = useState(() => normalizeBadRange(habit.badRange));
   // The number box keeps its own text, so clearing it to type "12" doesn't snap to 1.
   const [nText, setNText] = useState(String(range.n));
   const trend = useMemo(
-    () => badHabitTrend(habit.id, habitLog, range, dateOfDayKey(todayKey) || new Date()),
-    [habit.id, habitLog, range, todayKey],
+    () => badHabitTrend(habit.id, habitLog, range, dateOfDayKey(todayKey) || new Date(), untracked),
+    [habit.id, habitLog, range, todayKey, untracked],
   );
 
   const apply = (next) => {
@@ -201,12 +204,12 @@ export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveR
   // The record and runner-up runs are all-time, not the window's — the same
   // gold and silver days as the card above.
   const record = useMemo(
-    () => badLongestStreak(habit.id, habitLog, dateOfDayKey(todayKey) || new Date(), habit.startDate),
-    [habit.id, habitLog, todayKey, habit.startDate],
+    () => badLongestStreak(habit.id, habitLog, dateOfDayKey(todayKey) || new Date(), habit.startDate, untracked),
+    [habit.id, habitLog, todayKey, habit.startDate, untracked],
   );
   const second = useMemo(
-    () => badSecondStreak(habit.id, habitLog, dateOfDayKey(todayKey) || new Date(), habit.startDate),
-    [habit.id, habitLog, todayKey, habit.startDate],
+    () => badSecondStreak(habit.id, habitLog, dateOfDayKey(todayKey) || new Date(), habit.startDate, untracked),
+    [habit.id, habitLog, todayKey, habit.startDate, untracked],
   );
   const startDate = dateOfDayKey(trend.startKey);
 
@@ -253,6 +256,7 @@ export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveR
       <div style={{ display: 'flex', gap: '1.2rem', flexWrap: 'wrap', marginBottom: '0.9rem' }}>
         <Stat value={trend.total} label={trend.total === 1 ? 'time it happened' : 'times it happened'} />
         <Stat value={trend.cleanDays} label="clean days" />
+        {trend.untrackedDays > 0 && <Stat value={trend.untrackedDays} label="not tracked" />}
         <Stat value={trend.longestClean} label="longest clean run" />
         <Stat value={trend.perWeek} label="per week, avg" />
       </div>
@@ -266,7 +270,9 @@ export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveR
           <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
             {gridKeys.map((key, i) => {
               const on = marked(key);
-              const look = on ? null : streakCellLook(record, second, key);
+              const look = on ? null : isUntrackedDay(untracked, key)
+                ? { ...BAD_UNTRACKED, borderStyle: 'solid', title: ' — not tracked' }
+                : streakCellLook(record, second, key);
               const d = dateOfDayKey(key);
               const isToday = key === todayKey;
               return (
