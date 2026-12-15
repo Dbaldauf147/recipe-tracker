@@ -24,7 +24,7 @@ import {
   badHabitStats, badLongestStreak, badSecondStreak, badHabitTrend, streakCellLook, BAD_SILVER, BAD_GOLD, streakRangeLabel, recentDayKeys, cleanLabel, dayKeyOf, dateOfDayKey,
   BAD_STRIP_CHOICES, BAD_STRIP_DEFAULT_DAYS, BAD_MONTHLY_FROM_DAYS, badHistoryMonths, BAD_HABIT_MARK,
 } from '../utils/badHabits';
-import { BadHabitDetail, BadTrendChart } from './BadHabitDetail';
+import { BadHabitDetail, BadHistoryImport, BadTrendChart } from './BadHabitDetail';
 import {
   checklistItems, hasChecklist, tickedIds, checklistProgress, toggleItem, addItem, renameItem, removeItem, markActionAfter,
 } from '../utils/habitChecklist';
@@ -6591,6 +6591,10 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
   // Only the slip mark counts — other machinery (a PTO range stamping Skip)
   // writes to these same cells, and those days are not slips.
   const marked = (key) => (habitLog[key] || {})[habit.id] === BAD_MARK;
+  // "Import" on the card opens the paste box above the calendar; the summary
+  // of what was written stays beside the button until the next import.
+  const [importOpen, setImportOpen] = useState(false);
+  const [importDone, setImportDone] = useState(null);
 
   return (
     <div style={{ border: '1px solid var(--color-border, #e2e8f0)', borderRadius: 12, padding: '0.85rem 1rem', marginBottom: '0.75rem', background: 'var(--color-surface, #fff)' }}>
@@ -6621,6 +6625,20 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
           {cleanLabel(stats)}
         </span>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+          {importDone && <span data-bad-import-done style={{ fontSize: '0.74rem', color: 'var(--color-text-muted, #64748b)' }}>{importDone}</span>}
+          <button
+            type="button"
+            onClick={() => { setImportOpen(o => !o); setImportDone(null); }}
+            aria-expanded={importOpen}
+            title="Paste this habit's history from Excel or Google Sheets"
+            style={{
+              border: '1px solid var(--color-border, #e2e8f0)', background: 'var(--color-surface, #fff)',
+              color: 'var(--color-text-muted, #64748b)', borderRadius: 999, padding: '0.35rem 0.85rem',
+              cursor: 'pointer', fontSize: '0.8rem', fontWeight: 700,
+            }}
+          >
+            Import from Excel
+          </button>
           <button
             type="button"
             onClick={() => onCycleMark(habit.id, todayKey, marked(todayKey) ? null : BAD_MARK)}
@@ -6636,6 +6654,19 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
           </button>
         </div>
       </div>
+
+      {importOpen && (
+        <BadHistoryImport
+          habit={habit}
+          habitLog={habitLog}
+          todayKey={todayKey}
+          onImport={(slips, clears, startDate) => {
+            onImport(habit.id, slips, clears);
+            if (startDate) onUpdate(habit.id, { startDate });
+          }}
+          onClose={(msg) => { setImportOpen(false); setImportDone(msg); }}
+        />
+      )}
 
       {/* The chosen history. Click any day to log or unlog it — a slip is often
           remembered later in the evening, or the next morning. 90 days and up
@@ -6720,10 +6751,6 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
           todayKey={todayKey}
           onCycleMark={onCycleMark}
           onSaveRange={badRange => onUpdate(habit.id, { badRange })}
-          onImport={(slips, clears, startDate) => {
-            onImport(habit.id, slips, clears);
-            if (startDate) onUpdate(habit.id, { startDate });
-          }}
         />
       )}
     </div>
