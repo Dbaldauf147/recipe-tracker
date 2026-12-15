@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyProbe, runCreditCheck } from '../../lib/aiCreditCheck.js';
+import { classifyProbe, runCreditCheck, BILLING_URL } from '../../lib/aiCreditCheck.js';
 
 const LOW = '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}';
 
@@ -30,6 +30,7 @@ test('emails when credits are exhausted, with the fix', async () => {
   assert.deepEqual([r.state, r.emailed, r.status], ['credits', true, 400]);
   assert.match(h.sent[0].subject, /credits/);
   assert.match(h.sent[0].text, /Plans & Billing/);
+  assert.ok(h.sent[0].text.includes(BILLING_URL), 'links straight to the billing page');
   assert.equal(h.calls[0].max_tokens, 1);
 });
 
