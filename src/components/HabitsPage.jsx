@@ -6847,9 +6847,6 @@ function BadHabitRow({ habit, habitLog, stripKeys, historyMonths, view, hideEmpt
           onCycleMark={onCycleMark}
           onSaveRange={badRange => onUpdate(habit.id, { badRange })}
           untracked={untracked}
-          hideEmpty={hideEmpty}
-          trendLine={trendLine}
-          labels={labels}
         />
       )}
     </div>
