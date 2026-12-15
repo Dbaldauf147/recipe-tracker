@@ -22,7 +22,7 @@ import { REFRESH_DAYS, advanceAutoRefresh, stampAutoStatusChanges, isRefreshRota
 import { startQueue, dropInQueue, missingSetup, moveToNext, isWave2, wave2Seam } from '../utils/habitStartQueue';
 import {
   badHabitStats, badLongestStreak, badSecondStreak, badHabitTrend, streakCellLook, BAD_SILVER, BAD_GOLD, streakRangeLabel, recentDayKeys, cleanLabel, dayKeyOf, dateOfDayKey,
-  BAD_STRIP_CHOICES, BAD_STRIP_DEFAULT_DAYS, BAD_MONTHLY_FROM_DAYS, badHistoryMonths,
+  BAD_STRIP_CHOICES, BAD_STRIP_DEFAULT_DAYS, BAD_MONTHLY_FROM_DAYS, badHistoryMonths, BAD_HABIT_MARK,
 } from '../utils/badHabits';
 import { BadHabitDetail, BadTrendChart } from './BadHabitDetail';
 import {
@@ -2089,6 +2089,31 @@ export function HabitsPage({ onBack, user }) {
       return next;
     });
   }
+  // Pasted history for one bad habit (BadHabitDetail's "Import history"):
+  // every slip day gets the slip mark, and each day in `clearKeys` loses one.
+  // Only these cells are written, in one batch, like mergeHabitLog.
+  function importBadHabitHistory(habitId, slipKeys, clearKeys = []) {
+    setHabitLog(prev => {
+      const next = { ...prev };
+      const cells = [];
+      for (const key of slipKeys) {
+        if (next[key]?.[habitId] === BAD_HABIT_MARK) continue;
+        next[key] = { ...(next[key] || {}), [habitId]: BAD_HABIT_MARK };
+        cells.push({ key, habitId, mark: BAD_HABIT_MARK });
+      }
+      for (const key of clearKeys) {
+        if (next[key]?.[habitId] === undefined) continue;
+        const bucket = { ...next[key] };
+        delete bucket[habitId];
+        if (Object.keys(bucket).length === 0) delete next[key];
+        else next[key] = bucket;
+        cells.push({ key, habitId, mark: null });
+      }
+      if (cells.length === 0) return prev;
+      if (user?.uid) queueMarks(user.uid, cells);
+      return next;
+    });
+  }
   // `key` may be a { field: value } patch to set several fields in one write.
   function updateHabit(id, key, value) {
     const patch = (key && typeof key === 'object') ? key : { [key]: value };
@@ -2666,6 +2691,7 @@ export function HabitsPage({ onBack, user }) {
           onCycleMark={setMarkForKey}
           onOpen={setOpenHabitId}
           onUpdate={updateHabit}
+          onImport={importBadHabitHistory}
           onAdd={() => addHabit({ habitType: 'bad', cadence: 'Daily', status: 'Some Days' })}
         />
       )}
@@ -6539,7 +6565,7 @@ function BadMonthGrid({ months, isOn, lookOf, todayKey, onToggle }) {
   );
 }
 
-function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, view, todayKey, onCycleMark, onOpen, onUpdate, expanded, onToggle }) {
+function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, view, todayKey, onCycleMark, onOpen, onUpdate, onImport, expanded, onToggle }) {
   const stats = useMemo(
     () => badHabitStats(habit.id, habitLog, dateOfDayKey(todayKey) || new Date()),
     [habit.id, habitLog, todayKey],
@@ -6694,6 +6720,10 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
           todayKey={todayKey}
           onCycleMark={onCycleMark}
           onSaveRange={badRange => onUpdate(habit.id, { badRange })}
+          onImport={(slips, clears, startDate) => {
+            onImport(habit.id, slips, clears);
+            if (startDate) onUpdate(habit.id, { startDate });
+          }}
         />
       )}
     </div>
@@ -6943,7 +6973,7 @@ function CurrentView({ habits, habitLog, onUpdate, onCycleMark, onOpen, onMakeAu
   );
 }
 
-function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onAdd }) {
+function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onImport, onAdd }) {
   // Recomputed only when the calendar day turns over, not on every render.
   const todayKey = dayKeyOf(new Date());
   // Which rows are open — per browser, so the panel you were looking at is
@@ -7054,6 +7084,7 @@ function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onAdd 
             onCycleMark={onCycleMark}
             onOpen={onOpen}
             onUpdate={onUpdate}
+            onImport={onImport}
             expanded={openIds.has(h.id)}
             onToggle={() => toggleOpen(h.id)}
           />
