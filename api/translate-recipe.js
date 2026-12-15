@@ -1,4 +1,3 @@
-/* global process */
 // Vercel serverless function: translates an imported Spanish recipe into
 // English. Auto-routed at /api/translate-recipe.
 //
@@ -10,6 +9,7 @@
 
 import { looksSpanishRecipe } from '../src/utils/recipeLanguage.js';
 import { translateRecipeToEnglish } from '../lib/translateRecipe.js';
+import { aiConfigured } from '../lib/aiMessages.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -23,8 +23,8 @@ export default async function handler(req, res) {
   if (!looksSpanishRecipe(recipe)) {
     return res.status(200).json({ recipe, translated: false });
   }
-  if (!process.env.ANTHROPIC_API_KEY) {
-    return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured' });
+  if (!aiConfigured()) {
+    return res.status(500).json({ error: 'No AI provider configured (set ANTHROPIC_API_KEY or GEMINI_API_KEY)' });
   }
   const translated = await translateRecipeToEnglish(recipe);
   if (!translated) {

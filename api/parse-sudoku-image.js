@@ -4,6 +4,7 @@
 
 import heicConvert from 'heic-convert';
 import { anthropicFailure } from '../lib/aiErrors.js';
+import { createMessage, aiConfigured } from '../lib/aiMessages.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -15,9 +16,8 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Missing image (base64) in request body' });
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured' });
+  if (!aiConfigured()) {
+    return res.status(500).json({ error: 'No AI provider configured (set ANTHROPIC_API_KEY or GEMINI_API_KEY)' });
   }
 
   let mediaType = 'image/jpeg';
@@ -103,29 +103,21 @@ Rules:
 - Double-check the row and column count: exactly 9 x 9.`;
 
   try {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-6',
-        max_tokens: 1024,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              {
-                type: 'image',
-                source: { type: 'base64', media_type: mediaType, data: base64Data },
-              },
-              { type: 'text', text: prompt },
-            ],
-          },
-        ],
-      }),
+    const response = await createMessage({
+      model: 'claude-sonnet-4-6',
+      max_tokens: 1024,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            {
+              type: 'image',
+              source: { type: 'base64', media_type: mediaType, data: base64Data },
+            },
+            { type: 'text', text: prompt },
+          ],
+        },
+      ],
     });
 
     if (!response.ok) {

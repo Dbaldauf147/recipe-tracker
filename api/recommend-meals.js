@@ -2,6 +2,7 @@
 // Auto-routed at /api/recommend-meals
 
 import { anthropicFailure } from '../lib/aiErrors.js';
+import { createMessage, aiConfigured } from '../lib/aiMessages.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -10,9 +11,8 @@ export default async function handler(req, res) {
 
   const { topCuisines, topIngredients, recentRecipes, dietPreferences } = req.body || {};
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured' });
+  if (!aiConfigured()) {
+    return res.status(500).json({ error: 'No AI provider configured (set ANTHROPIC_API_KEY or GEMINI_API_KEY)' });
   }
 
   const cuisineContext = topCuisines?.length > 0
@@ -57,21 +57,13 @@ Rules:
 - Vary the categories (don't suggest 4 dinners)`;
 
   try {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
-        max_tokens: 6000,
-        messages: [
-          { role: 'user', content: 'Recommend 4 new meals for me to try based on my cooking history.' },
-        ],
-        system: systemPrompt,
-      }),
+    const response = await createMessage({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 6000,
+      messages: [
+        { role: 'user', content: 'Recommend 4 new meals for me to try based on my cooking history.' },
+      ],
+      system: systemPrompt,
     });
 
     if (!response.ok) {

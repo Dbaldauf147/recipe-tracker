@@ -5,7 +5,7 @@
  * POST /api/log-meal  { uid, token, description, slot? }
  *
  * Writes a custom_meal entry to the user's dailyLog for today. If Claude is
- * available (ANTHROPIC_API_KEY set), nutrition is AI-estimated from the
+ * available (ANTHROPIC_API_KEY or GEMINI_API_KEY set), nutrition is AI-estimated from the
  * description. Otherwise, a zero-nutrition placeholder is saved and the user
  * can refine it later in the app.
  *
@@ -15,6 +15,7 @@
 
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { createMessage, aiConfigured } from '../lib/aiMessages.js';
 
 if (getApps().length === 0) {
   const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT
@@ -43,26 +44,17 @@ function generateId() {
 }
 
 async function estimateNutrition(description) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) return null;
+  if (!aiConfigured()) return null;
   const systemPrompt =
     `You are a nutritionist. Given a meal description, return ONLY valid JSON, no markdown, ` +
     `with this shape: { "title": "clean meal name", "macrosPerServing": { "calories": number, "protein": number, "carbs": number, "fat": number } }. ` +
     `Estimate for a single typical serving.`;
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
-        max_tokens: 800,
-        messages: [{ role: 'user', content: `Meal: ${description}` }],
-        system: systemPrompt,
-      }),
+    const res = await createMessage({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 800,
+      messages: [{ role: 'user', content: `Meal: ${description}` }],
+      system: systemPrompt,
     });
     if (!res.ok) return null;
     const data = await res.json();

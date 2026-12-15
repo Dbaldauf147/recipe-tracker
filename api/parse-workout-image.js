@@ -5,6 +5,7 @@
 // to match the WorkoutPage Log Workout entry shape.
 
 import { anthropicFailure } from '../lib/aiErrors.js';
+import { createMessage, aiConfigured } from '../lib/aiMessages.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -16,9 +17,8 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Missing image (base64) in request body' });
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured' });
+  if (!aiConfigured()) {
+    return res.status(500).json({ error: 'No AI provider configured (set ANTHROPIC_API_KEY or GEMINI_API_KEY)' });
   }
 
   let mediaType = 'image/jpeg';
@@ -59,28 +59,20 @@ CRITICAL rules:
 - Do not include Date or Gym fields in the output — those are tracked separately in the app`;
 
   try {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        // Haiku, not Sonnet: a few times cheaper per photo and reads printed recipe/workout
-        // text well. If extraction quality drops, switching back is this one line.
-        model: 'claude-haiku-4-5-20251001',
-        max_tokens: 4096,
-        messages: [
-          {
-            role: 'user',
-            content: [
-              { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64Data } },
-              { type: 'text', text: prompt },
-            ],
-          },
-        ],
-      }),
+    const response = await createMessage({
+      // Haiku, not Sonnet: a few times cheaper per photo and reads printed recipe/workout
+      // text well. If extraction quality drops, switching back is this one line.
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 4096,
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64Data } },
+            { type: 'text', text: prompt },
+          ],
+        },
+      ],
     });
 
     if (!response.ok) {

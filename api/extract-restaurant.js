@@ -1,3 +1,4 @@
+import { createMessage, aiConfigured } from '../lib/aiMessages.js';
 // Vercel serverless function: best-effort restaurant extraction from a URL.
 // For Instagram URLs, fetches the embed caption and returns the first
 // @-mentioned account as the suggested restaurant name. For other URLs,
@@ -251,8 +252,7 @@ export async function askVideoForPlace(videoUrl, { caption = '', author = '', bu
  * that actually write the name down; everything else goes to the video.
  */
 export async function askModelForPlace({ caption, author, transcript = '' }) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey || (!caption && !transcript)) return { name: '', address: '', quote: '' };
+  if (!aiConfigured() || (!caption && !transcript)) return { name: '', address: '', quote: '' };
   const system =
     'You identify the restaurant, cafe, bar or food shop a social video is about. '
     + 'Return ONLY JSON, no markdown: {"name": "...", "address": "...", "quote": "...", "confident": true|false}. '
@@ -269,21 +269,12 @@ export async function askModelForPlace({ caption, author, transcript = '' }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
   try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
-        max_tokens: 200,
-        system,
-        messages: [{ role: 'user', content: lines.join('\n') }],
-      }),
-    });
+    const r = await createMessage({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 200,
+      system,
+      messages: [{ role: 'user', content: lines.join('\n') }],
+    }, { signal: controller.signal });
     if (!r.ok) return { name: '', address: '', quote: '' };
     const data = await r.json();
     return parsePlaceFromModel(data.content?.[0]?.text || '');
@@ -555,8 +546,7 @@ export function parseVocab(param) {
  * isn't reasonably sure — an empty Cuisines box is fine, a wrong tag gets saved.
  */
 async function guessCuisines({ name, address, osmCuisine, osmType, vocab }) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey || !name) return [];
+  if (!aiConfigured() || !name) return [];
   const system =
     'You tag restaurants, cafes and bars with their cuisine. Return ONLY JSON, no markdown: '
     + '{"cuisines": ["..."]} with one or two short cuisine names (e.g. "Japanese", "Ramen", '
@@ -570,21 +560,12 @@ async function guessCuisines({ name, address, osmCuisine, osmType, vocab }) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
-        max_tokens: 100,
-        system,
-        messages: [{ role: 'user', content: lines.join('\n') }],
-      }),
-    });
+    const r = await createMessage({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 100,
+      system,
+      messages: [{ role: 'user', content: lines.join('\n') }],
+    }, { signal: controller.signal });
     if (!r.ok) return [];
     const data = await r.json();
     const text = data.content?.[0]?.text || '';

@@ -8,6 +8,7 @@
 // the alternative isn't in the meal.
 
 import { anthropicFailure } from '../lib/aiErrors.js';
+import { createMessage, aiConfigured } from '../lib/aiMessages.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -19,9 +20,8 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Missing ingredients' });
   }
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured' });
+  if (!aiConfigured()) {
+    return res.status(500).json({ error: 'No AI provider configured (set ANTHROPIC_API_KEY or GEMINI_API_KEY)' });
   }
 
   const ingredientList = ingredients
@@ -73,19 +73,11 @@ Per-serving goals:
 ${goalList || '(none provided)'}`;
 
   try {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
-        max_tokens: 1500,
-        messages: [{ role: 'user', content: userMsg }],
-        system: systemPrompt,
-      }),
+    const response = await createMessage({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 1500,
+      messages: [{ role: 'user', content: userMsg }],
+      system: systemPrompt,
     });
 
     if (!response.ok) {
