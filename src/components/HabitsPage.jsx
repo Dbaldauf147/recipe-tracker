@@ -6511,13 +6511,19 @@ const BAD_COLOR = '#dc2626';
 const BAD_STRIP_STORAGE_KEY = 'sunday-bad-habits-strip-days';
 // Calendar (every day) or Bar chart (slips per day/week/month) — per browser.
 const BAD_VIEW_STORAGE_KEY = 'sunday-bad-habits-view';
+const BAD_HIDE_EMPTY_STORAGE_KEY = 'sunday-bad-habits-hide-empty';
 
 const WEEKDAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
 /* A bad habit's history as calendar months, newest first, with how many times
    it happened in each. Every day in the window is still a click to log or
    unlog. ⚠️ MIRRORS the phone's BadMonthGrid in HabitsScreen.tsx. */
-function BadMonthGrid({ months, isOn, lookOf, isUntracked = () => false, todayKey, onToggle }) {
+function BadMonthGrid({ months: allMonths, isOn, lookOf, isUntracked = () => false, hideEmpty = false, todayKey, onToggle }) {
+  // Hide empty: keep months with a slip, and always the current one (where
+  // today's cell is).
+  const months = hideEmpty
+    ? allMonths.filter(mo => mo.weeks.some(w => w.some(k => k && (k === todayKey || isOn(k)))))
+    : allMonths;
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '0.9rem 1.2rem' }}>
       {months.map(mo => {
@@ -6624,7 +6630,7 @@ function BadUntrackedEditor({ ranges, todayKey, onSave, onClose }) {
   );
 }
 
-function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, view, todayKey, onCycleMark, onOpen, onUpdate, onImport, expanded, onToggle }) {
+function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, view, hideEmpty = false, todayKey, onCycleMark, onOpen, onUpdate, onImport, expanded, onToggle }) {
   // "Didn't track" ranges, saved on the habit — see normalizeUntracked.
   const untracked = useMemo(() => normalizeUntracked(habit.untracked), [habit.untracked]);
   const [untrackedOpen, setUntrackedOpen] = useState(false);
@@ -6761,7 +6767,7 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
             {{ day: 'Per day', week: 'Per week', month: 'Per month', year: 'Per year' }[barTrend.unit]}
             {' · '}<strong style={{ color: 'var(--color-text, #0f172a)' }}>{barTrend.total}</strong> {barTrend.total === 1 ? 'time' : 'times'} in this range
           </div>
-          <BadTrendChart trend={barTrend} height={150} />
+          <BadTrendChart trend={barTrend} height={150} hideEmpty={hideEmpty} />
         </div>
       ) : historyMonths ? (
         <BadMonthGrid
@@ -6769,6 +6775,7 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
           isOn={marked}
           lookOf={lookOf}
           isUntracked={key => isUntrackedDay(untracked, key)}
+          hideEmpty={hideEmpty}
           todayKey={todayKey}
           onToggle={(key, on) => onCycleMark(habit.id, key, on ? null : BAD_MARK)}
         />
@@ -6838,6 +6845,7 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
           onCycleMark={onCycleMark}
           onSaveRange={badRange => onUpdate(habit.id, { badRange })}
           untracked={untracked}
+          hideEmpty={hideEmpty}
         />
       )}
     </div>
@@ -7117,6 +7125,15 @@ function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onImpo
   const [view, setView] = useState(() => {
     try { return localStorage.getItem(BAD_VIEW_STORAGE_KEY) === 'bars' ? 'bars' : 'calendar'; } catch { return 'calendar'; }
   });
+  // "Hide empty": drop months (calendar) and bars (charts) with nothing logged,
+  // so a long history of gaps collapses to the stretches that have slips.
+  const [hideEmpty, setHideEmpty] = useState(() => {
+    try { return localStorage.getItem(BAD_HIDE_EMPTY_STORAGE_KEY) === '1'; } catch { return false; }
+  });
+  const toggleHideEmpty = () => setHideEmpty(h => {
+    try { localStorage.setItem(BAD_HIDE_EMPTY_STORAGE_KEY, h ? '0' : '1'); } catch { /* per-browser nicety only */ }
+    return !h;
+  });
   const pickView = (v) => {
     setView(v);
     try { localStorage.setItem(BAD_VIEW_STORAGE_KEY, v); } catch { /* per-browser nicety only */ }
@@ -7153,7 +7170,20 @@ function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onImpo
               >{c.label}</button>
             );
           })}
-          <span role="group" aria-label="View" style={{ display: 'inline-flex', marginLeft: 'auto', border: '1px solid var(--color-border, #e2e8f0)', borderRadius: 999, overflow: 'hidden' }}>
+          <button
+            type="button"
+            aria-pressed={hideEmpty}
+            onClick={toggleHideEmpty}
+            title="Hide months and bars with nothing logged"
+            style={{
+              marginLeft: 'auto',
+              border: `1px solid ${hideEmpty ? '#111' : 'var(--color-border, #e2e8f0)'}`,
+              background: hideEmpty ? '#111' : 'var(--color-surface, #fff)',
+              color: hideEmpty ? '#fff' : 'var(--color-text, #0f172a)',
+              borderRadius: 999, padding: '0.2rem 0.75rem', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 600,
+            }}
+          >Hide empty months</button>
+          <span role="group" aria-label="View" style={{ display: 'inline-flex', border: '1px solid var(--color-border, #e2e8f0)', borderRadius: 999, overflow: 'hidden' }}>
             {[['calendar', 'Calendar'], ['bars', 'Bar chart']].map(([v, label]) => {
               const on = view === v;
               return (
@@ -7188,6 +7218,7 @@ function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onImpo
             stripDays={stripDays}
             historyMonths={historyMonths}
             view={view}
+            hideEmpty={hideEmpty}
             todayKey={todayKey}
             onCycleMark={onCycleMark}
             onOpen={onOpen}

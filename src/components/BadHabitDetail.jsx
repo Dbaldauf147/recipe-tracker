@@ -65,11 +65,16 @@ function TrendTooltip({ active, payload, unit }) {
  * Slips per bucket as bars. Used by the panel below and by the Bad tab's
  * "Bar chart" view, which draws one per card over the tab's History window.
  */
-export function BadTrendChart({ trend, height = 190 }) {
+export function BadTrendChart({ trend, height = 190, hideEmpty = false }) {
+  // Hide empty: only the bars with something in them, side by side.
+  const data = hideEmpty ? trend.buckets.filter(b => b.count > 0) : trend.buckets;
+  if (!data.length) {
+    return <div style={{ fontSize: '0.8rem', color: AXIS_TEXT, padding: '0.6rem 0' }}>Nothing logged in this range.</div>;
+  }
   return (
     <div style={{ width: '100%', height }} data-bad-chart={trend.unit}>
       <ResponsiveContainer>
-        <BarChart data={trend.buckets} margin={{ top: 6, right: 8, bottom: 0, left: -18 }}>
+        <BarChart data={data} margin={{ top: 6, right: 8, bottom: 0, left: -18 }}>
           <CartesianGrid stroke={GRID_LINE} vertical={false} />
           <XAxis dataKey="label" tick={{ fontSize: 11, fill: AXIS_TEXT }} interval="preserveStartEnd" minTickGap={14} />
           <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: AXIS_TEXT }} width={40} />
@@ -178,7 +183,7 @@ export function BadHistoryImport({ habit, habitLog, todayKey, onImport, onClose 
   );
 }
 
-export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveRange, untracked = [] }) {
+export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveRange, untracked = [], hideEmpty = false }) {
   const [range, setRange] = useState(() => normalizeBadRange(habit.badRange));
   // The number box keeps its own text, so clearing it to type "12" doesn't snap to 1.
   const [nText, setNText] = useState(String(range.n));
@@ -262,7 +267,7 @@ export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveR
       </div>
 
       <div style={subhead}>{BUCKET_NOUN[trend.unit]} trend</div>
-      <BadTrendChart trend={trend} />
+      <BadTrendChart trend={trend} hideEmpty={hideEmpty} />
 
       {gridKeys && (
         <>
