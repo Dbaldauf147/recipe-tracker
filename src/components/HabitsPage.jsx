@@ -6512,6 +6512,8 @@ const BAD_STRIP_STORAGE_KEY = 'sunday-bad-habits-strip-days';
 // Calendar (every day) or Bar chart (slips per day/week/month) — per browser.
 const BAD_VIEW_STORAGE_KEY = 'sunday-bad-habits-view';
 const BAD_HIDE_EMPTY_STORAGE_KEY = 'sunday-bad-habits-hide-empty';
+const BAD_TREND_LINE_STORAGE_KEY = 'sunday-bad-habits-trend-line';
+const BAD_LABELS_STORAGE_KEY = 'sunday-bad-habits-labels';
 
 const WEEKDAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -6630,7 +6632,7 @@ function BadUntrackedEditor({ ranges, todayKey, onSave, onClose }) {
   );
 }
 
-function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, view, hideEmpty = false, todayKey, onCycleMark, onOpen, onUpdate, onImport, expanded, onToggle }) {
+function BadHabitRow({ habit, habitLog, stripKeys, historyMonths, view, hideEmpty = false, trendLine = false, labels = false, todayKey, onCycleMark, onOpen, onUpdate, onImport, expanded, onToggle }) {
   // "Didn't track" ranges, saved on the habit — see normalizeUntracked.
   const untracked = useMemo(() => normalizeUntracked(habit.untracked), [habit.untracked]);
   const [untrackedOpen, setUntrackedOpen] = useState(false);
@@ -6653,9 +6655,9 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
   // way as the trend in the panel below (daily → weekly → monthly).
   const barTrend = useMemo(
     () => (view === 'bars'
-      ? badHabitTrend(habit.id, habitLog, { n: stripDays, unit: 'days' }, dateOfDayKey(todayKey) || new Date(), untracked)
+      ? badHabitTrend(habit.id, habitLog, { fromKey: stripKeys[0], bucket: 'month' }, dateOfDayKey(todayKey) || new Date(), untracked)
       : null),
-    [view, habit.id, habitLog, stripDays, todayKey, untracked],
+    [view, habit.id, habitLog, stripKeys, todayKey, untracked],
   );
   // Only the slip mark counts — other machinery (a PTO range stamping Skip)
   // writes to these same cells, and those days are not slips.
@@ -6767,7 +6769,7 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
             {{ day: 'Per day', week: 'Per week', month: 'Per month', year: 'Per year' }[barTrend.unit]}
             {' · '}<strong style={{ color: 'var(--color-text, #0f172a)' }}>{barTrend.total}</strong> {barTrend.total === 1 ? 'time' : 'times'} in this range
           </div>
-          <BadTrendChart trend={barTrend} height={150} hideEmpty={hideEmpty} />
+          <BadTrendChart trend={barTrend} height={150} hideEmpty={hideEmpty} trendLine={trendLine} labels={labels} />
         </div>
       ) : historyMonths ? (
         <BadMonthGrid
@@ -6846,6 +6848,8 @@ function BadHabitRow({ habit, habitLog, stripKeys, stripDays, historyMonths, vie
           onSaveRange={badRange => onUpdate(habit.id, { badRange })}
           untracked={untracked}
           hideEmpty={hideEmpty}
+          trendLine={trendLine}
+          labels={labels}
         />
       )}
     </div>
@@ -7135,6 +7139,13 @@ function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onImpo
     try { localStorage.setItem(BAD_HIDE_EMPTY_STORAGE_KEY, h ? '0' : '1'); } catch { /* per-browser nicety only */ }
     return !h;
   });
+  // Chart options — per browser, like the view.
+  const [trendLine, setTrendLine] = useState(() => { try { return localStorage.getItem(BAD_TREND_LINE_STORAGE_KEY) === '1'; } catch { return false; } });
+  const [labels, setLabels] = useState(() => { try { return localStorage.getItem(BAD_LABELS_STORAGE_KEY) === '1'; } catch { return false; } });
+  const flip = (setter, storageKey) => setter(v => {
+    try { localStorage.setItem(storageKey, v ? '0' : '1'); } catch { /* per-browser nicety only */ }
+    return !v;
+  });
   const pickView = (v) => {
     setView(v);
     try { localStorage.setItem(BAD_VIEW_STORAGE_KEY, v); } catch { /* per-browser nicety only */ }
@@ -7190,6 +7201,24 @@ function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onImpo
               borderRadius: 999, padding: '0.2rem 0.75rem', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 600,
             }}
           >Hide empty months</button>
+          {[
+            ['Trend line', trendLine, () => flip(setTrendLine, BAD_TREND_LINE_STORAGE_KEY), 'Show a straight-line trend through the bars'],
+            ['Data labels', labels, () => flip(setLabels, BAD_LABELS_STORAGE_KEY), 'Show the count on top of each bar'],
+          ].map(([label, on, toggle, title]) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={on}
+              onClick={toggle}
+              title={title}
+              style={{
+                border: `1px solid ${on ? '#111' : 'var(--color-border, #e2e8f0)'}`,
+                background: on ? '#111' : 'var(--color-surface, #fff)',
+                color: on ? '#fff' : 'var(--color-text, #0f172a)',
+                borderRadius: 999, padding: '0.2rem 0.75rem', cursor: 'pointer', fontSize: '0.75rem', fontWeight: 600,
+              }}
+            >{label}</button>
+          ))}
           <span role="group" aria-label="View" style={{ display: 'inline-flex', border: '1px solid var(--color-border, #e2e8f0)', borderRadius: 999, overflow: 'hidden' }}>
             {[['calendar', 'Calendar'], ['bars', 'Bar chart']].map(([v, label]) => {
               const on = view === v;
@@ -7222,10 +7251,11 @@ function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onImpo
             habit={h}
             habitLog={habitLog}
             stripKeys={stripKeys}
-            stripDays={spanDays}
             historyMonths={historyMonths}
             view={view}
             hideEmpty={hideEmpty}
+            trendLine={trendLine}
+            labels={labels}
             todayKey={todayKey}
             onCycleMark={onCycleMark}
             onOpen={onOpen}
