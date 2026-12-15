@@ -384,15 +384,21 @@ function bucketLabel(date, unit) {
  *   buckets: {key,label,days,count,untracked,tracked}[] }}
  */
 export function badHabitTrend(habitId, habitLog, range, today = new Date(), untracked = []) {
-  const r = normalizeBadRange(range);
+  // `{ fromKey, bucket? }` is an exact window — the Bad tab's card chart, which
+  // must start on the same day as the calendar beside it, however far back
+  // (the saved "last N" range stops at 999). `bucket` caps the bar size.
+  const exactFrom = dateOfDayKey(range?.fromKey);
+  const r = exactFrom ? { n: 1, unit: 'all' } : normalizeBadRange(range);
   const all = occurrenceDays(habitId, habitLog);
   const end = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const start = badRangeStart(r, end, all[0] || null);
+  const start = exactFrom && exactFrom <= end ? exactFrom : badRangeStart(r, end, all[0] || null);
   const startKey = dayKeyOf(start);
   const endKey = dayKeyOf(end);
   const spanDays = daysBetween(startKey, endKey) + 1;
   const inRange = all.filter(k => k >= startKey && k <= endKey);
-  const unit = trendBucketUnit(spanDays);
+  const auto = trendBucketUnit(spanDays);
+  const ORDER = ['day', 'week', 'month', 'year'];
+  const unit = exactFrom && ORDER.includes(range.bucket) && ORDER.indexOf(range.bucket) < ORDER.indexOf(auto) ? range.bucket : auto;
   const gaps = normalizeUntracked(untracked);
   const slipSet = new Set(inRange);
   // Untracked days in [fromKey, untilKey] that hold no slip.
@@ -452,6 +458,20 @@ export function badHabitTrend(habitId, habitLog, range, today = new Date(), untr
     perWeek: trackedDays > 0 ? Math.round((inRange.length / trackedDays) * 7 * 10) / 10 : 0,
     buckets,
   };
+}
+
+/**
+ * Least-squares straight line through the values, one fitted point per value
+ * — the chart's optional trend line. Fewer than two values: no line (nulls).
+ */
+export function linearTrend(values) {
+  const n = values.length;
+  if (n < 2) return values.map(() => null);
+  let sx = 0, sy = 0, sxy = 0, sxx = 0;
+  values.forEach((y, x) => { sx += x; sy += y; sxy += x * y; sxx += x * x; });
+  const slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+  const icept = (sy - slope * sx) / n;
+  return values.map((_, x) => Math.round((icept + slope * x) * 100) / 100);
 }
 
 /* ── The card's history picker and month layout ─────────────────────────

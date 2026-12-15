@@ -8,16 +8,17 @@
 // HabitsScreen.tsx; the maths for both lives in utils/badHabits.js /
 // badHabitTrend.ts.
 import { useMemo, useState } from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { ComposedChart, Bar, Line, LabelList, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import {
   BAD_HABIT_MARK, BAD_RANGE_PRESETS, BAD_GRID_MAX_DAYS, badHabitTrend, badRangeLabel,
   normalizeBadRange, dateOfDayKey, dayKeyOf, badLongestStreak, badSecondStreak, streakCellLook,
-  BAD_UNTRACKED, isUntrackedDay,
+  BAD_UNTRACKED, isUntrackedDay, linearTrend,
 } from '../utils/badHabits';
 import { parseBadHabitPaste, importDateLabel } from '../utils/badHabitImport';
 
 // Recharts colours must be literal hex — a CSS var doesn't resolve on an SVG attribute.
 const BAR_RED = '#dc2626';
+const TREND_LINE = '#0f172a';
 const GRID_LINE = '#e2e8f0';    // --color-border
 const AXIS_TEXT = '#64748b';    // --color-text-muted
 
@@ -54,6 +55,7 @@ function TrendTooltip({ active, payload, unit }) {
   return (
     <div style={{ background: '#fff', border: `1px solid ${GRID_LINE}`, borderRadius: 8, padding: '0.4rem 0.6rem', fontSize: '0.78rem' }}>
       <div style={{ fontWeight: 700 }}>{when}</div>
+      {b.trend != null && <div style={{ color: AXIS_TEXT }}>Trend: {b.trend}</div>}
       {b.tracked === false
         ? <div>Not tracked</div>
         : <div>{b.count} {b.count === 1 ? 'time' : 'times'}{partial ? ` (${b.days} days in range)` : ''}{b.untracked ? ` · ${b.untracked} not tracked` : ''}</div>}
@@ -65,22 +67,33 @@ function TrendTooltip({ active, payload, unit }) {
  * Slips per bucket as bars. Used by the panel below and by the Bad tab's
  * "Bar chart" view, which draws one per card over the tab's History window.
  */
-export function BadTrendChart({ trend, height = 190, hideEmpty = false }) {
-  // Hide empty: only the bars with something in them, side by side.
-  const data = hideEmpty ? trend.buckets.filter(b => b.count > 0) : trend.buckets;
+export function BadTrendChart({ trend, height = 190, hideEmpty = false, trendLine = false, labels = false }) {
+  // Hide empty: only the bars with something in them, side by side. The trend
+  // line is fitted to the bars as drawn, and never dips below zero.
+  const data = useMemo(() => {
+    const shown = hideEmpty ? trend.buckets.filter(b => b.count > 0) : trend.buckets;
+    if (!trendLine) return shown;
+    const fit = linearTrend(shown.map(b => b.count));
+    return shown.map((b, i) => ({ ...b, trend: fit[i] == null ? null : Math.max(0, fit[i]) }));
+  }, [trend.buckets, hideEmpty, trendLine]);
   if (!data.length) {
     return <div style={{ fontSize: '0.8rem', color: AXIS_TEXT, padding: '0.6rem 0' }}>Nothing logged in this range.</div>;
   }
   return (
     <div style={{ width: '100%', height }} data-bad-chart={trend.unit}>
       <ResponsiveContainer>
-        <BarChart data={data} margin={{ top: 6, right: 8, bottom: 0, left: -18 }}>
+        <ComposedChart data={data} margin={{ top: labels ? 18 : 6, right: 8, bottom: 0, left: -18 }}>
           <CartesianGrid stroke={GRID_LINE} vertical={false} />
           <XAxis dataKey="label" tick={{ fontSize: 11, fill: AXIS_TEXT }} interval="preserveStartEnd" minTickGap={14} />
           <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: AXIS_TEXT }} width={40} />
           <Tooltip content={<TrendTooltip unit={trend.unit} />} cursor={{ fill: '#fee2e2' }} />
-          <Bar dataKey="count" fill={BAR_RED} radius={[3, 3, 0, 0]} maxBarSize={36} isAnimationActive={false} />
-        </BarChart>
+          <Bar dataKey="count" fill={BAR_RED} radius={[3, 3, 0, 0]} maxBarSize={36} isAnimationActive={false}>
+            {labels && <LabelList dataKey="count" position="top" formatter={v => (v ? v : '')} style={{ fontSize: 11, fontWeight: 700, fill: AXIS_TEXT }} />}
+          </Bar>
+          {trendLine && (
+            <Line dataKey="trend" type="linear" stroke={TREND_LINE} strokeWidth={2} strokeDasharray="6 4" dot={false} activeDot={false} isAnimationActive={false} legendType="none" />
+          )}
+        </ComposedChart>
       </ResponsiveContainer>
     </div>
   );
@@ -183,7 +196,7 @@ export function BadHistoryImport({ habit, habitLog, todayKey, onImport, onClose 
   );
 }
 
-export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveRange, untracked = [], hideEmpty = false }) {
+export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveRange, untracked = [], hideEmpty = false, trendLine = false, labels = false }) {
   const [range, setRange] = useState(() => normalizeBadRange(habit.badRange));
   // The number box keeps its own text, so clearing it to type "12" doesn't snap to 1.
   const [nText, setNText] = useState(String(range.n));
@@ -267,7 +280,7 @@ export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveR
       </div>
 
       <div style={subhead}>{BUCKET_NOUN[trend.unit]} trend</div>
-      <BadTrendChart trend={trend} hideEmpty={hideEmpty} />
+      <BadTrendChart trend={trend} hideEmpty={hideEmpty} trendLine={trendLine} labels={labels} />
 
       {gridKeys && (
         <>
