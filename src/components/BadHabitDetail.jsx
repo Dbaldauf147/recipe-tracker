@@ -13,6 +13,7 @@ import {
   BAD_HABIT_MARK, BAD_RANGE_PRESETS, BAD_GRID_MAX_DAYS, badHabitTrend, badRangeLabel,
   normalizeBadRange, dateOfDayKey, dayKeyOf, badLongestStreak, badSecondStreak, streakCellLook,
 } from '../utils/badHabits';
+import { parseBadHabitPaste, importDateLabel } from '../utils/badHabitImport';
 
 // Recharts colours must be literal hex — a CSS var doesn't resolve on an SVG attribute.
 const BAR_RED = '#dc2626';
@@ -77,7 +78,116 @@ export function BadTrendChart({ trend, height = 190 }) {
   );
 }
 
-export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveRange }) {
+/**
+ * "Import history": paste a column of dates (each one a time it happened), or a
+ * date column beside a Yes/No or count column, straight from Excel or Sheets.
+ * Shows what it read before anything is written.
+ */
+function BadHistoryImport({ habit, habitLog, todayKey, onImport }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState('');
+  const [clearClean, setClearClean] = useState(false);
+  const [moveStart, setMoveStart] = useState(true);
+  const [done, setDone] = useState(null);
+  const res = useMemo(() => parseBadHabitPaste(text, dateOfDayKey(todayKey) || new Date()), [text, todayKey]);
+  const has = (key) => (habitLog[key] || {})[habit.id] === BAD_HABIT_MARK;
+  const newSlips = res.slips.filter(k => !has(k));
+  const toClear = res.clean.filter(has);
+  // Tracking began no later than the first day in the sheet — clean days before
+  // the first slip only count toward a streak from the start date on.
+  const earlierStart = res.firstKey && (!habit.startDate || res.firstKey < habit.startDate) ? res.firstKey : null;
+  const writes = newSlips.length + (clearClean ? toClear.length : 0) + (moveStart && earlierStart ? 1 : 0);
+
+  if (!open) {
+    return (
+      <div style={{ marginTop: '0.9rem' }}>
+        {done && <span data-bad-import-done style={{ fontSize: '0.78rem', color: 'var(--color-text-muted, #64748b)', marginRight: 10 }}>{done}</span>}
+        <button type="button" style={chip(false)} onClick={() => { setOpen(true); setDone(null); }}>Import history from Excel</button>
+      </div>
+    );
+  }
+
+  const run = () => {
+    onImport(newSlips, clearClean ? toClear : [], moveStart ? earlierStart : null);
+    const parts = [`Imported ${newSlips.length} ${newSlips.length === 1 ? 'day' : 'days'} it happened`];
+    if (clearClean && toClear.length) parts.push(`cleared ${toClear.length}`);
+    if (moveStart && earlierStart) parts.push(`tracking now starts ${importDateLabel(earlierStart)}`);
+    setDone(`${parts.join(' · ')}.`);
+    setText('');
+    setOpen(false);
+  };
+
+  return (
+    <div data-bad-import style={{ marginTop: '0.9rem', border: '1px solid var(--color-border, #e2e8f0)', borderRadius: 10, padding: '0.75rem' }}>
+      <div style={subhead}>Import history from Excel</div>
+      <p style={{ margin: '0 0 0.5rem', fontSize: '0.78rem', color: 'var(--color-text-muted, #64748b)', lineHeight: 1.45 }}>
+        Copy the cells in Excel or Google Sheets and paste them here. Either a column of
+        dates, one for each time it happened, or a date column next to a Yes/No (or count)
+        column, one row per day. Header rows are skipped.
+      </p>
+      <textarea
+        aria-label="Pasted history"
+        value={text}
+        onChange={e => setText(e.target.value)}
+        placeholder={'Date\tHappened?\n1/3/2025\tYes\n1/4/2025\tNo'}
+        rows={6}
+        style={{ ...field, width: '100%', boxSizing: 'border-box', fontFamily: 'ui-monospace, monospace', fontSize: '0.78rem' }}
+      />
+      {text.trim() && (
+        <div data-bad-import-summary style={{ fontSize: '0.8rem', margin: '0.5rem 0', lineHeight: 1.5 }}>
+          {res.mode === null ? (
+            <span style={{ color: BAR_RED }}>No dates found. Make sure one column holds dates like 1/3/2025.</span>
+          ) : (
+            <>
+              <div>
+                <strong>{res.slips.length}</strong> {res.slips.length === 1 ? 'day' : 'days'} it happened
+                {res.mode === 'values' && <>, <strong>{res.clean.length}</strong> clean</>}
+                {' · '}{importDateLabel(res.firstKey)} – {importDateLabel(res.lastKey)}
+                {res.slips.length > newSlips.length && <span style={{ color: 'var(--color-text-muted, #64748b)' }}> ({res.slips.length - newSlips.length} already logged)</span>}
+              </div>
+              {(res.skippedRows > 0 || res.future > 0) && (
+                <div style={{ color: 'var(--color-text-muted, #64748b)' }}>
+                  {res.skippedRows > 0 && `Skipped ${res.skippedRows} ${res.skippedRows === 1 ? 'row' : 'rows'} without a date. `}
+                  {res.future > 0 && `Left out ${res.future} future ${res.future === 1 ? 'date' : 'dates'}.`}
+                </div>
+              )}
+              {res.unknown.length > 0 && (
+                <div style={{ color: '#b45309' }}>
+                  Couldn't read {res.unknown.map(([v, n]) => `"${v}"${n > 1 ? ` ×${n}` : ''}`).slice(0, 5).join(', ')}. Those rows are left alone. Use Yes/No or a number.
+                </div>
+              )}
+              {toClear.length > 0 && (
+                <label style={{ display: 'block', marginTop: 4 }}>
+                  <input type="checkbox" checked={clearClean} onChange={e => setClearClean(e.target.checked)} />{' '}
+                  Also remove the {toClear.length} {toClear.length === 1 ? 'slip' : 'slips'} already logged on days the sheet says were clean
+                </label>
+              )}
+              {earlierStart && (
+                <label style={{ display: 'block', marginTop: 4 }}>
+                  <input type="checkbox" checked={moveStart} onChange={e => setMoveStart(e.target.checked)} />{' '}
+                  Set this habit's start date to {importDateLabel(earlierStart)}{habit.startDate ? ` (now ${importDateLabel(habit.startDate)})` : ''}, so streaks count from there
+                </label>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+        <button
+          type="button"
+          disabled={!writes}
+          onClick={run}
+          style={{ ...chip(true), opacity: writes ? 1 : 0.45, cursor: writes ? 'pointer' : 'default' }}
+        >
+          {newSlips.length ? `Import ${newSlips.length} ${newSlips.length === 1 ? 'day' : 'days'}` : 'Import'}
+        </button>
+        <button type="button" style={chip(false)} onClick={() => { setOpen(false); setText(''); }}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveRange, onImport }) {
   const [range, setRange] = useState(() => normalizeBadRange(habit.badRange));
   // The number box keeps its own text, so clearing it to type "12" doesn't snap to 1.
   const [nText, setNText] = useState(String(range.n));
@@ -201,6 +311,8 @@ export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveR
           </div>
         </>
       )}
+
+      {onImport && <BadHistoryImport habit={habit} habitLog={habitLog} todayKey={todayKey} onImport={onImport} />}
     </div>
   );
 }
