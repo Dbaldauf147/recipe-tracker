@@ -81,14 +81,13 @@ export function BadTrendChart({ trend, height = 190 }) {
 /**
  * "Import history": paste a column of dates (each one a time it happened), or a
  * date column beside a Yes/No or count column, straight from Excel or Sheets.
- * Shows what it read before anything is written.
+ * Shows what it read before anything is written. Opened from the "Import"
+ * button on each bad habit's card; `onClose(message|null)` when done or cancelled.
  */
-function BadHistoryImport({ habit, habitLog, todayKey, onImport }) {
-  const [open, setOpen] = useState(false);
+export function BadHistoryImport({ habit, habitLog, todayKey, onImport, onClose }) {
   const [text, setText] = useState('');
   const [clearClean, setClearClean] = useState(false);
   const [moveStart, setMoveStart] = useState(true);
-  const [done, setDone] = useState(null);
   const res = useMemo(() => parseBadHabitPaste(text, dateOfDayKey(todayKey) || new Date()), [text, todayKey]);
   const has = (key) => (habitLog[key] || {})[habit.id] === BAD_HABIT_MARK;
   const newSlips = res.slips.filter(k => !has(k));
@@ -98,27 +97,16 @@ function BadHistoryImport({ habit, habitLog, todayKey, onImport }) {
   const earlierStart = res.firstKey && (!habit.startDate || res.firstKey < habit.startDate) ? res.firstKey : null;
   const writes = newSlips.length + (clearClean ? toClear.length : 0) + (moveStart && earlierStart ? 1 : 0);
 
-  if (!open) {
-    return (
-      <div style={{ marginTop: '0.9rem' }}>
-        {done && <span data-bad-import-done style={{ fontSize: '0.78rem', color: 'var(--color-text-muted, #64748b)', marginRight: 10 }}>{done}</span>}
-        <button type="button" style={chip(false)} onClick={() => { setOpen(true); setDone(null); }}>Import history from Excel</button>
-      </div>
-    );
-  }
-
   const run = () => {
     onImport(newSlips, clearClean ? toClear : [], moveStart ? earlierStart : null);
     const parts = [`Imported ${newSlips.length} ${newSlips.length === 1 ? 'day' : 'days'} it happened`];
     if (clearClean && toClear.length) parts.push(`cleared ${toClear.length}`);
     if (moveStart && earlierStart) parts.push(`tracking now starts ${importDateLabel(earlierStart)}`);
-    setDone(`${parts.join(' · ')}.`);
-    setText('');
-    setOpen(false);
+    onClose(`${parts.join(' · ')}.`);
   };
 
   return (
-    <div data-bad-import style={{ marginTop: '0.9rem', border: '1px solid var(--color-border, #e2e8f0)', borderRadius: 10, padding: '0.75rem' }}>
+    <div data-bad-import style={{ marginBottom: '0.8rem', border: '1px solid var(--color-border, #e2e8f0)', borderRadius: 10, padding: '0.75rem' }}>
       <div style={subhead}>Import history from Excel</div>
       <p style={{ margin: '0 0 0.5rem', fontSize: '0.78rem', color: 'var(--color-text-muted, #64748b)', lineHeight: 1.45 }}>
         Copy the cells in Excel or Google Sheets and paste them here. Either a column of
@@ -181,13 +169,13 @@ function BadHistoryImport({ habit, habitLog, todayKey, onImport }) {
         >
           {newSlips.length ? `Import ${newSlips.length} ${newSlips.length === 1 ? 'day' : 'days'}` : 'Import'}
         </button>
-        <button type="button" style={chip(false)} onClick={() => { setOpen(false); setText(''); }}>Cancel</button>
+        <button type="button" style={chip(false)} onClick={() => onClose(null)}>Cancel</button>
       </div>
     </div>
   );
 }
 
-export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveRange, onImport }) {
+export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveRange }) {
   const [range, setRange] = useState(() => normalizeBadRange(habit.badRange));
   // The number box keeps its own text, so clearing it to type "12" doesn't snap to 1.
   const [nText, setNText] = useState(String(range.n));
@@ -311,8 +299,6 @@ export function BadHabitDetail({ habit, habitLog, todayKey, onCycleMark, onSaveR
           </div>
         </>
       )}
-
-      {onImport && <BadHistoryImport habit={habit} habitLog={habitLog} todayKey={todayKey} onImport={onImport} />}
     </div>
   );
 }
