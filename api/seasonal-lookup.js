@@ -1,6 +1,8 @@
 // Vercel serverless function: looks up seasonal months for ingredients via Claude
 // Auto-routed at /api/seasonal-lookup
 
+import { anthropicFailure } from '../lib/aiErrors.js';
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -56,6 +58,8 @@ Rules:
 
     if (!response.ok) {
       const errText = await response.text();
+      const aiFail = anthropicFailure(response.status, errText);
+      if (aiFail) return res.status(aiFail.status).json(aiFail.body);
       console.error('Claude API error:', response.status, errText);
       return res.status(502).json({ error: 'AI service error' });
     }

@@ -3,6 +3,7 @@
 
 import heicConvert from 'heic-convert';
 import { englishRecipe } from '../lib/translateRecipe.js';
+import { anthropicFailure } from '../lib/aiErrors.js';
 
 const MAX_IMAGES = 8;
 
@@ -177,6 +178,8 @@ Rules:
 
     if (!response.ok) {
       const errBody = await response.text();
+      const aiFail = anthropicFailure(response.status, errBody);
+      if (aiFail) return res.status(aiFail.status).json(aiFail.body);
       return res.status(502).json({ error: `Claude API error: ${response.status}`, details: errBody });
     }
 

@@ -4,6 +4,8 @@
 // Returns { entries: [{ group, exercise, notes, time, sets[4], weight, perArm }] }
 // to match the WorkoutPage Log Workout entry shape.
 
+import { anthropicFailure } from '../lib/aiErrors.js';
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -81,6 +83,8 @@ CRITICAL rules:
 
     if (!response.ok) {
       const errBody = await response.text();
+      const aiFail = anthropicFailure(response.status, errBody);
+      if (aiFail) return res.status(aiFail.status).json(aiFail.body);
       return res.status(502).json({ error: `Claude API error: ${response.status}`, details: errBody });
     }
 

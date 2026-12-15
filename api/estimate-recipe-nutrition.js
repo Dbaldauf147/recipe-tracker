@@ -5,6 +5,8 @@
 // caller's existing title + ingredients + servings and returns macrosPerServing
 // only. Ingredients are not rewritten.
 
+import { anthropicFailure } from '../lib/aiErrors.js';
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -67,6 +69,8 @@ Return ONLY valid JSON, no markdown, no explanation:
 
     if (!response.ok) {
       const err = await response.text();
+      const aiFail = anthropicFailure(response.status, err);
+      if (aiFail) return res.status(aiFail.status).json(aiFail.body);
       console.error('Claude API error:', err);
       return res.status(502).json({ error: 'Failed to estimate nutrition. Please try again.' });
     }
