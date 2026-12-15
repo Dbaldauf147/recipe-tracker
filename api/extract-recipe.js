@@ -12,6 +12,7 @@ import { blockedMessage } from '../lib/fetchErrors.js';
 import { fetchPageHtml } from '../lib/fetchPage.js';
 import { readRecipeFromVideo, readRecipeFromImages, hasRecipeAmounts, tiktokMedia } from '../lib/videoRecipe.js';
 import { englishRecipe } from '../lib/translateRecipe.js';
+import { createMessage, aiConfigured } from '../lib/aiMessages.js';
 
 // Every recipe this route returns goes out in English: a Spanish one (most
 // often a JSON-LD page, which never passes through the AI) is translated first.
@@ -292,8 +293,7 @@ async function fetchSocialData(url) {
 }
 
 async function parseRecipeWithAI(text, sourceUrl, images) {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey || (!text && (!images || images.length === 0))) return null;
+  if (!aiConfigured() || (!text && (!images || images.length === 0))) return null;
 
   try {
     // Build message content — text + optional images
@@ -331,18 +331,10 @@ ${text ? `Social media caption:\n${text.slice(0, 2000)}` : ''}`;
 
     content.push({ type: 'text', text: prompt });
 
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
-        max_tokens: 2000,
-        messages: [{ role: 'user', content }],
-      }),
+    const response = await createMessage({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 2000,
+      messages: [{ role: 'user', content }],
     });
 
     if (!response.ok) return null;

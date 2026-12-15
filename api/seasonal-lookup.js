@@ -2,6 +2,7 @@
 // Auto-routed at /api/seasonal-lookup
 
 import { anthropicFailure } from '../lib/aiErrors.js';
+import { createMessage, aiConfigured } from '../lib/aiMessages.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -19,9 +20,8 @@ export default async function handler(req, res) {
   // Limit batch size
   const batch = ingredients.slice(0, 20);
 
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) {
-    return res.status(500).json({ error: 'ANTHROPIC_API_KEY not configured' });
+  if (!aiConfigured()) {
+    return res.status(500).json({ error: 'No AI provider configured (set ANTHROPIC_API_KEY or GEMINI_API_KEY)' });
   }
 
   const regionDisplay = region.replace(/_/g, ' ');
@@ -41,19 +41,11 @@ Rules:
   const prompt = `What are the peak season months for these ingredients in the ${regionDisplay} US region?\n\n${batch.map((ing, i) => `${i + 1}. ${ing}`).join('\n')}`;
 
   try {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
-        max_tokens: 2048,
-        system: systemPrompt,
-        messages: [{ role: 'user', content: prompt }],
-      }),
+    const response = await createMessage({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 2048,
+      system: systemPrompt,
+      messages: [{ role: 'user', content: prompt }],
     });
 
     if (!response.ok) {
