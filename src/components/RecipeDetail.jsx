@@ -2675,7 +2675,7 @@ export function RecipeDetail({ recipe, allTags = [], onSave, onDelete, onBack, o
                     setAiLoading(true); setAiData(null);
                     try {
                       const res = await fetch('/api/suggest-improvements', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ title: fields.title, ingredients: fields.ingredients.filter(r => r.ingredient.trim()), instructions: fields.steps.filter(Boolean).join('\n'), cuisine: fields.cuisine || detectCuisine(fields.title, fields.ingredients) }) });
+                        body: JSON.stringify({ title: fields.title, ingredients: fields.ingredients.filter(r => r.ingredient.trim()), instructions: fields.steps.filter(Boolean).join('\n'), cuisine: fields.cuisine || detectCuisine(fields.title, fields.ingredients), refresh: !!(aiData && !aiData.error) }) });
                       const data = await res.json();
                       setAiData(data.error ? { error: data.error } : data);
                     } catch { setAiData({ error: 'Failed to load suggestions' }); } finally { setAiLoading(false); }
