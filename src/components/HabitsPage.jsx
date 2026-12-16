@@ -18,7 +18,7 @@ import { StatusSelect } from './HabitStatusSelect';
 import { HabitStatusContext } from './habitStatusContext';
 import { effectiveStatusOptions, sanitizeStatusOptions, habitsByStatus, renameStatusOnHabits } from '../utils/habitStatusOptions';
 import { canonStatus, habitsWithStatus } from '../utils/habitStatusHistory';
-import { REFRESH_DAYS, advanceAutoRefresh, stampAutoStatusChanges, isRefreshRotation, refreshReturnKey, refreshQueue, projectedRefreshStarts, isRefreshWave2, refreshWave2Seam, placeRefreshQueue } from '../utils/habitAutoRefresh';
+import { REFRESH_DAYS, advanceAutoRefresh, refreshNow, stampAutoStatusChanges, isRefreshRotation, refreshReturnKey, refreshQueue, projectedRefreshStarts, isRefreshWave2, refreshWave2Seam, placeRefreshQueue } from '../utils/habitAutoRefresh';
 import { startQueue, dropInQueue, missingSetup, moveToNext, isWave2, wave2Seam } from '../utils/habitStartQueue';
 import {
   badHabitStats, badLongestStreak, badSecondStreak, badHabitTrend, streakCellLook, BAD_SILVER, BAD_GOLD, streakRangeLabel, recentDayKeys, cleanLabel, dayKeyOf, dateOfDayKey,
@@ -2165,6 +2165,17 @@ export function HabitsPage({ onBack, user }) {
   function placeRefreshLine(orderedIds, wave2Ids) {
     persist(placeRefreshQueue(habits, orderedIds, wave2Ids));
   }
+  // "Refresh now" on Auto Review's #1: it goes out to Refreshing today for the
+  // full rotation, and the habit already out comes back to Automatically.
+  function refreshHabitNow(id) {
+    const h = habits.find(x => x.id === id);
+    const out = habits.find(x => isRefreshRotation(x) && x.id !== id);
+    const msg = `Start refreshing “${h?.name || 'this habit'}” now?\n\nIt moves to Refreshing on the Current tab for ${REFRESH_DAYS} days.`
+      + (out ? `\n\n“${out.name || 'The habit refreshing now'}” goes back to Automatically.` : '');
+    if (!window.confirm(msg)) return;
+    const next = refreshNow(habits, id, dayKey(new Date()));
+    if (next !== habits) persist(next);
+  }
   // A routine group was dragged on the Routines tab: save that cadence's order.
   function reorderRoutines(cadence, names) {
     const next = { ...routineOrder, [cadence]: names };
@@ -2676,6 +2687,7 @@ export function HabitsPage({ onBack, user }) {
           onMakeNext={makeNextHabit}
           onSetWave2={setHabitWave2}
           onPlaceRefresh={placeRefreshLine}
+          onRefreshNow={refreshHabitNow}
           onOpen={setOpenHabitId}
         />
       )}
@@ -2735,6 +2747,7 @@ export function HabitsPage({ onBack, user }) {
                   onMakeNext={makeNextHabit}
                   onSetWave2={setHabitWave2}
                   onPlaceRefresh={placeRefreshLine}
+                  onRefreshNow={refreshHabitNow}
                   onOpen={id => { setOpenHabitId(id); setDetailForId(id); }}
                 />
               ))}
@@ -5278,7 +5291,7 @@ function AutoSinceChip({ habit, outKey }) {
   );
 }
 
-function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNext, onSetWave2, onPlaceRefresh, onOpen }) {
+function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNext, onSetWave2, onPlaceRefresh, onRefreshNow, onOpen }) {
   const currentMonth = periodKey('Monthly'); // 'YYYY-MM' in local time
   const monthLabel = new Date().toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 
@@ -5336,7 +5349,8 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
     if (isAuto) {
       const inRotation = new Set(rotation.map(h => h.id));
       const rest = habits.filter(h => kind.matches(h) && !inRotation.has(h.id)).sort(compareByRoutine);
-      const list = [...rotation, ...rest];
+      // "No refresh needed" ones go last, under their own label.
+      const list = [...rotation, ...rest.filter(h => !h.noRefresh), ...rest.filter(h => h.noRefresh)];
       return list.length ? [['Up next', list]] : [];
     }
     const inBucket = habits.filter(h => kind.matches(h));
@@ -5425,9 +5439,38 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
           {outRefreshing
             ? <>“{outRefreshing.name || 'Untitled'}” is on the Current tab until {shortDateOfKey(refreshReturnKey(outRefreshing))}.</>
             : 'nothing out right now.'}
-          {' '}One automatic habit at a time goes back to Current (and your routines) for {REFRESH_DAYS} days — longest since it was marked or refreshed goes first, unless you’ve lined it up below: “↑ Make next” moves a habit to #1, “+ Wave 2” lines it up right after that.
+          {' '}One automatic habit at a time goes back to Current (and your routines) for {REFRESH_DAYS} days — longest since it was marked or refreshed goes first, unless you’ve lined it up below: “↑ Make next” moves a habit to #1, “+ Wave 2” lines it up right after that, and “No refresh needed” takes it out of the rotation (it moves to the bottom).
         </div>
       )}
+
+      {outRefreshing && (() => {
+        const back = refreshReturnKey(outRefreshing);
+        const daysLeft = Math.max(0, Math.round((dateOfDayKey(back) - dateOfDayKey(todayKey)) / 86400000));
+        const color = STATUS_COLOR[REFRESHING_STATUS];
+        return (
+          <div data-testid="refreshing-now" style={{ marginBottom: '1.2rem' }}>
+            <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: '#94a3b8', margin: '0 0 0.4rem' }}>Refreshing now</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '0.7rem 0.9rem', background: color + '0d', border: `2px solid ${color}55`, borderRadius: 12 }}>
+              <span aria-hidden style={{ color, fontSize: '1rem', fontWeight: 800 }}>↻</span>
+              <button
+                type="button"
+                onClick={() => onOpen(outRefreshing.id)}
+                title="Edit habit"
+                style={{ flex: 1, textAlign: 'left', border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontSize: '1rem', fontWeight: 800, color: 'var(--color-text, #0f172a)', fontFamily: 'inherit' }}
+              >
+                {outRefreshing.name || <em style={{ color: '#aaa' }}>untitled</em>}
+              </button>
+              {(outRefreshing.routine || '').trim() && <span style={routineTag} title="Routine">{outRefreshing.routine.trim()}</span>}
+              <span style={{ fontSize: '0.74rem', color: 'var(--color-text-muted, #64748b)', whiteSpace: 'nowrap' }}>
+                Since {shortDateOfKey(outRefreshing.refreshStartedAt)}
+              </span>
+              <span title={`Goes back to Automatically on ${shortDateOfKey(back)}`} style={{ ...cadenceTag, color, background: color + '14' }}>
+                Back to Automatic {shortDateOfKey(back)} · {daysLeft} {daysLeft === 1 ? 'day' : 'days'} left
+              </span>
+            </div>
+          </div>
+        );
+      })()}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1.4rem' }}>
         {groups.map(([routine, list]) => (
@@ -5447,7 +5490,9 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
                 // Wave 2 and another opens "Later" where it ends.
                 const inWave2 = isQueue ? !isNext && isWave2(h) : inRotation && !isNext && isRefreshWave2(h);
                 const prev = idx > 0 ? list[idx - 1] : null;
-                const waveLabel = isAuto && idx > 0 && idx === rotation.length ? 'Not in the rotation'
+                const noRefresh = isAuto && !!h.noRefresh;
+                const waveLabel = noRefresh ? (prev?.noRefresh ? null : 'No refresh needed')
+                  : isAuto && idx > 0 && idx === rotation.length ? 'Not in the rotation'
                   : isAuto && !inRotation ? null
                   : !(isQueue || isAuto) || !(isQueue ? hasWave2 : hasRefreshWave2) || isNext ? null
                   : inWave2 && (idx === 1 || !(isQueue ? isWave2 : isRefreshWave2)(prev)) ? 'Wave 2 — after next'
@@ -5461,7 +5506,7 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
                 return (
                   <Fragment key={h.id}>
                   {waveLabel && (
-                    <div style={{ fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: waveLabel === 'Later' || waveLabel === 'Not in the rotation' ? '#94a3b8' : '#7c3aed', margin: '6px 0 0 2px' }}>
+                    <div style={{ fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: waveLabel === 'Later' || waveLabel === 'Not in the rotation' || waveLabel === 'No refresh needed' ? '#94a3b8' : '#7c3aed', margin: '6px 0 0 2px' }}>
                       {waveLabel}
                     </div>
                   )}
@@ -5509,6 +5554,15 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
                     {kind.showStatusSelect && (
                       <StatusSelect value={h.status} onChange={v => onUpdate(h.id, 'status', v)} />
                     )}
+                    {isAuto && isNext && inRotation && onRefreshNow && (
+                      <button
+                        type="button"
+                        data-testid="refresh-now"
+                        onClick={() => onRefreshNow(h.id)}
+                        title={`Start its ${REFRESH_DAYS}-day refresh today; the habit refreshing now goes back to Automatically`}
+                        style={{ border: `1px solid ${STATUS_COLOR[REFRESHING_STATUS]}`, background: STATUS_COLOR[REFRESHING_STATUS], borderRadius: 999, padding: '3px 11px', fontSize: '0.72rem', fontWeight: 700, color: '#fff', cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}
+                      >↻ Refresh now</button>
+                    )}
                     {(isQueue || inRotation) && !isNext && (
                       <button
                         type="button"
@@ -5524,6 +5578,15 @@ function MonthlyStatusReview({ kind, habits, onUpdate, onReorderStart, onMakeNex
                         title={inWave2 ? 'Take it out of Wave 2 (back to Later)' : isAuto ? 'Add to Wave 2 — the habits to refresh after the next one' : 'Add to Wave 2 — the habits to start after the next one'}
                         style={{ border: `1px solid ${inWave2 ? '#c4b5fd' : 'var(--color-border, #e2e8f0)'}`, background: inWave2 ? '#f5f3ff' : 'none', borderRadius: 999, padding: '2px 9px', fontSize: '0.7rem', fontWeight: 700, color: inWave2 ? '#6d28d9' : 'var(--color-text-muted, #64748b)', cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}
                       >{inWave2 ? '− Wave 2' : '+ Wave 2'}</button>
+                    )}
+                    {isAuto && (inRotation || noRefresh) && (
+                      <button
+                        type="button"
+                        data-testid={noRefresh ? 'refresh-rejoin' : 'refresh-skip'}
+                        onClick={() => onUpdate(h.id, 'noRefresh', !noRefresh)}
+                        title={noRefresh ? 'Put it back in the refresh rotation' : 'Keep it Automatically and take it out of the refresh rotation'}
+                        style={{ border: '1px solid var(--color-border, #e2e8f0)', background: 'none', borderRadius: 999, padding: '2px 9px', fontSize: '0.7rem', fontWeight: 600, color: 'var(--color-text-muted, #64748b)', cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}
+                      >{noRefresh ? '↺ Back in rotation' : 'No refresh needed'}</button>
                     )}
                     <button
                       type="button"
