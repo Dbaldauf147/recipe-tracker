@@ -105,7 +105,7 @@ const REFRESHING_STATUS = 'Refreshing';
 const MUST_TRACK_STATUS = 'Must Track';
 const FOCUS_STATUSES = [
   { status: CURRENT_STATUS, title: 'Working on now', blurb: 'Habits you are actively building.' },
-  { status: REFRESHING_STATUS, title: 'Refreshing', blurb: 'Ones you had before and are getting back into.' },
+  { status: REFRESHING_STATUS, title: 'Refreshing' },
   { status: MUST_TRACK_STATUS, title: 'Must continually be tracked', blurb: 'These never go on autopilot — they stay on your list for good.' },
 ];
 const STATUS_OPTIONS = [CURRENT_STATUS, REFRESHING_STATUS, MUST_TRACK_STATUS, 'Automatically', 'Most Days', 'Some Days', 'Rarely', 'On Hold', 'Not Started', 'Abandoned'];
@@ -6929,8 +6929,12 @@ function AutoCountdown({ habit, habitLog, alerting, onMakeAutomatic }) {
   );
 }
 
-/** Under a rotation habit on the Current tab: when it goes back to Automatic. */
-function RefreshCountdown({ habit }) {
+/**
+ * Under a rotation habit on the Current tab: when it goes back to Automatic,
+ * and which Auto Review habit the rotation sends out in its place (refreshQueue's
+ * #1) — the same one whether it runs its course or you make it automatic early.
+ */
+function RefreshCountdown({ habit, next, onOpen }) {
   const back = refreshReturnKey(habit);
   const backDate = dateOfDayKey(back);
   const today = dateOfDayKey(dayKey(new Date()));
@@ -6941,6 +6945,21 @@ function RefreshCountdown({ habit }) {
       style={{ fontSize: '0.74rem', color: STATUS_COLOR[REFRESHING_STATUS], fontWeight: 600, marginTop: 2 }}
     >
       🔁 Refreshing from Auto Review · back to Automatic {shortDateOfKey(back)}{left != null ? ` (${left} ${left === 1 ? 'day' : 'days'} left)` : ''}
+      <div style={{ color: 'var(--color-text-muted, #64748b)', fontWeight: 500, marginTop: 1 }}>
+        {next ? (
+          <>
+            Next up when this goes automatic:{' '}
+            <button
+              type="button"
+              onClick={() => onOpen?.(next.id)}
+              title="Open this habit"
+              style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', fontWeight: 700, color: 'var(--color-text, #0f172a)' }}
+            >
+              {next.name || 'Untitled'}
+            </button>
+          </>
+        ) : 'Nothing else on Auto Review is waiting for a refresh.'}
+      </div>
     </div>
   );
 }
@@ -6984,6 +7003,8 @@ function CurrentView({ habits, habitLog, onUpdate, onCycleMark, onOpen, onMakeAu
       .sort((a, b) => (a.name || '').localeCompare(b.name || '')),
   }));
   const alerts = currentTabAlerts(habits, habitLog);
+  // The Auto Review habit that goes out next, shown under the rotation habit.
+  const nextRefresh = refreshQueue(habits, dayKey(new Date()))[0] || null;
   // Groups folded down to their header. Must Track starts folded — those never
   // change, so they'd only push the habits you're working on down the page.
   // Mirrors PrepDay's CurrentView.
@@ -7026,7 +7047,7 @@ function CurrentView({ habits, habitLog, onUpdate, onCycleMark, onOpen, onMakeAu
               <div style={{ fontSize: '0.74rem', color: 'var(--color-text-muted, #64748b)', marginTop: 1 }}>
                 {cadenceCanon(h.cadence)}{routine ? ` · ${routine}` : ''}
               </div>
-              {isRefreshRotation(h) && <RefreshCountdown habit={h} />}
+              {isRefreshRotation(h) && <RefreshCountdown habit={h} next={nextRefresh} onOpen={onOpen} />}
             </div>
             <AutoCountdown habit={h} habitLog={habitLog} alerting={alerts.readyIds.has(h.id)} onMakeAutomatic={onMakeAutomatic} />
             <span
@@ -7073,7 +7094,8 @@ function CurrentView({ habits, habitLog, onUpdate, onCycleMark, onOpen, onMakeAu
             <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>{g.title}</h3>
             <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted, #64748b)' }}>{g.habits.length}</span>
           </button>
-          {!folded && <p style={{ margin: '0 0 0.55rem 36px', fontSize: '0.8rem', color: 'var(--color-text-muted, #64748b)' }}>{g.blurb}</p>}
+          {!folded && !g.blurb && <div style={{ height: '0.45rem' }} />}
+          {!folded && g.blurb && <p style={{ margin: '0 0 0.55rem 36px', fontSize: '0.8rem', color: 'var(--color-text-muted, #64748b)' }}>{g.blurb}</p>}
           {folded ? null : g.habits.length === 0 ? (
             g.status === MUST_TRACK_STATUS ? (
               <div style={{ marginLeft: 18, fontSize: '0.8rem', color: '#94a3b8' }}>None right now.</div>
