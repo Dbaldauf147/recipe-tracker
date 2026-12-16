@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { advanceAutoRefresh, stampAutoStatusChanges, nextRefreshCandidate, refreshReturnKey, refreshQueue, projectedRefreshStarts, refreshWave2Seam, placeRefreshQueue } from './habitAutoRefresh.js';
+import { advanceAutoRefresh, stampAutoStatusChanges, nextRefreshCandidate, refreshReturnKey, refreshQueue, projectedRefreshStarts, refreshWave2Seam, placeRefreshQueue, refreshNow } from './habitAutoRefresh.js';
 
 const auto = (id, extra = {}) => ({ id, status: 'Automatically', ...extra });
 
@@ -132,4 +132,41 @@ test('going out to refresh, or leaving Automatically, drops the placement', () =
   const demoted = stampAutoStatusChanges(habits, [habits[0], { ...habits[1], status: 'Most Days' }], '2026-12-01');
   assert.equal(demoted[1].refreshWave2, undefined);
   assert.equal(demoted[1].refreshOrder, undefined);
+});
+
+test('refresh now: sends the habit out today and brings the current one back', () => {
+  const habits = [
+    { id: 'out', status: 'Refreshing', refreshStartedAt: '2026-12-16', refreshingSince: '2026-12-16' },
+    auto('next', { refreshNext: true, refreshOrder: 0 }),
+    auto('other', { autoSince: '2026-01-01' }),
+    { id: 'hand', status: 'Refreshing' },
+  ];
+  const today = '2026-12-17';
+  // Same path the page takes: refreshNow, then persist's stamping, then the rotation effect.
+  const next = stampAutoStatusChanges(habits, refreshNow(habits, 'next', today), today);
+  const by = id => next.find(h => h.id === id);
+  assert.equal(by('next').status, 'Refreshing');
+  assert.equal(by('next').refreshStartedAt, today);
+  assert.equal(by('next').refreshNext, undefined);
+  assert.equal(refreshReturnKey(by('next')), '2027-02-15');
+  assert.equal(by('out').status, 'Automatically');
+  assert.equal(by('out').autoSinceHow, 'refreshed');
+  assert.equal(by('out').autoRefreshedAt, today);
+  assert.equal(by('out').refreshStartedAt, undefined);
+  assert.equal(by('hand').status, 'Refreshing'); // hand-set: untouched
+  assert.equal(by('other').status, 'Automatically');
+  assert.equal(advanceAutoRefresh(next, today), next); // settled: nothing else moves
+});
+
+test('refresh now ignores a habit that is not Automatically', () => {
+  const habits = [{ id: 'x', status: 'Current' }];
+  assert.equal(refreshNow(habits, 'x', '2026-12-17'), habits);
+  assert.equal(refreshNow(habits, 'missing', '2026-12-17'), habits);
+});
+
+test('a habit marked No refresh needed is never picked, and rejoins when cleared', () => {
+  const habits = [auto('a', { noRefresh: true }), auto('b', { autoSince: '2026-09-01' })];
+  assert.deepEqual(refreshQueue(habits, null).map(h => h.id), ['b']);
+  assert.equal(advanceAutoRefresh([habits[0]], '2026-12-17')[0].status, 'Automatically');
+  assert.deepEqual(refreshQueue([{ ...habits[0], noRefresh: false }, habits[1]], null).map(h => h.id), ['a', 'b']);
 });

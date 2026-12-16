@@ -22,6 +22,10 @@
 //   refreshNext        true → it's #1, the next to go out
 //   refreshWave2       true → Wave 2, lined up right after the next one
 //   refreshOrder       its place in the line (a number)
+//
+// And one you set to keep it out of the rotation altogether (it stays
+// Automatically, listed under "No refresh needed" at the bottom of Auto Review):
+//   noRefresh          true → never picked for a refresh
 import { isBadHabit } from './habitOutstanding.js';
 
 export const AUTO_STATUS = 'Automatically';
@@ -80,12 +84,12 @@ function refreshOrderOf(h) {
  * then never-dated ones (they predate this tracking, so they're the longest
  * overdue), then oldest `autoSince`. One that only landed on Auto Review today is left out,
  * so a lone automatic habit doesn't bounce straight back out the day it
- * returns; bad habits never rotate.
+ * returns; bad habits and ones marked "No refresh needed" never rotate.
  */
 export function refreshQueue(habits, todayKey) {
   return (habits || [])
     .map((h, i) => ({ h, i }))
-    .filter(({ h }) => status(h) === AUTO_STATUS && !isBadHabit(h) && (h.autoSince || '') !== todayKey)
+    .filter(({ h }) => status(h) === AUTO_STATUS && !isBadHabit(h) && !h.noRefresh && (h.autoSince || '') !== todayKey)
     .sort((a, b) =>
       placementGroup(a.h) - placementGroup(b.h)
       || refreshOrderOf(a.h) - refreshOrderOf(b.h)
@@ -224,4 +228,25 @@ export function stampAutoStatusChanges(prev, next, todayKey) {
     return patched;
   });
   return changed ? out : next;
+}
+
+/**
+ * "Refresh now" on Auto Review: send `id` out to Refreshing today, starting a
+ * full REFRESH_DAYS rotation refresh, and bring whichever habit the rotation
+ * already has out straight back to Automatically (stamped refreshed today,
+ * the same as a normal return) — still one out at a time. Hand-set
+ * Refreshing habits are left alone. Returns the SAME array when `id` isn't an
+ * Automatically habit.
+ */
+export function refreshNow(habits, id, todayKey) {
+  if (!Array.isArray(habits)) return habits;
+  const pick = habits.find(h => h.id === id);
+  if (!pick || status(pick) !== AUTO_STATUS) return habits;
+  return habits.map(h => {
+    if (h.id === id) return { ...withoutRefreshPlacement(h), status: REFRESH_STATUS, refreshStartedAt: todayKey };
+    if (!isRefreshRotation(h)) return h;
+    const back = { ...h, status: AUTO_STATUS, autoSince: todayKey, autoSinceHow: 'refreshed', autoRefreshedAt: todayKey };
+    delete back.refreshStartedAt;
+    return back;
+  });
 }
