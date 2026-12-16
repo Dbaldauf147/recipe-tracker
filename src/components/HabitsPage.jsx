@@ -2600,7 +2600,9 @@ export function HabitsPage({ onBack, user }) {
       {/* Sub-tabs */}
       <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--color-border, #e2e8f0)', marginBottom: '1rem' }}>
         {SUB_TABS.map(t => {
-          const badge = (tabBadges[t.id] || 0) + (t.id === 'notstarted' ? tabBadges.notstartedSetup : 0);
+          const badge = (tabBadges[t.id] || 0) + (t.id === 'notstarted' ? tabBadges.notstartedSetup : 0)
+            + (t.id === 'current' ? currentAlerts.count : 0);
+          const badgeTitle = t.id === 'current' ? currentAlerts.reasons.join(' · ') : `${badge} to complete`;
           return (
             <button
               key={t.id}
@@ -2617,7 +2619,8 @@ export function HabitsPage({ onBack, user }) {
               {t.label}
               {badge > 0 && (
                 <span
-                  title={`${badge} to complete`}
+                  title={badgeTitle}
+                  aria-label={badgeTitle}
                   style={{
                     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                     minWidth: 18, height: 18, padding: '0 5px', borderRadius: 999,
@@ -2626,13 +2629,6 @@ export function HabitsPage({ onBack, user }) {
                 >
                   {badge}
                 </span>
-              )}
-              {t.id === 'current' && currentAlerts.dot && (
-                <span
-                  title={currentAlerts.reasons.join(' · ')}
-                  aria-label={currentAlerts.reasons.join(' · ')}
-                  style={{ width: 8, height: 8, borderRadius: 999, background: '#dc2626', display: 'inline-block' }}
-                />
               )}
             </button>
           );
@@ -6865,7 +6861,7 @@ function readyForAutomatic(h, habitLog) {
 }
 
 /**
- * What puts the red dot on the Current tab:
+ * What puts the red number on the Current tab (one per item below):
  *   - nothing in "Working on now", or nothing in "Refreshing" — always have one
  *     of each on the go;
  *   - a habit on the tab that has earned the Automatically status and hasn't
@@ -6883,7 +6879,10 @@ function currentTabAlerts(habits, habitLog) {
   if (!has(CURRENT_STATUS)) reasons.push('No habits in Working on now');
   if (!has(REFRESHING_STATUS)) reasons.push('No habits in Refreshing');
   if (ready.length) reasons.push(`${ready.length} ready for Automatic`);
-  return { dot: reasons.length > 0, reasons, readyIds: new Set(ready.map(h => h.id)) };
+  // The tab's red number: one per thing to sort out — each empty group, plus
+  // each habit waiting on the Automatic question.
+  const count = (has(CURRENT_STATUS) ? 0 : 1) + (has(REFRESHING_STATUS) ? 0 : 1) + ready.length;
+  return { dot: reasons.length > 0, count, reasons, readyIds: new Set(ready.map(h => h.id)) };
 }
 
 const redDot = { width: 8, height: 8, borderRadius: 999, background: '#dc2626', display: 'inline-block', flexShrink: 0 };
