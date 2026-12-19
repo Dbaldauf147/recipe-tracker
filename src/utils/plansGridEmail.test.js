@@ -102,7 +102,7 @@ test('the weekly email puts the week on the left and the meals stacked to its ri
   assert.ok(at('Breakfast') < at('Lunch'));
   assert.ok(at('Lunch') < at('Send me more meal options'));
   const outer = m.html.slice(at('<table'), at('Plans · '));
-  assert.match(outer, /<tr><td width="50%"[^>]*><div[^>]*>$/);
+  assert.match(outer, /<tr><td width="42%"[^>]*><div[^>]*>$/);
   assert.equal(m.subject, plain.subject);
   // Text: the week's plans before the meals.
   assert.ok(m.text.indexOf('PLANS · ') < m.text.indexOf('Breakfast:'));
