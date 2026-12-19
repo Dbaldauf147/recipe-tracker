@@ -71,7 +71,7 @@ test('the HTML week: a row per day, only that week, every kind of line, escaped'
   assert.match(html, /🏛️ Runoff/);
   assert.match(html, /color:#a855f7/);
   assert.doesNotMatch(html, /x:y/);
-  assert.match(html, /background:#FFFBEB/); // today
+  assert.match(html, /background-color:#FFFBEB/); // today
   assert.match(html, /—/); // empty days
 });
 
@@ -79,7 +79,7 @@ test('the AMP week uses classes only, with a class per colour', () => {
   const { html, css } = plansWeekAmp(planWeek(grid(), '2026-12-20'));
   assert.doesNotMatch(html, /style=/);
   assert.match(css, /\.k0\.kt\{color:#a855f7;\}/);
-  assert.match(css, /\.p-today\{background:#FFFBEB;\}/);
+  assert.match(css, /\.p-today\{background-color:#FFFBEB;\}/);
   assert.match(html, /class="p-cell p-today"/);
 });
 
@@ -91,18 +91,24 @@ test('the text week lists only the days with something on', () => {
   assert.equal(lines.filter(l => l.startsWith('  ')).length, 2);
 });
 
-test('the weekly email puts the week on the left and the meals stacked to its right', () => {
+test('the weekly email: the week, then Breakfast, then Lunch & Dinner, side by side', () => {
   const plain = renderMealVoteEmail({ base: 'https://p.co', uid: 'u', ballot, voter });
   const m = renderMealVoteEmail({ base: 'https://p.co', uid: 'u', ballot, voter, plans: grid() });
   assert.doesNotMatch(plain.html, /Plans · /);
-  // Greeting first, then one two-cell row: the week, then the meals.
+  // Greeting first, then one three-cell row: the week, Breakfast (with the
+  // "more" box under it), Lunch & Dinner.
   const at = (s) => m.html.indexOf(s);
   assert.ok(at('Hi Jo') < at('Plans · '));
   assert.ok(at('Plans · ') < at('Breakfast'));
-  assert.ok(at('Breakfast') < at('Lunch'));
-  assert.ok(at('Lunch') < at('Send me more meal options'));
+  assert.ok(at('Breakfast') < at('Send me more meal options'));
+  assert.ok(at('Send me more meal options') < at('Lunch'));
   const outer = m.html.slice(at('<table'), at('Plans · '));
-  assert.match(outer, /<tr><td width="42%"[^>]*><div[^>]*>$/);
+  assert.match(outer, /<tr><td width="34%"[^>]*><div[^>]*>$/);
+  assert.match(m.html, /<td width="30%"[^>]*><div[^>]*>Breakfast/);
+  assert.match(m.html, /<td width="36%"[^>]*><div[^>]*>Lunch/);
+  assert.match(m.html, /max-width:1040px/);
+  // Gmail drops the `background` shorthand: every fill is background-color.
+  assert.doesNotMatch(m.html, /background:/);
   assert.equal(m.subject, plain.subject);
   // Text: the week's plans before the meals.
   assert.ok(m.text.indexOf('PLANS · ') < m.text.indexOf('Breakfast:'));
@@ -120,7 +126,7 @@ test('without a usable week the email is laid out as before', () => {
 test('the AMP email has the week beside the ballot, and its CSS', () => {
   const amp = renderMealVoteAmp({ base: 'https://p.co', uid: 'u', ballot, voter, plans: grid() });
   assert.match(amp, /<style amp-custom>[^<]*\.p-grid\{/);
-  assert.match(amp, /<td class="col"><div class="p-title">Plans · 12-20 – 12-26<\/div>.*<\/table><\/td><td class="col"><h2>Breakfast<\/h2>/);
+  assert.match(amp, /<td class="col plan"><div class="p-title">Plans · 12-20 – 12-26<\/div>.*<\/table><\/td><td class="col"><h2>Breakfast<\/h2>.*<\/table><\/td><td class="col"><h2>Lunch &amp; Dinner<\/h2>/);
   assert.ok(amp.indexOf('Hi Jo') < amp.indexOf('Plans · '));
   assert.doesNotMatch(amp.slice(amp.indexOf('<body>')), /style=/);
 });
