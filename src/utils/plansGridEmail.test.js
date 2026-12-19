@@ -1,22 +1,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { plansGridHtml, plansGridAmp, plansGridText, hasPlansGrid } from '../../lib/plansGridEmail.js';
+import { planWeek, plansWeekHtml, plansWeekAmp, plansWeekText, hasPlansGrid } from '../../lib/plansGridEmail.js';
 import { renderMealVoteEmail, renderMealVoteAmp } from '../../lib/mealVoteEmail.js';
 import { fetchRallyPlansGrid } from '../../lib/rallyPlansGrid.js';
 
 const WD = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-const empty = (date, i) => ({ date, weekday: WD[i], label: date, today: false, weather: null, holidays: [], voting: [], rally: [], events: [] });
+// Rally's three Monday–Sunday weeks from Mon 14 Dec 2026.
 function grid() {
   const weeks = ['This week', 'Next week', 'Week after next'].map((label, w) => ({
     label,
-    days: WD.map((_, i) => empty(`W${w + 1}D${i + 1}`, i)),
+    days: WD.map((weekday, i) => {
+      const date = new Date(Date.UTC(2026, 11, 14 + w * 7 + i)).toISOString().slice(0, 10);
+      return { date, weekday, label: date.slice(5), today: false, weather: null, holidays: [], voting: [], rally: [], events: [] };
+    }),
   }));
-  Object.assign(weeks[0].days[1], {
+  const day = (date) => weeks.flatMap(w => w.days).find(d => d.date === date);
+  Object.assign(day('2026-12-15'), { events: [{ title: 'Before the week', time: '', color: '#123456' }] });
+  Object.assign(day('2026-12-22'), {
     today: true,
     weather: { icon: '🌧️', precip: 87, label: 'Rain' },
     events: [{ title: 'Girls <dinner>', time: '7:30 PM', color: '#a855f7' }, { title: 'BLS', time: '', color: 'red;x:y' }],
   });
-  Object.assign(weeks[1].days[4], {
+  Object.assign(day('2026-12-25'), {
     holidays: ['Christmas Day'],
     rally: [{ title: 'Secret Santa', repeating: false }],
     voting: [{ label: 'Runoff', icon: '🏛️', color: '#16a34a' }],
@@ -25,7 +30,7 @@ function grid() {
 }
 
 const ballot = {
-  weekOf: '2026-12-27',
+  weekOf: '2026-12-20',
   options: { breakfast: [{ id: 'b1', title: 'Oats' }], 'lunch-dinner': [{ id: 'l1', title: 'Tacos' }] },
   voters: {},
   votes: {},
@@ -36,17 +41,28 @@ test('a grid needs three weeks of seven days', () => {
   assert.equal(hasPlansGrid(grid()), true);
   assert.equal(hasPlansGrid(null), false);
   assert.equal(hasPlansGrid({ weeks: [{ days: [] }] }), false);
-  assert.equal(plansGridHtml(null), '');
-  assert.deepEqual(plansGridAmp(undefined), { html: '', css: '' });
-  assert.deepEqual(plansGridText({}), []);
 });
 
-test('the HTML grid: weeks across, weekdays down, every kind of line, escaped', () => {
-  const html = plansGridHtml(grid());
-  assert.match(html, /Your next three weeks/);
-  assert.match(html, /This week<br><span[^>]*>W1D1 – W1D7<\/span>/);
-  assert.match(html, /Week after next/);
-  assert.equal((html.match(/<tr>/g) || []).length, 8); // header + 7 weekdays
+test('planWeek picks the ballot\'s Sunday-to-Saturday week out of the grid', () => {
+  const days = planWeek(grid(), '2026-12-20');
+  assert.deepEqual(days.map(d => d.date), ['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26']);
+  assert.equal(days[0].weekday, 'Sunday');
+  // Runs off the end of the grid, or no grid: nothing to draw.
+  assert.equal(planWeek(grid(), '2027-01-03'), null);
+  assert.equal(planWeek(null, '2026-12-20'), null);
+  assert.equal(planWeek(grid(), 'soon'), null);
+  assert.equal(plansWeekHtml(null), '');
+  assert.deepEqual(plansWeekAmp(undefined), { html: '', css: '' });
+  assert.deepEqual(plansWeekText(null), []);
+});
+
+test('the HTML week: a row per day, only that week, every kind of line, escaped', () => {
+  const html = plansWeekHtml(planWeek(grid(), '2026-12-20'));
+  assert.match(html, /Plans · 12-20 – 12-26/);
+  assert.equal((html.match(/<tr>/g) || []).length, 7);
+  assert.match(html, />Sun</);
+  assert.match(html, />Sat</);
+  assert.doesNotMatch(html, /Before the week/);
   assert.match(html, /Girls &lt;dinner&gt;/);
   assert.match(html, />7:30 PM</);
   assert.match(html, /🌧️ 87%/);
@@ -54,47 +70,58 @@ test('the HTML grid: weeks across, weekdays down, every kind of line, escaped', 
   assert.match(html, /🎉 Secret Santa/);
   assert.match(html, /🏛️ Runoff/);
   assert.match(html, /color:#a855f7/);
-  // A colour that isn't a colour never reaches the style attribute.
   assert.doesNotMatch(html, /x:y/);
   assert.match(html, /background:#FFFBEB/); // today
   assert.match(html, /—/); // empty days
 });
 
-test('the AMP grid uses classes only, with a class per colour', () => {
-  const { html, css } = plansGridAmp(grid());
+test('the AMP week uses classes only, with a class per colour', () => {
+  const { html, css } = plansWeekAmp(planWeek(grid(), '2026-12-20'));
   assert.doesNotMatch(html, /style=/);
   assert.match(css, /\.k0\.kt\{color:#a855f7;\}/);
   assert.match(css, /\.p-today\{background:#FFFBEB;\}/);
   assert.match(html, /class="p-cell p-today"/);
 });
 
-test('the text grid lists only the days with something on', () => {
-  const lines = plansGridText(grid());
-  assert.equal(lines[0], 'YOUR NEXT THREE WEEKS');
-  assert.ok(lines.includes('  Tue W1D2: 🌧️ 87% · 7:30 PM Girls <dinner> · BLS'));
-  assert.ok(lines.includes('  Fri W2D5: 🎉 Christmas Day · 🏛️ Runoff · Secret Santa'));
-  assert.ok(lines.includes('  Nothing on'));
+test('the text week lists only the days with something on', () => {
+  const lines = plansWeekText(planWeek(grid(), '2026-12-20'));
+  assert.equal(lines[0], 'PLANS · 12-20 – 12-26');
+  assert.ok(lines.includes('  Tue 12-22: 🌧️ 87% · 7:30 PM Girls <dinner> · BLS'));
+  assert.ok(lines.includes('  Fri 12-25: 🎉 Christmas Day · 🏛️ Runoff · Secret Santa'));
+  assert.equal(lines.filter(l => l.startsWith('  ')).length, 2);
 });
 
-test('the weekly email puts the grid first; without one it is as before', () => {
+test('the weekly email puts the week on the left and the meals stacked to its right', () => {
   const plain = renderMealVoteEmail({ base: 'https://p.co', uid: 'u', ballot, voter });
-  const withGrid = renderMealVoteEmail({ base: 'https://p.co', uid: 'u', ballot, voter, plans: grid() });
-  assert.doesNotMatch(plain.html, /three weeks/);
-  assert.ok(withGrid.html.indexOf('Your next three weeks') < withGrid.html.indexOf('Hi Jo'));
-  assert.ok(withGrid.text.startsWith('YOUR NEXT THREE WEEKS'));
-  assert.equal(withGrid.subject, plain.subject);
-  assert.ok(withGrid.html.endsWith(plain.html.slice(plain.html.indexOf('<p'))));
+  const m = renderMealVoteEmail({ base: 'https://p.co', uid: 'u', ballot, voter, plans: grid() });
+  assert.doesNotMatch(plain.html, /Plans · /);
+  // Greeting first, then one two-cell row: the week, then the meals.
+  const at = (s) => m.html.indexOf(s);
+  assert.ok(at('Hi Jo') < at('Plans · '));
+  assert.ok(at('Plans · ') < at('Breakfast'));
+  assert.ok(at('Breakfast') < at('Lunch'));
+  assert.ok(at('Lunch') < at('Send me more meal options'));
+  const outer = m.html.slice(at('<table'), at('Plans · '));
+  assert.match(outer, /<tr><td width="50%"[^>]*><div[^>]*>$/);
+  assert.equal(m.subject, plain.subject);
+  // Text: the week's plans before the meals.
+  assert.ok(m.text.indexOf('PLANS · ') < m.text.indexOf('Breakfast:'));
+  assert.ok(m.text.startsWith('Hi Jo,'));
 });
 
-test('the "more meals" answer leaves the grid out', () => {
+test('without a usable week the email is laid out as before', () => {
+  const plain = renderMealVoteEmail({ base: 'https://p.co', uid: 'u', ballot, voter });
+  const offGrid = renderMealVoteEmail({ base: 'https://p.co', uid: 'u', ballot: { ...ballot, weekOf: '2027-02-07' }, voter, plans: grid() });
+  assert.equal(offGrid.html.replace(/Feb 7/g, 'Dec 20').replace('w=2027-02-07', 'w=2026-12-20'), plain.html);
   const more = renderMealVoteEmail({ base: 'https://p.co', uid: 'u', ballot, voter, round: 0, plans: grid() });
-  assert.doesNotMatch(more.html, /three weeks/);
+  assert.doesNotMatch(more.html, /Plans · /);
 });
 
-test('the AMP email carries the grid and its CSS ahead of the ballot', () => {
+test('the AMP email has the week beside the ballot, and its CSS', () => {
   const amp = renderMealVoteAmp({ base: 'https://p.co', uid: 'u', ballot, voter, plans: grid() });
   assert.match(amp, /<style amp-custom>[^<]*\.p-grid\{/);
-  assert.ok(amp.indexOf('Your next three weeks') < amp.indexOf('Hi Jo'));
+  assert.match(amp, /<td class="col"><div class="p-title">Plans · 12-20 – 12-26<\/div>.*<\/table><\/td><td class="col"><h2>Breakfast<\/h2>/);
+  assert.ok(amp.indexOf('Hi Jo') < amp.indexOf('Plans · '));
   assert.doesNotMatch(amp.slice(amp.indexOf('<body>')), /style=/);
 });
 
