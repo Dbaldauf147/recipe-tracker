@@ -28,6 +28,7 @@ import {
 import { BadHabitDetail, BadHistoryImport, BadTrendChart } from './BadHabitDetail';
 import {
   checklistItems, hasChecklist, tickedIds, checklistProgress, toggleItem, addItem, renameItem, removeItem, markActionAfter,
+  addLinkedItem, linkCandidates, linkedMarkAction,
 } from '../utils/habitChecklist';
 import {
   readCache as readHabitCache, cacheRemote, replayQueue, reconcileMarks,
@@ -2781,6 +2782,8 @@ export function HabitsPage({ onBack, user }) {
           checklistPeriod={periodKey(openHabit.cadence)}
           currentMark={markOf(openHabit)}
           onSetMark={mark => setMarkForKey(openHabit.id, periodKey(openHabit.cadence), mark)}
+          allHabits={habits}
+          onSetMarkFor={setMarkForKey}
           onDelete={(id) => { deleteHabit(id); closeHabitPopup(); }}
           onClose={closeHabitPopup}
           autoSkipOn={isWorkoutAutoSkipOn(openHabit.id)}
@@ -7708,7 +7711,11 @@ function HabitsTable({ habits, onUpdate, onDelete, onOpen, onBulkUpdate, onBulkD
 // item marks the period Did it; un-ticking takes a Did it back off. Every write
 // goes through onUpdate (the same per-habit, offline-queued path as the rest of
 // the popup) and onSetMark (setMarkForKey → queueMark).
-function HabitChecklistSection({ habit: h, period, currentMark, onUpdate, onSetMark }) {
+//
+// An item can be LINKED to another habit (item.habitId): ticking it also marks
+// that habit Did it for ITS current period, un-ticking takes that Did it back
+// off — the same cell the mobile app writes, so both stay in step.
+function HabitChecklistSection({ habit: h, period, currentMark, onUpdate, onSetMark, allHabits = [], habitLog = {}, onSetMarkFor }) {
   const items = checklistItems(h);
   const ticked = new Set(tickedIds(h, period));
   const { done, total } = checklistProgress(h, period);
@@ -7727,11 +7734,27 @@ function HabitChecklistSection({ habit: h, period, currentMark, onUpdate, onSetM
     if (act === 'done') onSetMark?.('done');
     else if (act === 'clear') onSetMark?.(null);
   };
+  const habitById = new Map(allHabits.map(x => [x.id, x]));
+  const candidates = linkCandidates(allHabits, h).sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const toggle = (id) => {
     const wasTicked = ticked.has(id);
     const checklistDone = toggleItem(h, id, period);
     onUpdate(h.id, 'checklistDone', checklistDone);
     applyMark({ ...h, checklistDone }, wasTicked ? 'untick' : 'tick');
+    // A linked item also marks (or un-marks) the habit it points at.
+    const linked = habitById.get(items.find(it => it.id === id)?.habitId);
+    if (linked && onSetMarkFor) {
+      const key = habitPeriodKey(linked);
+      const act = linkedMarkAction(linked, habitLog[key]?.[linked.id], !wasTicked);
+      if (act === 'done') onSetMarkFor(linked.id, key, 'done');
+      else if (act === 'clear') onSetMarkFor(linked.id, key, null);
+    }
+  };
+  const addLink = (linkedId) => {
+    const linked = habitById.get(linkedId);
+    if (!linked) return;
+    const next = addLinkedItem(h, linked);
+    if (next.length !== items.length) onUpdate(h.id, 'checklist', next);
   };
   const add = () => {
     const next = addItem(h, draft);
@@ -7777,16 +7800,29 @@ function HabitChecklistSection({ habit: h, period, currentMark, onUpdate, onSetM
       <div style={{ display: 'flex', flexDirection: 'column' }}>
         {items.map(it => {
           const on = ticked.has(it.id);
+          const linked = it.habitId ? habitById.get(it.habitId) : null;
           return (
             <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '1px 0' }}>
               <input
                 type="checkbox"
                 checked={on}
                 onChange={() => toggle(it.id)}
-                aria-label={it.text || 'Checklist item'}
+                aria-label={(linked?.name || it.text) || 'Checklist item'}
                 style={{ margin: 0, width: 16, height: 16, flex: '0 0 auto', cursor: 'pointer' }}
               />
-              {/* Edit in place; clearing the text and leaving removes the item. */}
+              {it.habitId ? (
+                // Linked to another habit: shows that habit's current name;
+                // ticking marks it Did it too.
+                <span
+                  data-testid="checklist-linked-item"
+                  title={linked ? `Linked habit — ticking marks "${linked.name}" Did it` : 'Linked habit (deleted)'}
+                  style={{
+                    flex: 1, minWidth: 0, padding: '3px 2px', fontSize: '0.85rem',
+                    color: on ? 'var(--color-text-muted, #94a3b8)' : 'var(--color-text, #1e293b)', textDecoration: on ? 'line-through' : 'none',
+                  }}
+                >🔗 {linked?.name || it.text}</span>
+              ) : (
+              /* Edit in place; clearing the text and leaving removes the item. */
               <input
                 value={it.text}
                 onChange={e => onUpdate(h.id, 'checklist', renameItem(h, it.id, e.target.value))}
@@ -7797,6 +7833,7 @@ function HabitChecklistSection({ habit: h, period, currentMark, onUpdate, onSetM
                   color: on ? 'var(--color-text-muted, #94a3b8)' : 'var(--color-text, #1e293b)', textDecoration: on ? 'line-through' : 'none',
                 }}
               />
+              )}
               <button
                 type="button"
                 onClick={() => remove(it.id)}
@@ -7820,6 +7857,18 @@ function HabitChecklistSection({ habit: h, period, currentMark, onUpdate, onSetM
         />
         <button type="button" onClick={add} disabled={!draft.trim()} style={{ ...primaryBtn, padding: '0.35rem 0.8rem', opacity: draft.trim() ? 1 : 0.5 }}>Add</button>
       </div>
+      {candidates.length > 0 && (
+        <select
+          data-testid="checklist-link-habit"
+          value=""
+          onChange={e => addLink(e.target.value)}
+          aria-label="Link a habit"
+          style={{ ...fieldInput, marginTop: 6, width: '100%', color: 'var(--color-text-muted, #64748b)' }}
+        >
+          <option value="">🔗 Link a habit — ticking it marks that habit done…</option>
+          {candidates.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      )}
       <div style={{ fontSize: '0.7rem', color: 'var(--color-text-muted, #64748b)', marginTop: 6, lineHeight: 1.4 }}>
         {bad
           ? 'Ticks reset each period. A bad habit is never marked automatically.'
@@ -7988,7 +8037,7 @@ function CueRow({ text, index, onCommit, onRemove }) {
   );
 }
 
-function HabitDetailModal({ habit, streak: streakProp, habitLog = {}, autoTracked = false, onMakeAutomatic, onUpdate, checklistPeriod, currentMark, onSetMark, onDelete, onClose, autoSkipOn = false, onToggleAutoSkip, isNew = false, routineOptions = [] }) {
+function HabitDetailModal({ habit, streak: streakProp, habitLog = {}, autoTracked = false, onMakeAutomatic, onUpdate, checklistPeriod, currentMark, onSetMark, allHabits = [], onSetMarkFor, onDelete, onClose, autoSkipOn = false, onToggleAutoSkip, isNew = false, routineOptions = [] }) {
   const h = habit;
   const cadence = (h.cadence || '').trim();
   const streak = streakProp || EMPTY_STREAK;
@@ -8042,7 +8091,7 @@ function HabitDetailModal({ habit, streak: streakProp, habitLog = {}, autoTracke
 
         {/* Checklist first: opening a checklist habit is mostly to tick things off. */}
         {checklistPeriod && (
-          <HabitChecklistSection key={h.id} habit={h} period={checklistPeriod} currentMark={currentMark} onUpdate={onUpdate} onSetMark={onSetMark} />
+          <HabitChecklistSection key={h.id} habit={h} period={checklistPeriod} currentMark={currentMark} onUpdate={onUpdate} onSetMark={onSetMark} allHabits={allHabits} habitLog={habitLog} onSetMarkFor={onSetMarkFor} />
         )}
 
         {/* All-time record — completions + streaks, read straight from the log */}

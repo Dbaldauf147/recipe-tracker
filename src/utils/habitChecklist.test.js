@@ -5,6 +5,7 @@ import { describe, it } from 'node:test';
 import {
   checklistItems, hasChecklist, tickedIds, checklistProgress, isComplete, toggleItem,
   newChecklistItem, addItem, renameItem, removeItem, markActionAfter,
+  newLinkedItem, addLinkedItem, linkCandidates, linkedMarkAction,
 } from './habitChecklist.js';
 
 const items = [{ id: 'a', text: 'Kitchen' }, { id: 'b', text: 'Bath' }, { id: 'c', text: 'Floors' }];
@@ -104,5 +105,37 @@ describe('habit checklist', () => {
       assert.equal(markActionAfter({ ...full, habitType: 'bad' }, 'p', undefined, 'tick'), null);
       assert.equal(markActionAfter({ ...part, habitType: ' Bad ' }, 'p', 'done', 'untick'), null);
     });
+  });
+});
+
+describe('linked checklist items', () => {
+  it('makes a linked item named after the habit', () => {
+    const it0 = newLinkedItem({ id: 'h2', name: ' Stretch ' });
+    assert.equal(it0.text, 'Stretch');
+    assert.equal(it0.habitId, 'h2');
+    assert.deepEqual(checklistItems({ checklist: [it0] }), [it0]);
+  });
+  it('adds a link once, never to itself', () => {
+    const h = { id: 'h1', checklist: [] };
+    const once = addLinkedItem(h, { id: 'h2', name: 'Stretch' });
+    assert.equal(once.length, 1);
+    assert.equal(addLinkedItem({ ...h, checklist: once }, { id: 'h2', name: 'Stretch' }).length, 1);
+    assert.equal(addLinkedItem(h, { id: 'h1', name: 'Self' }).length, 0);
+  });
+  it('offers other, unlinked, named habits', () => {
+    const habits = [{ id: 'h1', name: 'Clean' }, { id: 'h2', name: 'Stretch' }, { id: 'h3', name: 'Read' }, { id: 'h4', name: ' ' }, { id: 'h5', name: 'No Snoozing', habitType: 'Bad' }];
+    const h1 = { id: 'h1', checklist: [{ id: 'x', text: 'Read', habitId: 'h3' }] };
+    assert.deepEqual(linkCandidates(habits, h1).map(h => h.id), ['h2']);
+  });
+  it('marks the linked habit on tick and clears its done on untick', () => {
+    assert.equal(linkedMarkAction({}, undefined, true), 'done');
+    assert.equal(linkedMarkAction({}, 'skipped', true), 'done');
+    assert.equal(linkedMarkAction({}, 'done', true), null);
+    assert.equal(linkedMarkAction({}, 'exceeded', true), null);
+    assert.equal(linkedMarkAction({}, 'done', false), 'clear');
+    assert.equal(linkedMarkAction({}, 'exceeded', false), null);
+    assert.equal(linkedMarkAction({}, undefined, false), null);
+    assert.equal(linkedMarkAction({ habitType: 'Bad' }, undefined, true), null);
+    assert.equal(linkedMarkAction(null, undefined, true), null);
   });
 });
