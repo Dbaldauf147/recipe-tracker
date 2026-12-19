@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planWeek, plansWeekHtml, plansWeekAmp, plansWeekText, hasPlansGrid } from '../../lib/plansGridEmail.js';
+import { planWeek, plansWeekHtml, plansWeekAmp, plansWeekText, hasPlansGrid, dayHeight, rowHeights } from '../../lib/plansGridEmail.js';
 import { renderMealVoteEmail, renderMealVoteAmp } from '../../lib/mealVoteEmail.js';
 import { fetchRallyPlansGrid } from '../../lib/rallyPlansGrid.js';
 
@@ -135,4 +135,29 @@ test('fetching the grid: null without a key, on failure, or on a bad answer', as
   assert.equal(await fetchRallyPlansGrid({ fetchImpl: async () => { throw new Error('down'); }, env: { RALLY_EXPORT_KEY: 'k' } }), null);
   assert.equal(await fetchRallyPlansGrid({ fetchImpl: async () => ({ ok: false }), env: { RALLY_EXPORT_KEY: 'k' } }), null);
   assert.equal(await fetchRallyPlansGrid({ fetchImpl: async () => ({ ok: true, json: async () => ({ grid: null }) }), env: { RALLY_EXPORT_KEY: 'k' } }), null);
+});
+
+test('plans week: estimates a busy day taller than an empty one', () => {
+  const empty = { events: [], holidays: [], voting: [], rally: [] };
+  const busy = { ...empty, holidays: ['Christmas Day'], events: [{ time: '12:00 PM', title: 'Secret Santa' }, { time: '', title: 'A very long event title that wraps onto a second line' }] };
+  assert.ok(dayHeight(busy) > dayHeight(empty));
+});
+test('plans week: shares the spare height across the seven rows, and never shrinks', () => {
+  const days = planWeek(grid(), '2026-12-20');
+  const natural = days.map(dayHeight);
+  const h = rowHeights(days, 700);
+  assert.equal(h.length, 7);
+  assert.equal(h.reduce((a, b) => a + b, 0), 700 - 20);
+  h.forEach((x, i) => assert.ok(x >= natural[i]));
+  assert.equal(rowHeights(days, 50), null);
+  assert.equal(rowHeights(days, 0), null);
+});
+test('plans week: puts the row heights on the HTML and AMP grids', () => {
+  const days = planWeek(grid(), '2026-12-20');
+  assert.doesNotMatch(plansWeekHtml(days), /[^-]height:/);
+  assert.equal((plansWeekHtml(days, { height: 700 }).match(/[^-]height:\d+px/g) || []).length, 14);
+  const amp = plansWeekAmp(days, { height: 700 });
+  assert.match(amp.html, /class="p-wd p-h0"/);
+  assert.match(amp.css, /\.p-h6\{height:\d+px;\}/);
+  assert.doesNotMatch(amp.html, /style=/);
 });
