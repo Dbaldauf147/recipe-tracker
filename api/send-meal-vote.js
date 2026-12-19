@@ -25,6 +25,8 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { sendMail, senderAddress } from '../lib/mailer.js';
 import { renderMealVoteEmail, renderMealVoteAmp } from '../lib/mealVoteEmail.js';
+import { fetchRallyPlansGrid } from '../lib/rallyPlansGrid.js';
+import { OWNER_EMAIL } from '../src/utils/pageAccess.js';
 import {
   normalizeMealVoteSettings, mealVoteDue, voteWeekOf, rankForVote,
   applyLogToSnapshot, ballotOptions, weeksToPrune, fillOptionDetails,
@@ -116,17 +118,33 @@ export async function claimBallot(db, uid, { settings, dateKey, byCron, nowIso }
 }
 
 /**
- * Build (or reuse) the ballot and email everyone on the current voter list.
- * `send` is injectable for tests. Returns a summary; never throws for a
- * failed address.
+ * Rally's Plans grid for the top of the email, or null. It is the owner's own
+ * calendar, so any other account's vote goes out without it.
  */
-export async function sendMealVote(db, uid, rawSettings, { now = new Date(), byCron = false, send = sendMail } = {}) {
+export async function ownerPlansGrid(uid) {
+  try {
+    const { email } = await getAuth().getUser(uid);
+    if ((email || '').toLowerCase() !== OWNER_EMAIL) return null;
+  } catch {
+    return null;
+  }
+  return fetchRallyPlansGrid();
+}
+
+/**
+ * Build (or reuse) the ballot and email everyone on the current voter list.
+ * `send` and `loadPlans` are injectable for tests. Returns a summary; never
+ * throws for a failed address.
+ */
+export async function sendMealVote(db, uid, rawSettings, { now = new Date(), byCron = false, send = sendMail, loadPlans = ownerPlansGrid } = {}) {
   const settings = normalizeMealVoteSettings(rawSettings);
   if (settings.voters.length === 0) return { skipped: 'no-voters' };
   const { dateKey } = eastern(now);
   const claimed = await claimBallot(db, uid, { settings, dateKey, byCron, nowIso: now.toISOString() });
   if (claimed.skipped) return claimed;
   const { ballot } = claimed;
+  // Once per send, not per voter: everyone gets the same grid.
+  const plans = await loadPlans(uid).catch(() => null);
 
   const current = new Set(settings.voters.map(v => v.email));
   const sentTo = [];
@@ -135,13 +153,13 @@ export async function sendMealVote(db, uid, rawSettings, { now = new Date(), byC
     // Someone taken off the voter list keeps their link but gets no more mail.
     if (!current.has(v.email)) continue;
     try {
-      const mail = renderMealVoteEmail({ base: siteBase(), uid, ballot, voter: { id, ...v } });
+      const mail = renderMealVoteEmail({ base: siteBase(), uid, ballot, voter: { id, ...v }, plans });
       // Replies come back to the sending mailbox, tagged with this voter's
       // token so api/collect-meal-vote.js knows whose vote it is.
       // The tick-box version for Gmail rides along as a third part; anything
       // that can't show it shows the HTML above instead.
       const amp = settings.interactive
-        ? renderMealVoteAmp({ base: siteBase(), uid, ballot, voter: { id, ...v } })
+        ? renderMealVoteAmp({ base: siteBase(), uid, ballot, voter: { id, ...v }, plans })
         : null;
       await send({
         to: v.email, ...mail,
