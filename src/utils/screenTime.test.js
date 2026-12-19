@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyEvent, cleanApp, cleanTz, dateKeyIn, shiftDateKey, summarizeScreenTime, renderScreenTimeEmail,
+  applyEvent, applyThreshold, minutesSinceMidnight, cleanApp, cleanTz, dateKeyIn, shiftDateKey, summarizeScreenTime, renderScreenTimeEmail,
   fmtMinutes, MAX_SESSION_SECONDS,
 } from '../../lib/screenTime.js';
 
@@ -118,4 +118,28 @@ test('formatting and email', () => {
   assert.match(mail.text, /Last 14 days:/);
   assert.match(mail.html, /Last 14 days/);
   assert.doesNotMatch(mail.html, /undefined|NaN/);
+});
+
+test('threshold marks set the day total with max(), never add', () => {
+  const now = at('2026-12-19T20:00:00Z'); // 15:00 ET → 900 minutes since midnight
+  assert.deepEqual(applyThreshold(undefined, 30, now, ET), { dateKey: '2026-12-19', seconds: 1800 });
+  assert.deepEqual(applyThreshold(1800, '35', now, ET), { dateKey: '2026-12-19', seconds: 2100 });
+  // Re-sent or out-of-order mark: nothing to change.
+  assert.equal(applyThreshold(2100, 30, now, ET), null);
+  assert.equal(applyThreshold(2100, 35, now, ET), null);
+});
+
+test('threshold marks claiming more time than the day has had are dropped', () => {
+  // 00:03 ET: a 60-minute mark is yesterday's (or iOS firing early).
+  const justAfterMidnight = at('2026-12-19T05:03:00Z');
+  assert.equal(applyThreshold(undefined, 60, justAfterMidnight, ET), null);
+  assert.deepEqual(applyThreshold(undefined, 3, justAfterMidnight, ET), { dateKey: '2026-12-19', seconds: 180 });
+  assert.equal(minutesSinceMidnight(justAfterMidnight, ET), 3);
+});
+
+test('threshold minutes must be a sane whole number', () => {
+  const now = at('2026-12-19T20:00:00Z');
+  for (const bad of [0, -5, 2.5, 'abc', undefined, 1441]) {
+    assert.equal(applyThreshold(undefined, bad, now, ET), null, String(bad));
+  }
 });
