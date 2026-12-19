@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { buildGroceryRows } from './ShoppingList';
+import { planAmazonCart } from '../utils/amazonCart.js';
 
 // Builds the copy-paste Claude prompt that drives a browser agent to fill a
 // Whole Foods cart from the current shopping list.
@@ -36,6 +37,14 @@ export function AgentCartPanel({ recipes, weeklyServings, extraItems, pantryName
   );
   const prompt = useMemo(() => buildPrompt(rows), [rows]);
   const [copied, setCopied] = useState(false);
+
+  // One-click alternative to the agent prompt: every item whose link is an
+  // Amazon / Whole Foods product page goes into one Amazon add-to-cart URL.
+  const amazon = useMemo(
+    () => planAmazonCart(rows.map(r => ({ name: r.item, link: r.link }))),
+    [rows],
+  );
+  const amazonCount = amazon.lines.reduce((n, l) => n + l.names.length, 0);
 
   const linked = rows.filter(r => r.link).length;
   const missing = rows.length - linked;
@@ -101,6 +110,43 @@ export function AgentCartPanel({ recipes, weeklyServings, extraItems, pantryName
         >
           {copied ? '✓ Copied!' : '📋 Copy prompt'}
         </button>
+      </div>
+
+      <div style={cardStyle}>
+        <h3 style={{ margin: '0 0 0.35rem', fontSize: '1.1rem', fontWeight: 700 }}>
+          Add to Amazon cart in one click
+        </h3>
+        <p style={{ margin: '0 0 1rem', fontSize: '0.9rem', color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
+          Items whose link is an Amazon or Whole Foods product page go straight into your
+          Amazon cart, one package each — adjust quantities there. Set a product link once
+          per item and it's reused every week.
+        </p>
+        <button
+          type="button"
+          onClick={() => { if (amazon.url) window.open(amazon.url, '_blank', 'noopener'); }}
+          disabled={!amazon.url}
+          style={{
+            background: 'var(--color-accent)',
+            color: '#fff',
+            border: 'none',
+            borderRadius: '50px',
+            padding: '0.55rem 1.1rem',
+            fontSize: '0.9rem',
+            fontWeight: 700,
+            fontFamily: 'inherit',
+            cursor: amazon.url ? 'pointer' : 'not-allowed',
+            opacity: amazon.url ? 1 : 0.5,
+          }}
+        >
+          {amazon.url
+            ? `🛒 Add ${amazonCount} item${amazonCount === 1 ? '' : 's'} to Amazon cart`
+            : '🛒 No Amazon product links yet'}
+        </button>
+        {amazon.missing.length > 0 && rows.length > 0 && (
+          <p style={{ margin: '0.75rem 0 0', fontSize: '0.82rem', color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
+            Not added — no Amazon product link: {amazon.missing.join(', ')}
+          </p>
+        )}
       </div>
 
       {rows.length === 0 ? (
