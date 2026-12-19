@@ -6,6 +6,9 @@
  *
  *   GET /api/screen-time?uid=…&token=…&event=open     Instagram opened
  *   GET /api/screen-time?uid=…&token=…&event=close    Instagram closed
+ *   GET /api/screen-time?uid=…&token=…&event=threshold&minutes=N
+ *        Screen Time usage mark from the PrepDay app's DeviceActivity
+ *        monitor: N minutes used today (stored as the day's minimum total)
  *   GET /api/screen-time?uid=…&token=…&action=email   email today's summary
  *   GET /api/screen-time?uid=…&token=…                summary as JSON
  *
@@ -22,7 +25,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { sendMail } from '../lib/mailer.js';
 import {
-  applyEvent, cleanApp, cleanTz, dateKeyIn, summarizeScreenTime, renderScreenTimeEmail, fmtMinutes,
+  applyEvent, applyThreshold, cleanApp, cleanTz, dateKeyIn, summarizeScreenTime, renderScreenTimeEmail, fmtMinutes,
 } from '../lib/screenTime.js';
 
 if (getApps().length === 0) {
@@ -59,8 +62,8 @@ export default async function handler(req, res) {
   const app = cleanApp(params.app);
   if (!app) return res.status(400).json({ error: 'app must be a short name like "instagram"' });
   const tz = cleanTz(params.tz);
-  if (event && event !== 'open' && event !== 'close') {
-    return res.status(400).json({ error: 'event must be "open" or "close"' });
+  if (event && event !== 'open' && event !== 'close' && event !== 'threshold') {
+    return res.status(400).json({ error: 'event must be "open", "close" or "threshold"' });
   }
 
   let userSnap;
@@ -79,6 +82,23 @@ export default async function handler(req, res) {
   const now = Date.now();
 
   try {
+    if (event === 'threshold') {
+      const result = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        const todayKey = dateKeyIn(now, tz);
+        const prev = snap.exists ? snap.data()?.days?.[todayKey]?.[app] : undefined;
+        const next = applyThreshold(prev, params.minutes, now, tz);
+        if (!next) return null;
+        tx.set(ref, {
+          days: { [next.dateKey]: { [app]: next.seconds } },
+          lastThresholdAt: now,
+          updatedAt: now,
+        }, { merge: true });
+        return next;
+      });
+      return res.status(200).json({ ok: true, event, app, ...(result ? { recorded: result } : { ignored: true }) });
+    }
+
     if (event) {
       const result = await db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
