@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { CookbookShareButton } from './CookbookShareButton';
+import { searchSuggestions, recipeMatchesSearch } from '../utils/recipeSearch';
 import { RecipeCard } from './RecipeCard';
 import { explainScoreTerm } from '../utils/suggestScoreExplain';
 import { recipeFrequency } from '../utils/recipeFrequency';
@@ -1464,19 +1465,10 @@ export function RecipeList({
   const searchQ = searchQuery.trim().toLowerCase();
   const searchActive = !!searchQ;
 
-  // Predictive recipe suggestions for the search box: title matches first,
-  // titles that start with the query ranked above mid-word matches.
-  const recipeSuggestions = searchActive
-    ? recipes
-        .filter(r => (r.title || '').toLowerCase().includes(searchQ))
-        .sort((a, b) => {
-          const aStarts = (a.title || '').toLowerCase().startsWith(searchQ) ? 0 : 1;
-          const bStarts = (b.title || '').toLowerCase().startsWith(searchQ) ? 0 : 1;
-          if (aStarts !== bStarts) return aStarts - bStarts;
-          return (a.title || '').localeCompare(b.title || '');
-        })
-        .slice(0, 8)
-    : [];
+  // Predictive suggestions for the search box: meal-name matches first (names
+  // starting with the query above mid-word hits), then meals that only match
+  // through an ingredient — each labelled with the ingredient that matched.
+  const recipeSuggestions = searchActive ? searchSuggestions(recipes, searchQ) : [];
 
   // ── meal-goal star ratings ───────────────────────────────────────────────
   //
@@ -1517,7 +1509,7 @@ export function RecipeList({
   const dimmedIds = new Set();
   let visible = recipes.filter(r => {
     if (weekSet.has(r.id)) return false; // weekly-plan recipes render in their own section
-    if (searchActive && !r.title.toLowerCase().includes(searchQ)) return false;
+    if (searchActive && !recipeMatchesSearch(r, searchQ)) return false;
     if (passesFilters(r)) return true;
     // Search hit that a filter would hide → keep it, but mark it dimmed.
     if (searchActive) { dimmedIds.add(r.id); return true; }
@@ -2216,7 +2208,7 @@ export function RecipeList({
           <input
             className={styles.topSearchInput}
             type="text"
-            placeholder="Search..."
+            placeholder="Search meals or ingredients..."
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             onFocus={() => setSearchFocused(true)}
@@ -2224,7 +2216,7 @@ export function RecipeList({
             onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
             onKeyDown={e => {
               if (e.key === 'Enter' && recipeSuggestions.length > 0) {
-                onSelect(recipeSuggestions[0].id);
+                onSelect(recipeSuggestions[0].recipe.id);
                 setSearchFocused(false);
               } else if (e.key === 'Escape') {
                 setSearchFocused(false);
@@ -2233,7 +2225,7 @@ export function RecipeList({
           />
           {searchFocused && recipeSuggestions.length > 0 && (
             <ul className={styles.searchSuggestions}>
-              {recipeSuggestions.map(r => (
+              {recipeSuggestions.map(({ recipe: r, ingredient }) => (
                 <li key={r.id}>
                   <button
                     type="button"
@@ -2241,7 +2233,10 @@ export function RecipeList({
                     // mousedown fires before the input's blur, so the click lands.
                     onMouseDown={e => { e.preventDefault(); onSelect(r.id); setSearchFocused(false); }}
                   >
-                    {r.title}
+                    <span className={styles.searchSuggestionText}>
+                      {r.title}
+                      {ingredient && <span className={styles.searchSuggestionIngredient}>has {ingredient}</span>}
+                    </span>
                     {r.cuisine && <span className={styles.searchSuggestionMeta}>{r.cuisine}</span>}
                   </button>
                 </li>
