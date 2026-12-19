@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { loadField, loadHabitAutoStatus, subscribeToUserFields } from '../utils/firestoreSync';
 import { DAILY_ROUTINES, routineType, routineRank, groupByRoutine } from '../utils/habitRoutineRank';
 import {
@@ -27,9 +27,15 @@ import {
 } from '../utils/badHabits';
 import { BadHabitDetail, BadHistoryImport, BadTrendChart } from './BadHabitDetail';
 import {
-  checklistItems, hasChecklist, tickedIds, checklistProgress, toggleItem, addItem, renameItem, removeItem, markActionAfter,
+  checklistItems, hasChecklist, tickedIds, checklistProgress, addItem, renameItem, removeItem, markActionAfter,
   addLinkedItem, linkCandidates, linkedMarkAction,
+  linkedDoneLookup, itemLinkCandidates, linkItem, setTick, checklistsCompletedByLinks,
 } from '../utils/habitChecklist';
+
+// (habitId) => whether that habit is done for its current period, for the
+// checklist items linked to it (utils/habitChecklist linkedDoneLookup). Given
+// by HabitsPage; anything rendered outside it sees no links.
+const LinkedDoneContext = createContext(undefined);
 import {
   readCache as readHabitCache, cacheRemote, replayQueue, reconcileMarks,
   queueFieldWrite, queueMark, queueMarks,
@@ -2037,6 +2043,23 @@ export function HabitsPage({ onBack, user }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, user?.uid, habits, habitLog, automations, allPto]);
 
+  // Checklist items linked to another habit read their tick from it, so a
+  // habit marked done anywhere — its own row, the phone, an automation — shows
+  // ticked in every checklist that links it.
+  const linkedDone = useMemo(() => linkedDoneLookup(habits, habitLog, h => habitPeriodKey(h)), [habits, habitLog]);
+
+  // …and when that finishes a checklist, the checklist's habit is marked Did
+  // it, the same as ticking its last item by hand. Only habits still unmarked
+  // for the period and due now; once marked they drop out, so this converges.
+  useEffect(() => {
+    if (loading || !user?.uid) return;
+    const cells = checklistsCompletedByLinks(habits, habitLog, {
+      periodKeyOf: h => habitPeriodKey(h), dueNow: h => habitDueNow(h), linkedDone,
+    });
+    if (cells.length > 0) setMarksForCells(cells, 'done');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, user?.uid, habits, habitLog, linkedDone]);
+
   // Bulk set (or erase, when mark is null) many cells at once — used by the
   // weekly table's bulk-edit mode. `cells` is [{ habitId, key }, …]. One state
   // update + one Firestore write for the whole batch.
@@ -2426,6 +2449,7 @@ export function HabitsPage({ onBack, user }) {
 
   return (
     <HabitStatusContext.Provider value={statusContext}>
+    <LinkedDoneContext.Provider value={linkedDone}>
     {/* The whole Habits page fills the full content width (less grey on the sides). */}
     <div style={{ maxWidth: '100%', margin: '0 auto', padding: '0 0.5rem 3rem' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', margin: '0.5rem 0 0.25rem' }}>
@@ -3005,6 +3029,7 @@ export function HabitsPage({ onBack, user }) {
         </div>
       )}
     </div>
+    </LinkedDoneContext.Provider>
     </HabitStatusContext.Provider>
   );
 }
@@ -4116,6 +4141,7 @@ function AutoProgressModal({ habit, habitLog, autoTracked, onMakeAutomatic, onCl
 // their named routine (or "No routine"), and can be dragged to reorder within
 // a routine. Grab the ⠿ handle to drag; each row has a routine dropdown.
 function RoutineSection({ cadenceName, list, habitLog, habitLogAuto, streaks, autoTrackedIds = new Set(), autoStatusFor = () => '', nextLogOverride, onSetNextLog, onUpdate, openMenu, onCycleMark, nameColW = NAME_COL_DEFAULT, onNameColW, onReorder, routineOrder, onReorderRoutines, onMoveToRoutine, onBulkMark, onOpen, onMakeAutomatic, showAutoStatus = false }) {
+  const linkedDone = useContext(LinkedDoneContext);
   // What's being dragged: a habit row { id, groupKey }, or a whole routine
   // group { routine } (grabbed by its heading).
   const [drag, setDrag] = useState(null);
@@ -4415,7 +4441,7 @@ function RoutineSection({ cadenceName, list, habitLog, habitLogAuto, streaks, au
             {/* Checklist progress for the current period — opens the popup,
                 which is where the items are ticked. */}
             {hasChecklist(h) && (() => {
-              const cp = checklistProgress(h, habitPeriodKey(h));
+              const cp = checklistProgress(h, habitPeriodKey(h), linkedDone);
               const full = cp.done === cp.total;
               return (
                 <button
@@ -7355,6 +7381,7 @@ function BadHabitsView({ habits, habitLog, onCycleMark, onOpen, onUpdate, onImpo
 }
 
 function HabitsTable({ habits, onUpdate, onDelete, onOpen, onBulkUpdate, onBulkDelete }) {
+  const linkedDone = useContext(LinkedDoneContext);
   const statusMenu = useContext(HabitStatusContext).options;
   const [visibleCols, setVisibleCols] = useState(() => {
     try { const raw = localStorage.getItem('sunday-habits-cols'); if (raw) return new Set(JSON.parse(raw)); } catch { /* default below */ }
@@ -7682,7 +7709,7 @@ function HabitsTable({ habits, onUpdate, onDelete, onOpen, onBulkUpdate, onBulkD
                         <span>{h.name || <em style={{ color: '#aaa' }}>untitled</em>}</span>
                         {(h.cadence || '').trim() && <span style={cadenceTag}>{h.cadence}</span>}
                         {hasChecklist(h) && (() => {
-                          const cp = checklistProgress(h, habitPeriodKey(h));
+                          const cp = checklistProgress(h, habitPeriodKey(h), linkedDone);
                           return <span style={{ ...routineTag, marginLeft: 'auto' }} title="Checklist progress this period">☑ {cp.done}/{cp.total}</span>;
                         })()}
                       </button>
@@ -7712,13 +7739,50 @@ function HabitsTable({ habits, onUpdate, onDelete, onOpen, onBulkUpdate, onBulkD
 // goes through onUpdate (the same per-habit, offline-queued path as the rest of
 // the popup) and onSetMark (setMarkForKey → queueMark).
 //
-// An item can be LINKED to another habit (item.habitId): ticking it also marks
-// that habit Did it for ITS current period, un-ticking takes that Did it back
-// off — the same cell the mobile app writes, so both stay in step.
+// An item can be LINKED to another habit (item.habitId), both ways: ticking it
+// marks that habit Did it for ITS current period (un-ticking takes that Did it
+// back off), and the box shows ticked whenever that habit is done, wherever it
+// was marked — the same cell the mobile app reads and writes. Any item can be
+// linked or unlinked from the 🔗 menu on its row.
+// The 🔗 on each checklist row: link the item to a habit, switch it to another,
+// or unlink it. A native <select> so it works the same with a keyboard and on a
+// phone; it always shows just the icon, and the choice is acted on at once.
+function ItemLinkMenu({ item, linked, options, onLink }) {
+  const isLinked = !!item.habitId;
+  return (
+    <select
+      data-testid="checklist-item-link"
+      value=""
+      onChange={e => {
+        const v = e.target.value;
+        if (v === '__unlink') onLink(null);
+        else if (v) onLink(v);
+      }}
+      aria-label={isLinked ? `Linked to ${linked?.name || 'a deleted habit'} — change or unlink` : `Link "${item.text}" to a habit`}
+      title={isLinked ? `Linked to "${linked?.name || 'a deleted habit'}" both ways — click to change or unlink` : 'Link to a habit: ticking it marks that habit done, and marking that habit done ticks it'}
+      style={{
+        flex: '0 0 auto', width: 30, padding: '2px 0', border: '1px solid transparent', borderRadius: 6,
+        background: isLinked ? ACCENT + '14' : 'none', color: isLinked ? ACCENT : 'var(--color-text-muted, #94a3b8)',
+        fontSize: '0.8rem', cursor: 'pointer', textAlign: 'center', appearance: 'none', WebkitAppearance: 'none', fontFamily: 'inherit',
+        opacity: isLinked ? 1 : 0.7,
+      }}
+    >
+      <option value="">🔗</option>
+      {isLinked && <option value="__unlink">Unlink{linked ? ` from ${linked.name}` : ''}</option>}
+      {options.length > 0 && (
+        <optgroup label={isLinked ? 'Link to another habit' : 'Link to a habit'}>
+          {options.filter(o => o.id !== item.habitId).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+        </optgroup>
+      )}
+    </select>
+  );
+}
+
 function HabitChecklistSection({ habit: h, period, currentMark, onUpdate, onSetMark, allHabits = [], habitLog = {}, onSetMarkFor }) {
+  const linkedDone = useContext(LinkedDoneContext);
   const items = checklistItems(h);
-  const ticked = new Set(tickedIds(h, period));
-  const { done, total } = checklistProgress(h, period);
+  const ticked = new Set(tickedIds(h, period, linkedDone));
+  const { done, total } = checklistProgress(h, period, linkedDone);
   // Collapsed to one small button until the habit has items (or you ask for one).
   const [opened, setOpen] = useState(false);
   const open = opened || total > 0;
@@ -7729,8 +7793,8 @@ function HabitChecklistSection({ habit: h, period, currentMark, onUpdate, onSetM
   const offWeek = cadenceCanon(h.cadence) === 'Weekly' && !weeklyDueIn(h, period);
   const offMonth = (cadenceCanon(h.cadence) === 'Monthly' && !monthlyDueIn(h, period)) || offWeek;
 
-  const applyMark = (after, change) => {
-    const act = markActionAfter(after, period, currentMark, change);
+  const applyMark = (after, change, lookup = linkedDone) => {
+    const act = markActionAfter(after, period, currentMark, change, lookup);
     if (act === 'done') onSetMark?.('done');
     else if (act === 'clear') onSetMark?.(null);
   };
@@ -7738,17 +7802,32 @@ function HabitChecklistSection({ habit: h, period, currentMark, onUpdate, onSetM
   const candidates = linkCandidates(allHabits, h).sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const toggle = (id) => {
     const wasTicked = ticked.has(id);
-    const checklistDone = toggleItem(h, id, period);
+    // Stored too, so an older app that doesn't read links still sees it.
+    const checklistDone = setTick(h, id, period, !wasTicked);
     onUpdate(h.id, 'checklistDone', checklistDone);
-    applyMark({ ...h, checklistDone }, wasTicked ? 'untick' : 'tick');
-    // A linked item also marks (or un-marks) the habit it points at.
+    // A linked item also marks (or un-marks) the habit it points at…
+    let lookup = linkedDone;
     const linked = habitById.get(items.find(it => it.id === id)?.habitId);
     if (linked && onSetMarkFor) {
       const key = habitPeriodKey(linked);
       const act = linkedMarkAction(linked, habitLog[key]?.[linked.id], !wasTicked);
       if (act === 'done') onSetMarkFor(linked.id, key, 'done');
       else if (act === 'clear') onSetMarkFor(linked.id, key, null);
+      // …and this checklist's own mark is judged on what that habit is now,
+      // not on the log as it was before this click.
+      const nowDone = act === 'done' ? true : act === 'clear' ? false : linkedDone?.(linked.id);
+      lookup = (x) => (x === linked.id ? nowDone : linkedDone?.(x));
     }
+    applyMark({ ...h, checklistDone }, wasTicked ? 'untick' : 'tick', lookup);
+  };
+  // Link an existing item to a habit (or unlink it). Linking can finish the
+  // list (the habit is already done today), so the mark is checked as for a tick.
+  const setLink = (itemId, linkedId) => {
+    const linked = linkedId ? habitById.get(linkedId) : null;
+    if (linkedId && !linked) return;
+    const checklist = linkItem(h, itemId, linked?.id || null, linked?.name);
+    onUpdate(h.id, 'checklist', checklist);
+    if (linked) applyMark({ ...h, checklist }, 'tick');
   };
   const addLink = (linkedId) => {
     const linked = habitById.get(linkedId);
@@ -7834,6 +7913,12 @@ function HabitChecklistSection({ habit: h, period, currentMark, onUpdate, onSetM
                 }}
               />
               )}
+              <ItemLinkMenu
+                item={it}
+                linked={linked}
+                options={itemLinkCandidates(allHabits, h, it.id)}
+                onLink={(linkedId) => setLink(it.id, linkedId)}
+              />
               <button
                 type="button"
                 onClick={() => remove(it.id)}
@@ -7865,7 +7950,7 @@ function HabitChecklistSection({ habit: h, period, currentMark, onUpdate, onSetM
           aria-label="Link a habit"
           style={{ ...fieldInput, marginTop: 6, width: '100%', color: 'var(--color-text-muted, #64748b)' }}
         >
-          <option value="">🔗 Link a habit — ticking it marks that habit done…</option>
+          <option value="">🔗 Add a linked habit — stays in step with that habit…</option>
           {candidates.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
       )}
@@ -7874,7 +7959,7 @@ function HabitChecklistSection({ habit: h, period, currentMark, onUpdate, onSetM
           ? 'Ticks reset each period. A bad habit is never marked automatically.'
           : complete && (currentMark === 'done' || currentMark === 'exceeded')
             ? `All done — logged for ${periodWord}.`
-            : `Tick everything and it's marked Did it for ${periodWord}. Ticks reset each ${periodNoun(h.cadence)}.`}
+            : `Tick everything and it's marked Did it for ${periodWord}. Ticks reset each ${periodNoun(h.cadence)}. A 🔗 item stays in step with its habit both ways.`}
         {offMonth && !bad && ` (This is an off ${offWeek ? 'week' : 'month'} for this habit — finishing still logs it.)`}
       </div>
     </div>

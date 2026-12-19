@@ -6,6 +6,7 @@ import {
   checklistItems, hasChecklist, tickedIds, checklistProgress, isComplete, toggleItem,
   newChecklistItem, addItem, renameItem, removeItem, markActionAfter,
   newLinkedItem, addLinkedItem, linkCandidates, linkedMarkAction,
+  linkedDoneLookup, linkItem, itemLinkCandidates, setTick, checklistsCompletedByLinks,
 } from './habitChecklist.js';
 
 const items = [{ id: 'a', text: 'Kitchen' }, { id: 'b', text: 'Bath' }, { id: 'c', text: 'Floors' }];
@@ -137,5 +138,100 @@ describe('linked checklist items', () => {
     assert.equal(linkedMarkAction({}, undefined, false), null);
     assert.equal(linkedMarkAction({ habitType: 'Bad' }, undefined, true), null);
     assert.equal(linkedMarkAction(null, undefined, true), null);
+  });
+});
+
+describe('two-way linked items', () => {
+  const D = '2026-12-19';
+  const habits = [
+    { id: 'p', name: 'Weekend early', cadence: 'Daily', checklist: [
+      { id: 'm', text: 'Meditation' },
+      { id: 'r', text: 'Reach out', habitId: 'reach' },
+      { id: 's', text: 'Chair stretch' },
+    ] },
+    { id: 'reach', name: 'Reach out', cadence: 'Daily' },
+    { id: 'chair', name: 'Chair stretches', cadence: 'Daily' },
+    { id: 'wk', name: 'Long run', cadence: 'Weekly' },
+    { id: 'bad', name: 'Doomscroll', habitType: 'Bad' },
+  ];
+  const keyOf = (h) => (h.cadence === 'Weekly' ? '2026-W51' : D);
+  const lookup = (log) => linkedDoneLookup(habits, log, keyOf);
+
+  it('reads a linked item from its habit\'s mark for that habit\'s own period', () => {
+    const done = lookup({ [D]: { reach: 'done' } });
+    assert.equal(done('reach'), true);
+    assert.equal(lookup({ [D]: { reach: 'exceeded' } })('reach'), true);
+    assert.equal(lookup({ [D]: { reach: 'skipped' } })('reach'), false);
+    assert.equal(lookup({})('reach'), false);
+    assert.equal(lookup({ '2026-W51': { wk: 'done' } })('wk'), true);
+    assert.equal(done('gone'), undefined);
+  });
+
+  it('ticks a linked item when its habit is done elsewhere, whatever is stored', () => {
+    const p = { ...habits[0], checklistDone: { period: D, ids: ['m'] } };
+    assert.deepEqual(tickedIds(p, D, lookup({ [D]: { reach: 'done' } })), ['m', 'r']);
+    // Stored as ticked but the habit was un-marked elsewhere: not ticked.
+    const stored = { ...p, checklistDone: { period: D, ids: ['m', 'r'] } };
+    assert.deepEqual(tickedIds(stored, D, lookup({})), ['m']);
+    // Without a lookup (or a deleted habit) the stored tick still counts.
+    assert.deepEqual(tickedIds(stored, D), ['m', 'r']);
+    assert.deepEqual(checklistProgress(p, D, lookup({ [D]: { reach: 'done' } })), { done: 2, total: 3 });
+  });
+
+  it('judges completion and the mark on the linked state', () => {
+    const p = { ...habits[0], checklistDone: { period: D, ids: ['m', 's'] } };
+    const reachDone = lookup({ [D]: { reach: 'done' } });
+    assert.equal(isComplete(p, D, reachDone), true);
+    assert.equal(isComplete(p, D, lookup({})), false);
+    assert.equal(markActionAfter(p, D, undefined, 'tick', reachDone), 'done');
+    assert.equal(markActionAfter(p, D, undefined, 'tick', lookup({})), null);
+  });
+
+  it('sets a stored tick one way or the other', () => {
+    const p = { ...habits[0], checklistDone: { period: D, ids: ['m'] } };
+    assert.deepEqual(setTick(p, 'r', D, true), { period: D, ids: ['m', 'r'] });
+    assert.deepEqual(setTick(p, 'm', D, false), { period: D, ids: [] });
+    assert.deepEqual(setTick(p, 'm', D, true), { period: D, ids: ['m'] });
+    // A stale period starts over.
+    assert.deepEqual(setTick({ ...p, checklistDone: { period: 'old', ids: ['m'] } }, 'r', D, true), { period: D, ids: ['r'] });
+    assert.deepEqual(setTick(p, 'nope', D, true), { period: D, ids: ['m'] });
+  });
+
+  it('links and unlinks an existing item, keeping its text', () => {
+    const p = habits[0];
+    const linked = linkItem(p, 's', 'chair', 'Chair stretches');
+    assert.deepEqual(linked.find(it => it.id === 's'), { id: 's', text: 'Chair stretch', habitId: 'chair' });
+    const unlinked = linkItem({ ...p, checklist: linked }, 's', null);
+    assert.deepEqual(unlinked.find(it => it.id === 's'), { id: 's', text: 'Chair stretch' });
+    assert.equal(linkItem({ checklist: [{ id: 'e', text: ' ' }] }, 'e', 'chair', 'Chair stretches')[0].text, 'Chair stretches');
+  });
+
+  it('offers habits for an item with name matches first, and keeps its own link available', () => {
+    const offered = itemLinkCandidates(habits, habits[0], 's').map(h => h.id);
+    assert.equal(offered[0], 'chair');
+    assert.ok(!offered.includes('p'));
+    assert.ok(!offered.includes('reach')); // another item has it
+    assert.ok(!offered.includes('bad'));
+    assert.ok(itemLinkCandidates(habits, habits[0], 'r').map(h => h.id).includes('reach'));
+  });
+
+  it('finds checklists a linked habit just finished, once', () => {
+    const p = { ...habits[0], checklistDone: { period: D, ids: ['m', 's'] } };
+    const list = [p, ...habits.slice(1)];
+    const opts = (log) => ({ periodKeyOf: keyOf, dueNow: () => true, linkedDone: linkedDoneLookup(list, log, keyOf) });
+    const log = { [D]: { reach: 'done' } };
+    assert.deepEqual(checklistsCompletedByLinks(list, log, opts(log)), [{ habitId: 'p', key: D }]);
+    // Already marked (any mark) — left alone, so it converges.
+    const marked = { [D]: { reach: 'done', p: 'done' } };
+    assert.deepEqual(checklistsCompletedByLinks(list, marked, opts(marked)), []);
+    const skipped = { [D]: { reach: 'done', p: 'skipped' } };
+    assert.deepEqual(checklistsCompletedByLinks(list, skipped, opts(skipped)), []);
+    // Not due today (e.g. a Fri/Sat habit on a Tuesday) — left alone.
+    assert.deepEqual(checklistsCompletedByLinks(list, log, { ...opts(log), dueNow: () => false }), []);
+    // Not finished yet.
+    assert.deepEqual(checklistsCompletedByLinks(list, {}, opts({})), []);
+    // A list with no links isn't this function's business.
+    const plain = [{ id: 'q', checklist: [{ id: 'x', text: 'X' }], checklistDone: { period: D, ids: ['x'] } }];
+    assert.deepEqual(checklistsCompletedByLinks(plain, {}, { periodKeyOf: () => D, dueNow: () => true, linkedDone: () => undefined }), []);
   });
 });
