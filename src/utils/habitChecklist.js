@@ -5,7 +5,10 @@
 // ⚠️ Mirrored with PrepDay/src/utils/habitChecklist.ts — change both.
 //
 // Stored on the habit itself (the `habits` user-doc field):
-//   checklist:     Array<{ id, text }>            — items, in display order
+//   checklist:     Array<{ id, text, habitId? }>  — items, in display order.
+//                  `habitId` links the item to ANOTHER habit: ticking it marks
+//                  that habit 'done' for its own current period, un-ticking
+//                  takes a 'done' back off (linkedMarkAction).
 //   checklistDone: { period, ids: string[] }      — what's ticked for ONE period
 // `period` is the period key the page reads/writes the habit's mark under for
 // the current period. When it isn't the current key nothing is ticked — the
@@ -107,4 +110,37 @@ export function markActionAfter(habitAfter, periodKey, currentMark, change) {
     return currentMark === 'done' || currentMark === 'exceeded' ? null : 'done';
   }
   return null;
+}
+
+// ---- Linked items (item.habitId) ----
+
+/** A new item linked to `linked`, labelled with its name. */
+export function newLinkedItem(linked) {
+  return { id: randomId(), text: String(linked?.name ?? '').trim() || 'Habit', habitId: linked.id };
+}
+
+/** The new `checklist` with an item linked to `linked` appended (unchanged if already linked). */
+export function addLinkedItem(habit, linked) {
+  const items = checklistItems(habit);
+  if (!linked?.id || linked.id === habit?.id || items.some(it => it.habitId === linked.id)) return items;
+  return [...items, newLinkedItem(linked)];
+}
+
+/** Habits `habit`'s checklist can link to: not itself, not already linked, named, not bad (never auto-marked). */
+export function linkCandidates(habits, habit) {
+  const taken = new Set(checklistItems(habit).map(it => it.habitId).filter(Boolean));
+  return (habits || []).filter(h => h && h.id !== habit?.id && !taken.has(h.id) && String(h.name ?? '').trim()
+    && (h.habitType || '').trim().toLowerCase() !== 'bad');
+}
+
+/**
+ * What ticking (`ticked` true) or un-ticking a linked item does to the LINKED
+ * habit's current-period mark: 'done', 'clear' or null (leave it). Bad habits
+ * are never auto-marked.
+ */
+export function linkedMarkAction(linked, currentMark, ticked) {
+  if (!linked) return null;
+  if ((linked.habitType || '').trim().toLowerCase() === 'bad') return null;
+  if (ticked) return currentMark === 'done' || currentMark === 'exceeded' ? null : 'done';
+  return currentMark === 'done' ? 'clear' : null;
 }
