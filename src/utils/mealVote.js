@@ -63,7 +63,7 @@ function intInRange(v, min, max, fallback) {
   return Number.isInteger(n) && n >= min && n <= max ? n : fallback;
 }
 
-/** Settings as stored, made safe to use: Friday 8am Eastern unless set. */
+/** Settings as stored, made safe to use: Tuesday 8am Eastern unless set. */
 export function normalizeMealVoteSettings(raw) {
   const seen = new Set();
   const voters = [];
@@ -78,7 +78,7 @@ export function normalizeMealVoteSettings(raw) {
   return {
     enabled: raw?.enabled === true,
     voters,
-    sendDay: intInRange(raw?.sendDay, 0, 6, 5),
+    sendDay: intInRange(raw?.sendDay, 0, 6, 2),
     sendHour: intInRange(raw?.sendHour, 0, 23, 8),
     // Tick boxes inside the email, for Gmail. On unless switched off, so
     // settings saved before the option existed get it.
