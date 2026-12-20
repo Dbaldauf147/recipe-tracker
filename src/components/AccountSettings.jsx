@@ -78,7 +78,7 @@ export function AccountSettings({ user, onClose }) {
       const pv = await previewDailyLogMerge(user.uid, point);
       setMergePreview(pv);
       if (pv.addedDates.length === 0) {
-        setRecoverMsg('This backup adds nothing new — every day it contains is already filled in your current log.');
+        setRecoverMsg('Nothing to put back — every meal in this backup is already in your log.');
       } else {
         setRecoverMsg('');
       }
@@ -93,12 +93,12 @@ export function AccountSettings({ user, onClose }) {
     if (!user?.uid || !selectedPointId || !recoverPoints || !mergePreview) return;
     const point = recoverPoints.find(p => p.id === selectedPointId);
     if (!point) return;
-    if (!window.confirm(`Restore ${mergePreview.addedDates.length} missing day(s) — ${mergePreview.addedEntries} meals — from this backup? Days that already have meals will not be touched.`)) return;
+    if (!window.confirm(`Put back ${mergePreview.addedEntries} missing meal(s) across ${mergePreview.addedDates.length} day(s) from this backup? Nothing you have logged now is removed or changed.`)) return;
     setRecoverBusy('apply'); setRecoverMsg('');
     try {
       const res = await mergeRestoreDailyLog(user.uid, point);
       setMergePreview(null);
-      setRecoverMsg(`Restored ${res.addedDays} day(s), ${res.addedEntries} meals. Reloading…`);
+      setRecoverMsg(`Put back ${res.addedEntries} meal(s) across ${res.addedDays} day(s). Reloading…`);
       // Reload immediately so the tracker re-reads the full log from Firestore
       // (and the stale in-memory log can't save back over the restore).
       setTimeout(() => window.location.reload(), 900);
@@ -123,7 +123,7 @@ export function AccountSettings({ user, onClose }) {
       setFileLog(log);
       setFilePreview(pv);
       if (pv.addedDates.length === 0) {
-        setRecoverMsg('This file adds nothing new — every day it contains is already filled in your current log.');
+        setRecoverMsg('Nothing to put back — every meal in this file is already in your log.');
       }
     } catch (err) {
       setRecoverMsg(`Couldn’t read file: ${err.message}`);
@@ -134,12 +134,12 @@ export function AccountSettings({ user, onClose }) {
 
   async function applyFileMerge() {
     if (!user?.uid || !fileLog || !filePreview) return;
-    if (!window.confirm(`Import ${filePreview.addedDates.length} missing day(s) — ${filePreview.addedEntries} meals — from this file? Days that already have meals will not be touched.`)) return;
+    if (!window.confirm(`Put back ${filePreview.addedEntries} missing meal(s) across ${filePreview.addedDates.length} day(s) from this file? Nothing you have logged now is removed or changed.`)) return;
     setRecoverBusy('fileApply'); setRecoverMsg('');
     try {
       const res = await mergeRestoreDailyLogMap(user.uid, fileLog);
       setFilePreview(null); setFileLog(null);
-      setRecoverMsg(`Imported ${res.addedDays} day(s), ${res.addedEntries} meals. Reloading…`);
+      setRecoverMsg(`Put back ${res.addedEntries} meal(s) across ${res.addedDays} day(s). Reloading…`);
       // Reload immediately so the tracker re-reads the full log from Firestore
       // (and the stale in-memory log can't save back over the import).
       setTimeout(() => window.location.reload(), 900);
@@ -149,10 +149,21 @@ export function AccountSettings({ user, onClose }) {
     }
   }
 
+  // Day-by-day list of the meals a restore would put back, so a meal you
+  // deleted on purpose is visible before you confirm (newest days first).
   function describeAdded(pv) {
-    const dates = pv.addedDates;
-    if (dates.length <= 8) return dates.join(', ');
-    return `${dates[0]} … ${dates[dates.length - 1]} (${dates.length} days)`;
+    const rows = [...(pv.details || [])].reverse();
+    const shown = rows.slice(0, 21);
+    return (
+      <span style={{ display: 'block', maxHeight: 220, overflowY: 'auto' }}>
+        {shown.map(r => (
+          <span key={r.date} style={{ display: 'block', marginBottom: 2 }}>
+            <strong>{r.date}</strong>{r.whole ? ' (whole day)' : ''}: {r.names.join(', ')}
+          </span>
+        ))}
+        {rows.length > shown.length && <span style={{ display: 'block' }}>…and {rows.length - shown.length} more day(s)</span>}
+      </span>
+    );
   }
 
   async function downloadBackup() {
@@ -822,9 +833,9 @@ export function AccountSettings({ user, onClose }) {
       </div>
 
       <div className={styles.section}>
-        <h3 className={styles.sectionTitle}>Recover lost meal days</h3>
+        <h3 className={styles.sectionTitle}>Recover lost meals</h3>
         <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', margin: '0 0 0.6rem', lineHeight: 1.45 }}>
-          Missing some past days from your meal log? Pick a backup and this will add back only the days that are currently empty — anything you’ve logged since stays exactly as it is.
+          Meals missing from your log? Pick a backup (the newest one from before the meals went missing) and preview: it puts back the meals that backup has and your log doesn’t — whole days or single meals — and never removes or changes anything you’ve logged since.
         </p>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
           <button
@@ -859,15 +870,15 @@ export function AccountSettings({ user, onClose }) {
         {mergePreview && mergePreview.addedDates.length > 0 && (
           <div style={{ marginTop: '0.6rem', fontSize: '0.82rem', color: 'var(--color-text-secondary, #475569)' }}>
             <p style={{ margin: '0 0 0.35rem' }}>
-              Will add <strong>{mergePreview.addedDates.length} day(s)</strong> ({mergePreview.addedEntries} meals) that are missing now:
+              Will put back <strong>{mergePreview.addedEntries} meal(s)</strong> across {mergePreview.addedDates.length} day(s):
             </p>
-            <p style={{ margin: '0 0 0.5rem', wordBreak: 'break-word' }}>{describeAdded(mergePreview)}</p>
+            <div style={{ margin: '0 0 0.5rem', wordBreak: 'break-word' }}>{describeAdded(mergePreview)}</div>
             <button
               onClick={applyMerge}
               disabled={!!recoverBusy}
               style={{ border: 'none', background: 'var(--color-accent, #2563eb)', color: '#fff', borderRadius: 8, padding: '0.5rem 0.9rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600 }}
             >
-              {recoverBusy === 'apply' ? 'Restoring…' : `Restore ${mergePreview.addedDates.length} day(s)`}
+              {recoverBusy === 'apply' ? 'Restoring…' : `Put back ${mergePreview.addedEntries} meal(s)`}
             </button>
           </div>
         )}
@@ -889,15 +900,15 @@ export function AccountSettings({ user, onClose }) {
           {filePreview && filePreview.addedDates.length > 0 && (
             <div style={{ marginTop: '0.6rem', fontSize: '0.82rem', color: 'var(--color-text-secondary, #475569)' }}>
               <p style={{ margin: '0 0 0.35rem' }}>
-                This file will add <strong>{filePreview.addedDates.length} day(s)</strong> ({filePreview.addedEntries} meals) that are missing now:
+                This file will put back <strong>{filePreview.addedEntries} meal(s)</strong> across {filePreview.addedDates.length} day(s):
               </p>
-              <p style={{ margin: '0 0 0.5rem', wordBreak: 'break-word' }}>{describeAdded(filePreview)}</p>
+              <div style={{ margin: '0 0 0.5rem', wordBreak: 'break-word' }}>{describeAdded(filePreview)}</div>
               <button
                 onClick={applyFileMerge}
                 disabled={!!recoverBusy}
                 style={{ border: 'none', background: 'var(--color-accent, #2563eb)', color: '#fff', borderRadius: 8, padding: '0.5rem 0.9rem', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600 }}
               >
-                {recoverBusy === 'fileApply' ? 'Importing…' : `Import ${filePreview.addedDates.length} day(s)`}
+                {recoverBusy === 'fileApply' ? 'Importing…' : `Put back ${filePreview.addedEntries} meal(s)`}
               </button>
             </div>
           )}

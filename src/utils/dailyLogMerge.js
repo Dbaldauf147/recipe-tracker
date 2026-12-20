@@ -48,3 +48,71 @@ export function refreshLocalFromRemote(local, remote, pendingDates) {
   const out = { ...(local || {}), ...(remote || {}) };
   return overlayDates(out, local, pendingDates);
 }
+
+// ── Recovery: which meals a backup has that the live log lacks ──────────────
+
+function entryKey(e) {
+  if (e && e.id != null) return `id:${e.id}`;
+  return `sig:${JSON.stringify([e?.mealSlot, e?.type, e?.recipeId, e?.recipeName, e?.ingredientName, e?.timestamp])}`;
+}
+
+function entryName(e) {
+  return e?.recipeName || e?.ingredientName || e?.name || 'Unnamed meal';
+}
+
+/**
+ * The meals `backup` holds that `current` doesn't, per date. A meal counts as
+ * present when an entry with the same id is on that day. Days missing from the
+ * live log come back whole (skips and notes included); on a day that still has
+ * meals only the missing entries are added, and auto-suggested entries are left
+ * out there because the planner rebuilds those with fresh ids.
+ *
+ * Returns { byDate: { date: { whole, entries } }, dates, entryCount }.
+ */
+export function mealsMissingFrom(current, backup) {
+  const byDate = {};
+  let entryCount = 0;
+  for (const date of Object.keys(backup || {}).sort()) {
+    const bDay = backup[date];
+    const bEntries = Array.isArray(bDay?.entries) ? bDay.entries.filter(Boolean) : [];
+    if (bEntries.length === 0) continue;
+    const cDay = (current || {})[date];
+    const cEntries = Array.isArray(cDay?.entries) ? cDay.entries.filter(Boolean) : [];
+    if (cEntries.length === 0) {
+      byDate[date] = { whole: true, entries: bEntries };
+      entryCount += bEntries.length;
+      continue;
+    }
+    const have = new Set(cEntries.map(entryKey));
+    const missing = bEntries.filter(e => !e.autoSuggested && !have.has(entryKey(e)));
+    if (missing.length) {
+      byDate[date] = { whole: false, entries: missing };
+      entryCount += missing.length;
+    }
+  }
+  return { byDate, dates: Object.keys(byDate), entryCount };
+}
+
+/** `current` with the meals from mealsMissingFrom() put back. Never removes anything. */
+export function applyMissingMeals(current, backup, missing) {
+  const out = { ...(current || {}) };
+  for (const date of missing.dates) {
+    const m = missing.byDate[date];
+    const cDay = out[date];
+    if (m.whole) {
+      out[date] = cDay ? { ...backup[date], ...cDay, entries: m.entries } : backup[date];
+    } else {
+      out[date] = { ...cDay, entries: [...(cDay.entries || []), ...m.entries] };
+    }
+  }
+  return out;
+}
+
+/** Short per-day description of what a restore would add, for the preview. */
+export function describeMissingMeals(missing) {
+  return missing.dates.map(date => ({
+    date,
+    whole: missing.byDate[date].whole,
+    names: missing.byDate[date].entries.map(entryName),
+  }));
+}
