@@ -4,6 +4,7 @@ import { writeWorkoutsMirror } from './workoutsMirror';
 import { activeUsersIn } from '../../lib/adminGrowth.js';
 import { ARCHIVE_COLLECTION, isMonthKey, parseArchiveDoc, flattenArchive, mergeArchiveUnder, omitArchivedDays } from './dailyLogArchive.js';
 import { parseQuantity } from './parseQuantity.js';
+import { mealsMissingFrom, applyMissingMeals, describeMissingMeals } from './dailyLogMerge.js';
 import { cleanSubScores, sanitizeSubItemLists } from './ratingSubItems.js';
 
 // ── Data-safety layer (mirrors the mobile app) ──────────────────────────────
@@ -375,47 +376,37 @@ export function normalizeDailyLog(raw) {
 }
 
 /**
- * Non-destructive preview of merging a backup log map into the live log.
- * Returns which dates would be ADDED (have entries in the backup, but are
- * missing/empty in the live log). The live log is never modified.
+ * Non-destructive preview of merging a backup log map into the live log:
+ * which meals the backup has that the live log is missing — whole days that
+ * are gone AND meals missing from days that still have others (a stale-copy
+ * save replaced whole days, so losses are usually partial). Nothing is written.
  */
 export async function previewDailyLogMergeMap(uid, backupLog) {
-  const currentLog = (await loadDailyLogFromFirestore(uid)) || {};
-  const addedDates = [];
-  for (const date of Object.keys(backupLog || {})) {
-    if (dayEntryCount(backupLog[date]) === 0) continue;   // nothing to restore from this day
-    if (dayEntryCount(currentLog[date]) > 0) continue;    // live day already has meals — leave it
-    addedDates.push(date);
-  }
-  addedDates.sort();
-  const addedEntries = addedDates.reduce((n, d) => n + dayEntryCount(backupLog[d]), 0);
+  // The merge-safe loader throws when it can't read, rather than returning {}
+  // — a preview against an empty "current" log would offer to restore
+  // everything, and the apply would then write the backup over newer meals.
+  const currentLog = await loadDailyLogForMerge(uid);
+  const missing = mealsMissingFrom(currentLog, backupLog);
   return {
-    addedDates,
-    addedEntries,
+    addedDates: missing.dates,
+    addedEntries: missing.entryCount,
+    details: describeMissingMeals(missing),
     currentDays: Object.keys(currentLog).filter(d => dayEntryCount(currentLog[d]) > 0).length,
     backupDays: Object.keys(backupLog || {}).filter(d => dayEntryCount(backupLog[d]) > 0).length,
   };
 }
 
 /**
- * Merge a backup log map into the live daily log: fills in only the days that
- * are currently missing or empty. Days that already have entries are kept as-is
- * (so meals logged after a loss survive). Returns how much was added.
+ * Merge a backup log map into the live daily log: puts back meals the backup
+ * has and the live log doesn't. Never removes or changes a meal that's there
+ * now, so anything logged after the loss survives. Returns how much was added.
  */
 export async function mergeRestoreDailyLogMap(uid, backupLog) {
-  const currentLog = (await loadDailyLogFromFirestore(uid)) || {};
-  const merged = { ...currentLog };
-  let addedDays = 0;
-  let addedEntries = 0;
-  for (const date of Object.keys(backupLog || {})) {
-    if (dayEntryCount(backupLog[date]) === 0) continue;
-    if (dayEntryCount(currentLog[date]) > 0) continue;
-    merged[date] = backupLog[date];
-    addedDays++;
-    addedEntries += dayEntryCount(backupLog[date]);
-  }
-  if (addedDays > 0) await saveDailyLogToFirestore(uid, merged);
-  return { addedDays, addedEntries, totalDays: Object.keys(merged).length };
+  const currentLog = await loadDailyLogForMerge(uid);
+  const missing = mealsMissingFrom(currentLog, backupLog);
+  const merged = applyMissingMeals(currentLog, backupLog, missing);
+  if (missing.entryCount > 0) await saveDailyLogToFirestore(uid, merged);
+  return { addedDays: missing.dates.length, addedEntries: missing.entryCount, totalDays: Object.keys(merged).length };
 }
 
 /** Preview a merge from a stored Firestore recovery point (backup/snapshot). */
