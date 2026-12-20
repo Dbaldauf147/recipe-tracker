@@ -1092,7 +1092,7 @@ function dailyLogFor(id, days, mark, asOf) {
   return log;
 }
 
-test('habit status: groups, days to Automatic and the up-next queue', () => {
+test('habit status: groups and days to Automatic; the Not Started queue is left out', () => {
   const asOf = new Date(2026, 7, 2, 12);
   const habits = [
     { id: 'a', name: 'Floss', cadence: 'Daily', status: 'Current', routine: 'Night' },
@@ -1115,8 +1115,7 @@ test('habit status: groups, days to Automatic and the up-next queue', () => {
   assert.deepEqual(now.habits[1].auto, { kind: 'ready' });
   assert.deepEqual(now.habits[2].auto, { kind: 'notDaily' });
   assert.deepEqual(refreshing.habits.map(h => [h.name, h.auto.days]), [['Stretch', 60]]);
-  // Starred first, then Wave 2; "Later" is left off once something is lined up.
-  assert.deepEqual(s.upNext, [{ name: 'Meditate', starred: true, routine: '' }, { name: 'Journal', starred: false, routine: '' }]);
+  assert.equal(s.upNext, undefined);
   // Split by routine, the ones without one last.
   assert.deepEqual(now.routines.map(r => [r.routine, r.habits.map(h => h.name)]), [['Night', ['Floss']], ['', ['Read', 'Weekly review']]]);
 });
@@ -1135,11 +1134,12 @@ test('habit status renders in place of the completion stats', () => {
   assert.match(html, /<th[^>]*>Status<\/th><th[^>]*>Habit<\/th><th[^>]*>Routine<\/th><th[^>]*>Progress<\/th>/);
   assert.match(html, /<tr><td[^>]*border-left:4px solid #3b82f6[^>]*><span[^>]*color:#1d4ed8[^>]*>Working on now<\/span><\/td><td[^>]*>Floss<\/td><td[^>]*>.*?<\/td><td[^>]*><table[^>]*width:140px[^>]*><tr><td style="height:8px[^"]*">&nbsp;<\/td><\/tr><\/table><div[^>]*>60 days to Automatic<\/div><\/td><\/tr>/);
   assert.match(html, /<span[^>]*color:#b45309[^>]*>Refreshing<\/span><\/td><td[^>]*><span[^>]*>none<\/span>/);
-  assert.match(html, /1\. ★ Meditate/);
+  assert.doesNotMatch(html, /Up next|Meditate/);
   assert.doesNotMatch(html, /Perfect week|Needs attention|above &amp; beyond/);
   assert.match(text, /Working on now:\n {4}Floss · 60 days to Automatic/);
   assert.match(text, /Refreshing: none/);
-  assert.match(text, /Up next:\n {4}1\. ★ Meditate/);
+  assert.doesNotMatch(text, /Up next|Meditate/);
+  assert.match(text, /^HABITS$/m);
 });
 
 test('habit status groups each section by routine, in the page\'s routine order', () => {
@@ -1172,12 +1172,12 @@ test('habit status groups each section by routine, in the page\'s routine order'
   // Each routine is a heading over its own habits, in order.
   // Rows follow the routine order, each carrying its routine in its own column.
   assert.match(html, />9:15 apartment clean<\/td><td[^>]*>Morning<\/td>.*>Morning mouthguard wash<\/td><td[^>]*>Morning<\/td>.*>Lunch walk<\/td><td[^>]*>Lunch<\/td>.*>Weekly mouth guard soak<\/td><td[^>]*>Sunday Reset<\/td>.*>Relationship check in<\/td><td[^>]*><span[^>]*>—<\/span>/s);
-  assert.match(html, /1\. ★ Chair stretches<\/td><td[^>]*>Afternoon<\/td><td[^>]*><span[^>]*>Starred · next to start/);
-  assert.match(html, /2\. &lt;b&gt;Odd&lt;\/b&gt;<\/td><td[^>]*><span[^>]*>—<\/span><\/td><td[^>]*><span[^>]*>#2 in queue/);
+  // The Not Started queue isn't shown.
+  assert.doesNotMatch(html, /Chair stretches|Odd|in queue/);
   assert.match(text, /Working on now:\n {4}Morning:\n {6}9:15 apartment clean · 60 days to Automatic\n {6}Morning mouthguard wash · 60 days to Automatic\n {4}Lunch:\n {6}Lunch walk/);
   assert.match(text, /No routine:\n {6}Relationship check in · Daily habits only/);
   assert.match(text, /Refreshing:\n {4}Morning:\n {6}No Snoozing/);
-  assert.match(text, /1\. ★ Chair stretches · Afternoon\n {4}2\. <b>Odd<\/b>\n/);
+  assert.doesNotMatch(text, /Chair stretches|Odd/);
 });
 
 // ---- Adjustments to make (owner) ------------------------------------------
@@ -1240,4 +1240,22 @@ test('the eating-out chart overlays its ten-week average and labels each point',
   const plain = renderWeeklySummary({ stats: s, priorStats: p });
   assert.match(plain.html, /Meals eaten out/);
   assert.match(plain.html, /border-top:1px dashed/);
+});
+
+test('habits and recipes share one section, habits first, recipes under it', () => {
+  const asOf = new Date(2026, 7, 2, 12);
+  const habits = [{ id: 'a', name: 'Floss', cadence: 'Daily', status: 'Current' }];
+  const stats = summarizeWeek(emptyData({ habits }), WEEK, { asOf });
+  const prior = summarizeWeek(emptyData({ habits }), previousWeek(WEEK), { asOf });
+  const counts = { total: 3, nailed: 1, wip: 1, new: 1, unset: 0 };
+  const recipeStages = [{ week: '2026-10-18', counts: { breakfast: counts, 'lunch-dinner': counts } }];
+  const { html, text } = renderWeeklySummary({ stats, priorStats: prior, recipeStages });
+  assert.match(html, /<h2[^>]*>Habits &amp; recipes<\/h2>/);
+  assert.doesNotMatch(html, /<h2[^>]*>(Habits|Recipes)<\/h2>/);
+  const habitsAt = html.indexOf('Working on now');
+  const recipesAt = html.indexOf('Breakfast — common recipes by stage');
+  assert.ok(habitsAt > 0 && recipesAt > habitsAt);
+  assert.match(text, /^HABITS & RECIPES$/m);
+  assert.doesNotMatch(text, /^RECIPES/m);
+  assert.ok(text.indexOf('Floss') < text.indexOf('Recipes — common recipes by stage'));
 });
