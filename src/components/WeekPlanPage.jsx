@@ -1412,7 +1412,7 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
       const all = { ...prev };
       if (!all[todayKey]) all[todayKey] = { entries: [] };
       all[todayKey] = { ...all[todayKey], supplements: next };
-      saveDailyLog(all, user);
+      saveDailyLog(all, user, prev);
       return all;
     });
   }, [todayKey, user]);

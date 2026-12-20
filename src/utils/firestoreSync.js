@@ -261,6 +261,28 @@ export async function saveDailyLogToFirestore(uid, log) {
 }
 
 /**
+ * The server's dailyLog (archive merged underneath), for a pull-merge-push.
+ * Unlike loadDailyLogFromFirestore this THROWS when it can't read: the caller
+ * lays its edited dates over the result and writes it back, so an empty map
+ * standing in for "couldn't load" would erase every other day.
+ */
+export async function loadDailyLogForMerge(uid) {
+  const ref = doc(db, 'users', uid, 'data', 'dailyLog');
+  const [snap, archive] = await Promise.all([getDoc(ref), loadDailyLogArchive(uid)]);
+  let live = {};
+  if (snap.exists()) {
+    live = snap.data().log || {};
+  } else {
+    // Legacy accounts kept the log on the user doc; carry it into the merge.
+    const userSnap = await getDoc(doc(db, 'users', uid));
+    if (userSnap.exists() && userSnap.data().dailyLog) live = userSnap.data().dailyLog;
+  }
+  const log = mergeArchiveUnder(archive, live);
+  noteDailyLogCount(log);
+  return log;
+}
+
+/**
  * Load daily log from the separate Firestore document.
  */
 export async function loadDailyLogFromFirestore(uid) {
