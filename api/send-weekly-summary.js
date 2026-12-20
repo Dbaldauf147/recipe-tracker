@@ -27,7 +27,7 @@ import {
   trendMonthWeeks,
 } from '../lib/weeklySummary.js';
 import { WINDOW_DAYS } from '../src/utils/exerciseProgress.js';
-import { summarizeUserGrowth, monthYear, activeUserListIn } from '../lib/adminGrowth.js';
+import { summarizeUserGrowth, monthYear, activeUserListIn, newUsersIn } from '../lib/adminGrowth.js';
 import { OWNER_EMAIL } from '../src/utils/pageAccess.js';
 import { countCommonByCategory, weeklyCommonStages } from '../src/utils/recipeStageHistory.js';
 import { weekNeedingAdjustments } from '../src/utils/recipeStage.js';
@@ -172,7 +172,9 @@ async function loadAdminGrowth() {
     // Who the "Active (7d)" number is: the newest snapshot that still has its
     // per-user rows (rows are newest-first).
     const latest = rows.find(r => Array.isArray(r.users));
-    return { series, activeUsers: latest ? activeUserListIn(latest) : null };
+    // Who joined in the last week: the newest rows against a week-old snapshot.
+    const newUsers = newUsersIn(rows, 7, { excludeEmails: [OWNER_EMAIL] });
+    return { series, activeUsers: latest ? activeUserListIn(latest) : null, newUsers };
   } catch (err) {
     console.error('[send-weekly-summary] admin growth read failed', err);
     return null;
@@ -294,6 +296,7 @@ async function buildEmail(uid, userData, todayKey, { force = false } = {}) {
     name: userData.displayName || '',
     adminGrowth: growth?.series || null,
     adminActiveUsers: growth?.activeUsers || null,
+    adminNewUsers: growth?.newUsers ?? null,
     recipeStages: isOwner ? await loadRecipeStages(uid, userData, recipes) : null,
     adjustmentsDue: adjustmentsDueFrom(recipes, data.dailyLog, week),
   });

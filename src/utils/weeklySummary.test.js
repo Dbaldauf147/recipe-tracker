@@ -960,16 +960,17 @@ test('the Users section only appears when growth data is passed in', () => {
   assert.doesNotMatch(plain.text, /Total users/);
 
   const owner = renderWeeklySummary({ stats, priorStats: prior, adminGrowth: growth });
-  assert.match(owner.html, /Users over time/);
+  assert.match(owner.html, /<h2[^>]*>Users<\/h2>/);
+  // No caption, no headline rows: the chart carries the numbers.
+  assert.doesNotMatch(owner.html, /Users over time|the last daily snapshot|since Jul 19/);
   assert.match(owner.html, /Total users/);
   assert.match(owner.html, /Active \(7d\)/);
   // Both series are drawn, in the validated pair of hues.
   assert.match(owner.html, /background:#c96442/);
   assert.match(owner.html, /background:#2563eb/);
-  // Latest figures and the change across the span.
+  // Latest figures (the table-cell fallback keeps its value rows).
   assert.match(owner.html, /14<\/span>|>14</);
-  assert.match(owner.text, /Total users: 14 \(\+6 since Jul 19\)/);
-  assert.match(owner.text, /Active \(7d\): 5 \(\+2 since Jul 19\)/);
+  assert.doesNotMatch(owner.text, /Total users: 14|since Jul 19/);
   assert.match(owner.text, /Aug 2 +14 total · 5 active/);
   assert.doesNotMatch(owner.text, /NaN|undefined/);
 });
@@ -1027,8 +1028,7 @@ test('a snapshot with no per-user rows draws the total line and skips active', (
       { date: '2026-08-02', label: 'Aug 2', total: 14, active: null },
     ],
   });
-  assert.match(email.html, /Users over time/);
-  assert.match(email.text, /Total users: 14/);
+  assert.match(email.html, /<h2[^>]*>Users<\/h2>/);
   // Unknown isn't zero: no "Active (7d): 0" headline invented for it.
   assert.doesNotMatch(email.text, /Active \(7d\): 0/);
   assert.match(email.text, /14 total · — active/);
@@ -1240,4 +1240,44 @@ test('the eating-out chart overlays its ten-week average and labels each point',
   const plain = renderWeeklySummary({ stats: s, priorStats: p });
   assert.match(plain.html, /Meals eaten out/);
   assert.match(plain.html, /border-top:1px dashed/);
+});
+
+test('with a rasterizer the Users chart labels its points and drops the rows of figures', () => {
+  const stats = summarizeWeek(emptyData(), WEEK);
+  const growth = [
+    { date: '2026-07-19', label: 'Jul 19', total: 8, active: 3 },
+    { date: '2026-08-02', label: 'Aug 2', total: 14, active: 5 },
+  ];
+  const svgs = [];
+  const email = renderWeeklySummary({
+    stats, priorStats: stats, adminGrowth: growth,
+    rasterize: svg => { svgs.push(svg); return Buffer.from('png'); },
+  });
+  const users = email.html.slice(email.html.indexOf('>Users</h2>'));
+  // Numbers are drawn on the image (as glyph paths), not printed under it.
+  const svg = svgs[svgs.length - 1];
+  assert.match(svg, /<g fill="#ffffff"/);
+  assert.doesNotMatch(users, />14<\/td>|>5<\/td>/);
+  assert.match(users, /Aug 2/);
+});
+
+test('the owner gets a New sign-ups section listing who joined this week', () => {
+  const stats = summarizeWeek(emptyData(), WEEK);
+  const newUsers = [
+    { name: 'Ann', email: 'ann@x.com', joined: '2026-08-01', lastSeen: '', app: true },
+    { name: '', email: 'bo@x.com', joined: '2026-07-29', lastSeen: '', app: false },
+    { name: 'Owner', email: 'BaldaufDan@gmail.com', joined: '2026-07-29', lastSeen: '', app: true },
+  ];
+  const email = renderWeeklySummary({ stats, priorStats: stats, adminNewUsers: newUsers });
+  assert.match(email.html, /<h2[^>]*>New sign-ups<\/h2>/);
+  assert.match(email.html, /<b>2<\/b> new users in the last 7 days/);
+  assert.match(email.html, />1<\/td><td[^>]*>Ann<\/td><td[^>]*>ann@x\.com<\/td><td[^>]*>Aug 1<\/td><td[^>]*>yes</);
+  assert.match(email.html, />2<\/td><td[^>]*>bo@x\.com<\/td>/);
+  assert.doesNotMatch(email.html, /BaldaufDan/);
+  assert.match(email.text, /NEW SIGN-UPS — 2 in the last 7 days\n {2}1\. Ann <ann@x\.com> — joined Aug 1 \(app\)\n {2}2\. bo@x\.com — joined Jul 29/);
+
+  const none = renderWeeklySummary({ stats, priorStats: stats, adminNewUsers: [] });
+  assert.match(none.html, /<b>0<\/b> new users in the last 7 days/);
+  // Unknown (no week-old snapshot) and everyone else's email: no section.
+  assert.doesNotMatch(renderWeeklySummary({ stats, priorStats: stats }).html, /New sign-ups/);
 });
