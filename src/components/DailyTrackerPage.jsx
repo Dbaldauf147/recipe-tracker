@@ -4,8 +4,9 @@ import { loadIngredients } from '../utils/ingredientsStore';
 import { dayTotals, convertSupplementAmount, resolveSupplements } from '../utils/dailyTotals';
 import { ingredientMatchScore } from '../utils/ingredientMatch';
 import { getSizeGrams } from '../utils/units';
-import { saveField, loadField, loadRestaurants, saveRestaurants, saveSpotForOwner, saveDailyLogToFirestore, loadDailyLogFromFirestore, loadFriends, getUsername, shareMeal, subscribeSpotVisits } from '../utils/firestoreSync';
+import { saveField, loadField, loadRestaurants, saveRestaurants, saveSpotForOwner, loadDailyLogFromFirestore, loadFriends, getUsername, shareMeal, subscribeSpotVisits } from '../utils/firestoreSync';
 import { fillMealGapsFromVisits } from '../utils/visitMealFill';
+import { recordDailyLogEdit, flushDailyLog, pendingDailyLogDates } from '../utils/dailyLogSync';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, Legend, CartesianGrid, Area, ComposedChart } from 'recharts';
 import { RecipeDetail } from './RecipeDetail';
 import styles from './DailyTrackerPage.module.css';
@@ -149,51 +150,14 @@ function loadDailyLog() {
   }
 }
 
-function slimLogForFirestore(log) {
-  // Strip heavy fields to minimize doc size. No day trim here any more: it
-  // used to keep only the newest 150 date keys, which silently DELETED older
-  // meals from the server. Old days now move to the monthly archive, and
-  // saveDailyLogToFirestore leaves archived days out of the write.
-  const keys = Object.keys(log).sort();
-  const slim = {};
-  for (const k of keys) {
-    const day = log[k];
-    if (!day) continue;
-    slim[k] = {
-      ...day,
-      entries: (day.entries || []).map(e => {
-        // Keep essential fields only — strip full nutrition breakdown for Firestore
-        const { nutritionPerIngredient, ...rest } = e;
-        return rest;
-      }),
-    };
-  }
-  return slim;
-}
-
-export function saveDailyLog(log, user) {
-  // Always save full log to localStorage (no size limit concern)
-  try {
-    localStorage.setItem(DAILY_LOG_KEY, JSON.stringify(log));
-  } catch {}
-  // Notify other views (Recipe List suggestions, etc.) that the daily log
-  // has changed so their localStorage-backed memos can refresh and pick
-  // up the new "last eaten" date.
-  try { window.dispatchEvent(new Event('firestore-sync')); } catch {}
-  if (user) {
-    window.__dailyLogLocalEdit = true;
-    // Save to a SEPARATE document (not the main user doc) to avoid 1MB limit;
-    // days older than 60 live in the monthly archive (dailyLogArchive.js).
-    const slim = slimLogForFirestore(log);
-    saveDailyLogToFirestore(user.uid, slim)
-      .then(() => {
-        setTimeout(() => { window.__dailyLogLocalEdit = false; }, 2000);
-      })
-      .catch((err) => {
-        console.error('Failed to save daily log:', err);
-        window.__dailyLogLocalEdit = false;
-      });
-  }
+/**
+ * Save an edit to the meal log. Pass the copy you edited as `prevLog`: only
+ * the dates that differ are written, laid over the server's latest copy, so a
+ * view holding an old copy can't put the old week back over meals logged
+ * since (see utils/dailyLogSync.js).
+ */
+export function saveDailyLog(log, user, prevLog) {
+  recordDailyLogEdit(prevLog, log, user);
 }
 
 function loadGoals() {
@@ -5347,9 +5311,21 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
             entries: finalEntries,
           };
         }
+        // Dates edited here whose save hasn't landed yet (offline, a failed
+        // request, a reload mid-save) keep THIS browser's version — the server
+        // simply hasn't heard about them. The flush below sends them.
+        for (const date of pendingDailyLogDates()) {
+          if (prev[date] === undefined) delete merged[date];
+          else merged[date] = prev[date];
+        }
         try { localStorage.setItem(DAILY_LOG_KEY, JSON.stringify(merged)); } catch {}
+        // The Week Plan page and its goal tiles keep their own copy, read from
+        // localStorage; without this they kept showing the pre-merge week.
+        // Deferred: this runs inside a state updater.
+        setTimeout(() => { try { window.dispatchEvent(new Event('firestore-sync')); } catch { /* ignore */ } }, 0);
         return merged;
       });
+      flushDailyLog(user.uid);
     }).catch(() => {});
   }, [user]);
 
@@ -5378,17 +5354,23 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
     const res = fillMealGapsFromVisits(dailyLog, visitsForFill, spotsForFill);
     if (!res.changed) return;
     setDailyLog(res.log);
-    saveDailyLog(res.log, user);
+    saveDailyLog(res.log, user, dailyLog);
   }, [user, remoteLogReady, visitsForFill, spotsForFill, dailyLog]);
 
-  // Re-load daily log when Firestore syncs data from another device
-  // (firestore-sync event is for main user doc — dailyLog is no longer there, so skip overwriting)
+  // Keep this view's copy in step with the one on disk. A meal-log save
+  // re-reads the server and folds the result (meals another device logged,
+  // edits made in the other view of this page) into localStorage, then fires
+  // `daily-log-synced`. Re-read it so this view never edits — and saves
+  // from — a copy older than the one on disk.
   useEffect(() => {
-    function handleSync() {
-      // Don't overwrite from main doc sync — dailyLog is in subcollection now
+    function handleLogSynced() {
+      setDailyLog(prev => {
+        const disk = loadDailyLog();
+        return JSON.stringify(disk) === JSON.stringify(prev) ? prev : disk;
+      });
     }
-    window.addEventListener('firestore-sync', handleSync);
-    return () => window.removeEventListener('firestore-sync', handleSync);
+    window.addEventListener('daily-log-synced', handleLogSynced);
+    return () => window.removeEventListener('daily-log-synced', handleLogSynced);
   }, []);
 
   // Pre-compute nutrition for uncached recipes in the background
@@ -5439,7 +5421,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
       const next = { ...prev };
       if (!next[date]) next[date] = { entries: [] };
       next[date] = { ...next[date], daySkipped: !next[date].daySkipped };
-      saveDailyLog(next, user);
+      saveDailyLog(next, user, prev);
       return next;
     });
   }
@@ -5454,7 +5436,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
         ? current.filter(s => s !== slot)
         : [...current, slot];
       next[d] = { ...next[d], skippedMeals: updated };
-      saveDailyLog(next, user);
+      saveDailyLog(next, user, prev);
       return next;
     });
   }
@@ -5473,7 +5455,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
         ? current.filter(s => s !== slot)
         : [...current, slot];
       next[d] = { ...next[d], eatingOutMeals: updated };
-      saveDailyLog(next, user);
+      saveDailyLog(next, user, prev);
       return next;
     });
   }
@@ -5488,7 +5470,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
       const isTravel = !!day?.travelDay && !!day?.daySkipped;
       if (isTravel === on) return prev;
       const next = { ...prev, [targetDate]: { ...(day || { entries: [] }), daySkipped: on, travelDay: on } };
-      saveDailyLog(next, user);
+      saveDailyLog(next, user, prev);
       return next;
     });
   }
@@ -5517,7 +5499,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
         dayNext.eatingOutMeals = dayNext.eatingOutMeals.filter(s => s !== slot);
       }
       next[d] = dayNext;
-      saveDailyLog(next, user);
+      saveDailyLog(next, user, prev);
       return next;
     });
   }
@@ -5536,7 +5518,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
       }
       const next = { ...prev };
       next[d] = { ...day, cookRecipes: [...recipeIds] };
-      saveDailyLog(next, user);
+      saveDailyLog(next, user, prev);
       return next;
     });
   }
@@ -5630,7 +5612,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
         placed++;
       }
       if (placed === 0) return prev;
-      saveDailyLog(next, user);
+      saveDailyLog(next, user, prev);
       return next;
     });
   }
@@ -5828,7 +5810,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
         const entries = [...keptManual, ...rebuiltAuto];
         merged[d] = base ? { ...base, entries } : { entries };
       }
-      saveDailyLog(merged, user);
+      saveDailyLog(merged, user, prev);
       return merged;
     });
   }, [prepareOnly, viewMode, dailyLog, weeklyPlan, weeklyServings, recipes, user, prepareAnchorStr]);
@@ -5843,7 +5825,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
         ...next[dateStr],
         entries: next[dateStr].entries.map(e => e.id === entryId ? { ...e, ...updatedEntry } : e),
       };
-      saveDailyLog(next, user);
+      saveDailyLog(next, user, prev);
       return next;
     });
   }
@@ -5854,7 +5836,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
       if (!next[date]) return prev;
       next[date] = { ...next[date], entries: next[date].entries.filter(e => e.id !== entryId) };
       if (next[date].entries.length === 0) delete next[date];
-      saveDailyLog(next, user);
+      saveDailyLog(next, user, prev);
       return next;
     });
   }
@@ -5918,7 +5900,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
         if (!next[targetDate]) next[targetDate] = { entries: [] };
         next[targetDate] = { ...next[targetDate], entries: [...next[targetDate].entries, movedEntry] };
       }
-      saveDailyLog(next, user);
+      saveDailyLog(next, user, prev);
       return next;
     });
   }
@@ -5965,7 +5947,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
         && !(Array.isArray(next[targetDate].autoSkip) && next[targetDate].autoSkip.length)) {
         delete next[targetDate];
       }
-      saveDailyLog(next, user);
+      saveDailyLog(next, user, prev);
       return next;
     });
   }
@@ -6087,7 +6069,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
             onTag={(name) => {
               setDailyLog(prev => {
                 const next = setEventTag(prev, editModal.dateStr, [editModal.entryId], name);
-                if (next !== prev) saveDailyLog(next, user);
+                if (next !== prev) saveDailyLog(next, user, prev);
                 return next;
               });
             }}

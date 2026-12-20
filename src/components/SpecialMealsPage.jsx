@@ -69,7 +69,7 @@ export function SpecialMealsPage({ user, onClose }) {
   function persist(next) {
     if (next === log) return;
     setLog(next);
-    saveDailyLog(next, user);
+    saveDailyLog(next, user, log);
   }
 
   function pickDate(next, presetName) {
