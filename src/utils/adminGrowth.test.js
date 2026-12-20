@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ACTIVE_WINDOW_DAYS, activeUsersIn, activeUserListIn, totalUsersIn, summarizeUserGrowth, growthHeadline,
+  ACTIVE_WINDOW_DAYS, activeUsersIn, activeUserListIn, totalUsersIn, summarizeUserGrowth, growthHeadline, newUsersIn,
 } from '../../lib/adminGrowth.js';
 
 // The user-growth series behind the admin dashboard's "Users over time" chart
@@ -239,4 +239,23 @@ test('an excluded account drops out of the active count, even over a stored tota
   const { points } = summarizeUserGrowth([s, snap('2026-09-27', [user('Owner', '2026-09-26T12:00:00Z')])], { excludeEmails: ['owner@x.com'] });
   assert.deepEqual(points.map(p => p.active), [1, 0]);
   assert.deepEqual(points.map(p => p.total), [2, 1]);
+});
+
+test('newUsersIn: accounts in the newest snapshot that a week-old one lacked, with the day each appeared', () => {
+  const u = (uid, extra = {}) => ({ uid, email: `${uid}@x.com`, displayName: uid.toUpperCase(), ...extra });
+  const snaps = [
+    { date: '2026-08-01', users: [u('a'), u('b'), u('c'), u('d', { mobileLastLogin: '2026-08-01T10:00:00Z' }), u('o', { email: 'Owner@x.com' })] },
+    { date: '2026-07-29', users: [u('a'), u('b'), u('c')] },
+    { date: '2026-07-27', users: [u('a'), u('b')] },
+    { date: '2026-07-25', users: [u('a'), u('b')] }, // the week-old baseline
+    { date: '2026-07-20', users: [u('a')] },
+  ];
+  const list = newUsersIn(snaps, 7, { excludeEmails: ['owner@x.com'] });
+  assert.deepEqual(list.map(n => [n.email, n.joined, n.app]), [['d@x.com', '2026-08-01', true], ['c@x.com', '2026-07-29', false]]);
+  assert.equal(list[1].name, 'C');
+  // Nothing old enough to compare against: unknown, not empty.
+  assert.equal(newUsersIn(snaps.slice(0, 3)), null);
+  // Compacted rows (no users[]) don't count as a baseline.
+  assert.equal(newUsersIn([snaps[0], { date: '2026-07-20', totals: { users: 1 } }]), null);
+  assert.equal(newUsersIn([]), null);
 });
