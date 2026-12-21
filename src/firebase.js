@@ -1,7 +1,8 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, FacebookAuthProvider, OAuthProvider } from 'firebase/auth';
+import { getAuth, initializeAuth, inMemoryPersistence, GoogleAuthProvider, FacebookAuthProvider, OAuthProvider } from 'firebase/auth';
 import { initializeFirestore } from 'firebase/firestore';
 import { pickAuthDomain } from './utils/authDomain.js';
+import { IS_NEW_USER_PREVIEW } from './utils/newUserPreview.js';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -18,7 +19,11 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 
-export const auth = getAuth(app);
+// The /new-user preview is never signed in: in-memory auth doesn't pick up the
+// session this browser may already hold for the real app, and can't end it.
+export const auth = IS_NEW_USER_PREVIEW
+  ? initializeAuth(app, { persistence: inMemoryPersistence })
+  : getAuth(app);
 // `ignoreUndefinedProperties` makes Firestore drop fields whose value is
 // `undefined` instead of throwing. Bulk-imported restaurants have lots of
 // optional fields (mealType, dish, address, …) that are commonly undefined,

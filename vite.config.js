@@ -1,6 +1,8 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 // Dev-only middleware: proxies /api/fetch-url?url=... requests server-side
 // so the browser never hits CORS issues.
@@ -256,6 +258,35 @@ function buildVersionPlugin() {
   };
 }
 
+// Emits new-user.html: the same page with the preview's own manifest, name and
+// icon, so "Add to Home Screen" on /new-user makes an icon that opens /new-user.
+// (With the app's manifest the icon would open "/", the real account.) Made from
+// the finished index.html so the two can't drift; vercel.json routes to it.
+function newUserPreviewPage() {
+  let outDir = 'dist';
+  return {
+    name: 'new-user-preview-page',
+    apply: 'build',
+    configResolved(config) { outDir = resolve(config.root, config.build.outDir); },
+    closeBundle: {
+      order: 'post',
+      sequential: true,
+      handler() {
+        let html = readFileSync(resolve(outDir, 'index.html'), 'utf8');
+        for (const [from, to] of [
+          ['href="/manifest.webmanifest"', 'href="/new-user.webmanifest"'],
+          ['href="/pwa-192x192.png"', 'href="/new-user-192x192.png"'],
+          ['<title>Prep Day</title>', '<title>Prep Day: New User</title>\n    <meta name="apple-mobile-web-app-title" content="New User" />'],
+        ]) {
+          if (!html.includes(from)) throw new Error(`new-user.html: ${from} is not in index.html`);
+          html = html.replace(from, to);
+        }
+        writeFileSync(resolve(outDir, 'new-user.html'), html);
+      },
+    },
+  };
+}
+
 // Dev-only: run api/source-images.js in-process (the import photo picker).
 function sourceImagesDev() {
   return {
@@ -296,6 +327,7 @@ export default defineConfig({
     instagramCaptionProxy(),
     tiktokCaptionProxy(),
     restaurantSearchProxy(),
+    newUserPreviewPage(),
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {

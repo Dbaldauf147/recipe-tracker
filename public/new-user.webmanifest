@@ -1,0 +1,23 @@
+{
+  "id": "/new-user",
+  "name": "Prep Day: New User",
+  "short_name": "New User",
+  "description": "What a brand-new Prep Day user sees",
+  "start_url": "/new-user",
+  "scope": "/new-user",
+  "display": "standalone",
+  "theme_color": "#2C2520",
+  "background_color": "#FAF8F5",
+  "icons": [
+    {
+      "src": "/new-user-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/new-user-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
