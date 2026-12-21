@@ -4,6 +4,7 @@ import { auth, googleProvider, facebookProvider, appleProvider } from '../fireba
 import { loadUserData, migrateToFirestore, hydrateLocalStorage, saveField, recordLogin, subscribeToUserData, loadPendingSetup, backupAllUserData, syncUserLookupIndexes, resetWeeklyPlanOps } from '../utils/firestoreSync';
 import { syncMealImages, clearImageCache } from '../utils/generateMealImage';
 import { syncExerciseImages, clearExerciseImageCache } from '../utils/exerciseImages';
+import { IS_NEW_USER_PREVIEW, loadPreviewSession, previewUser, savePreviewSession } from '../utils/newUserPreview';
 
 const AuthContext = createContext(null);
 
@@ -66,15 +67,18 @@ const USER_DATA_TIMEOUT_MS = 10000;
 const READ_TIMED_OUT = Symbol('firestore-read-timed-out');
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [dataReady, setDataReady] = useState(false);
-  const [isGuest, setIsGuest] = useState(false);
-  const isGuestRef = useRef(false);
-  const [onboardingSteps, setOnboardingSteps] = useState([]);
-  const [completedSteps, setCompletedSteps] = useState([]);
+  // Only /new-user has one of these: there is no server account to ask where
+  // onboarding got to, so it's kept in the preview's own storage.
+  const [saved] = useState(() => (IS_NEW_USER_PREVIEW ? loadPreviewSession() : {}));
+  const [user, setUser] = useState(saved.user || null);
+  const [loading, setLoading] = useState(!IS_NEW_USER_PREVIEW);
+  const [dataReady, setDataReady] = useState(!!saved.user);
+  const [isGuest, setIsGuest] = useState(!!saved.isGuest);
+  const isGuestRef = useRef(!!saved.isGuest);
+  const [onboardingSteps, setOnboardingSteps] = useState(saved.onboardingSteps || []);
+  const [completedSteps, setCompletedSteps] = useState(saved.completedSteps || []);
   const [justOnboarded, setJustOnboarded] = useState(false);
-  const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(false);
+  const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(!!saved.hasCompletedOnboarding);
   const firestoreUnsubRef = useRef(null);
   const [syncVersion, setSyncVersion] = useState(0);
   // ISO string from userData.deletedAtClient when soft-delete is pending; null otherwise.
@@ -84,6 +88,25 @@ export function AuthProvider({ children }) {
   const currentOnboardingStep = onboardingSteps[0] || null;
 
   useEffect(() => {
+    if (!IS_NEW_USER_PREVIEW) return;
+    savePreviewSession({ user, isGuest, onboardingSteps, completedSteps, hasCompletedOnboarding });
+  }, [user, isGuest, onboardingSteps, completedSteps, hasCompletedOnboarding]);
+
+  /**
+   * Every sign-up / sign-in button on /new-user. Lands exactly where a first
+   * sign-in does above (no account data → the 'goals' step), without creating
+   * an account or sending what was typed anywhere.
+   */
+  function startPreviewAccount(details) {
+    setAuthError(null);
+    setUser(previewUser({ ...details, createdAt: new Date().toISOString() }));
+    setDataReady(true);
+    setOnboardingSteps(['goals']);
+    setCompletedSteps([]);
+  }
+
+  useEffect(() => {
+    if (IS_NEW_USER_PREVIEW) return undefined;
     async function applyAuthState(firebaseUser) {
       // Clean up previous Firestore listener
       if (firestoreUnsubRef.current) {
@@ -371,6 +394,7 @@ export function AuthProvider({ children }) {
   const [authError, setAuthError] = useState(null);
 
   async function signInWithGoogle() {
+    if (IS_NEW_USER_PREVIEW) return startPreviewAccount({ provider: 'google.com' });
     try {
       setAuthError(null);
       await signInWithPopup(auth, googleProvider);
@@ -381,6 +405,7 @@ export function AuthProvider({ children }) {
   }
 
   async function signInWithFacebook() {
+    if (IS_NEW_USER_PREVIEW) return startPreviewAccount({ provider: 'facebook.com' });
     try {
       setAuthError(null);
       await signInWithPopup(auth, facebookProvider);
@@ -391,6 +416,7 @@ export function AuthProvider({ children }) {
   }
 
   async function signInWithApple() {
+    if (IS_NEW_USER_PREVIEW) return startPreviewAccount({ provider: 'apple.com' });
     try {
       setAuthError(null);
       await signInWithPopup(auth, appleProvider);
@@ -478,7 +504,7 @@ export function AuthProvider({ children }) {
 
   async function completeKeyIngredients(ingredients) {
     localStorage.setItem('sunday-key-ingredients', JSON.stringify(ingredients));
-    if (user) {
+    if (user?.uid) {
       const userData = await loadUserData(user.uid);
       if (!userData) {
         await migrateToFirestore(user.uid);
@@ -499,6 +525,7 @@ export function AuthProvider({ children }) {
   }
 
   async function signUpWithEmail(email, password, name, username) {
+    if (IS_NEW_USER_PREVIEW) return startPreviewAccount({ name });
     try {
       setAuthError(null);
       const { user: newUser } = await createUserWithEmailAndPassword(auth, email, password);
@@ -520,6 +547,7 @@ export function AuthProvider({ children }) {
   }
 
   async function signInWithEmail(email, password) {
+    if (IS_NEW_USER_PREVIEW) return startPreviewAccount();
     try {
       setAuthError(null);
       await signInWithEmailAndPassword(auth, email, password);
@@ -530,6 +558,7 @@ export function AuthProvider({ children }) {
   }
 
   async function resetPassword(email) {
+    if (IS_NEW_USER_PREVIEW) return true; // no email is sent
     try {
       setAuthError(null);
       await sendPasswordResetEmail(auth, email);
@@ -558,7 +587,7 @@ export function AuthProvider({ children }) {
     // Storage is gone; a surviving weekly-plan op would only fight the next
     // account's first snapshot.
     resetWeeklyPlanOps();
-    if (isGuestRef.current) {
+    if (isGuestRef.current || IS_NEW_USER_PREVIEW) {
       isGuestRef.current = false;
       setIsGuest(false);
       setUser(null);

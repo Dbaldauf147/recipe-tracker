@@ -57,7 +57,7 @@ export function WhoopPage({ user, onClose }) {
   }, []);
 
   const loadData = useCallback(async () => {
-    if (!user?.uid) return;
+    if (!user?.uid) { setStatus('disconnected'); return; }
     setStatus('loading');
     setError('');
     try {

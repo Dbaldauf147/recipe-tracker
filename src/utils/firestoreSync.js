@@ -5,6 +5,7 @@ import { activeUsersIn } from '../../lib/adminGrowth.js';
 import { ARCHIVE_COLLECTION, isMonthKey, parseArchiveDoc, flattenArchive, mergeArchiveUnder, omitArchivedDays } from './dailyLogArchive.js';
 import { parseQuantity } from './parseQuantity.js';
 import { mealsMissingFrom, applyMissingMeals, describeMissingMeals } from './dailyLogMerge.js';
+import { IS_NEW_USER_PREVIEW } from './newUserPreview.js';
 import { cleanSubScores, sanitizeSubItemLists } from './ratingSubItems.js';
 
 // ── Data-safety layer (mirrors the mobile app) ──────────────────────────────
@@ -287,6 +288,7 @@ export async function loadDailyLogForMerge(uid) {
  * Load daily log from the separate Firestore document.
  */
 export async function loadDailyLogFromFirestore(uid) {
+  if (!uid) return {};
   try {
     const ref = doc(db, 'users', uid, 'data', 'dailyLog');
     const [snap, archive] = await Promise.all([getDoc(ref), loadDailyLogArchive(uid)]);
@@ -422,6 +424,7 @@ export async function mergeRestoreDailyLog(uid, point) {
 }
 
 export async function saveField(uid, field, value) {
+  if (!uid) return; // the /new-user preview's account: local only
   // Large fields go to separate subcollection docs to avoid the 1 MB user
   // doc limit. New ones added here as we hit the cap.
   if (field === 'recipes') {
@@ -1284,6 +1287,11 @@ export async function saveRestaurants(uid, rows) {
 export async function loadAppDefaults(uid) {
   if (!uid) return null;
   try {
+    if (IS_NEW_USER_PREVIEW) {
+      // Not signed in, so the rules refuse the doc; the API hands over the same fields.
+      const res = await fetch('/api/new-user-defaults');
+      return res.ok ? await res.json() : null;
+    }
     const snap = await getDoc(doc(db, 'users', uid, 'data', 'appDefaults'));
     return snap.exists() ? snap.data() : null;
   } catch {
@@ -1370,6 +1378,7 @@ export async function loadRecipesFromFirestore(uid) {
  * Recipes are loaded from subcollection if available, with migration from main doc.
  */
 export async function loadUserData(uid, { strict = false } = {}) {
+  if (!uid) return null; // as above: no account to read
   try {
     const ref = doc(db, 'users', uid);
     const snap = await getDoc(ref);

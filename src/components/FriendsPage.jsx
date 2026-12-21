@@ -56,7 +56,7 @@ export function FriendsPage({ onClose, addRecipe, importRecipes }) {
 
   /* ── Load initial data ── */
   const refresh = useCallback(async () => {
-    if (!uid) return;
+    if (!uid) { setLoading(false); return; }
     try {
       setLoadError(null);
       const [name, reqs, sent, frs, shared, meals] = await Promise.all([
