@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { todayKey } from '../utils/localDate';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
 import { saveField } from '../utils/firestoreSync';
+import { weekWeighWindowDays } from '../utils/weighWindow';
 import styles from './WeightTracker.module.css';
 
 function downloadWeightCSV(log) {
@@ -430,7 +431,11 @@ function shouldWeighToday(log) {
   // Check repeat interval
   if (settings.repeatUnit === 'day') return days >= settings.repeatEvery;
   if (settings.repeatUnit === 'week') {
-    return days >= (settings.repeatEvery * 7 - 6); // Allow within the target week
+    // An early weigh-in (after the previous weigh day) covers this one.
+    return days >= weekWeighWindowDays(
+      i => isWeighDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() - i), settings),
+      settings.repeatEvery,
+    );
   }
   if (settings.repeatUnit === 'month') {
     const thisMonth = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
@@ -452,7 +457,10 @@ function getNextWeighDate(log) {
     if (candidate < today && i < 365) continue; // skip past dates unless far future
     if (isWeighDay(candidate, settings)) {
       if (settings.repeatUnit === 'day' && i < settings.repeatEvery) continue;
-      if (settings.repeatUnit === 'week' && i < settings.repeatEvery * 7 - 6) continue;
+      if (settings.repeatUnit === 'week' && i < weekWeighWindowDays(
+        k => isWeighDay(new Date(candidate.getFullYear(), candidate.getMonth(), candidate.getDate() - k), settings),
+        settings.repeatEvery,
+      )) continue;
       return candidate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     }
   }
