@@ -16,6 +16,7 @@ import { renderMealReminder } from '../lib/mealReminderEmail.js';
 import { sendExpoPush, deadTokensFrom } from '../lib/expoPush.js';
 import { habitsPinnedToday, weekKeyOfDate } from './_data/habitPeriods.js';
 import { loadHabitLogAdmin } from './_data/habitLogYears.js';
+import { weekWeighWindowDays } from '../src/utils/weighWindow.js';
 // Same count the web left-nav badge uses, so the icon and the site agree.
 import { countOutstandingHabits, weeklyDueIn } from '../src/utils/habitOutstanding.js';
 
@@ -261,7 +262,13 @@ function shouldWeighToday(weightLog, bodyStats, dateKey, dow) {
   const [y, m, d] = dateKey.split('-').map(Number);
   if (!isWeighDay(y, m, d, dow, settings)) return false;
   if (settings.repeatUnit === 'day') return days >= settings.repeatEvery;
-  if (settings.repeatUnit === 'week') return days >= settings.repeatEvery * 7 - 6;
+  if (settings.repeatUnit === 'week') {
+    // An early weigh-in (after the previous weigh day) covers this one.
+    return days >= weekWeighWindowDays(i => {
+      const [yy, mm, dd] = addDays(dateKey, -i).split('-').map(Number);
+      return isWeighDay(yy, mm, dd, dowOf(yy, mm, dd), settings);
+    }, settings.repeatEvery);
+  }
   if (settings.repeatUnit === 'month') {
     return !log.some(e => e.date.startsWith(dateKey.slice(0, 7)));
   }
