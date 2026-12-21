@@ -15,6 +15,7 @@ import { visitStatsByPlace } from '../utils/spotVisits';
 import { healthyByLongestSince } from '../utils/healthyPlaces';
 import { recentPlaces } from '../utils/recentPlaces';
 import { lastVisitDays, shortAgo, rowRatings } from '../utils/listRowSummary';
+import { shouldSuggestVisited } from '../utils/visitedSuggestion';
 import {
   isSteakhouse, guysNightPatch, guysNightSections,
   guysNightDates, addGuysNightDatePatch, removeGuysNightDatePatch, formatGuysNightDate,
@@ -1598,7 +1599,10 @@ function useRatingReveal(ownerUid, spotId) {
   };
 }
 
-function SpotRatings({ ownerUid, spotId, spot, user }) {
+// `status` + `onMarkVisited` are only passed by the editor, where the status
+// can actually change: once you've scored a spot that is still "Want to try",
+// it offers to move it to Visited (the friend's-spot sheet passes neither).
+function SpotRatings({ ownerUid, spotId, spot, user, status, onMarkVisited }) {
   const [docs, setDocs] = useState([]);
   // Local copy of MY scores for instant feedback; re-synced from the live doc.
   const [myScores, setMyScores] = useState({});
@@ -1850,6 +1854,14 @@ function SpotRatings({ ownerUid, spotId, spot, user }) {
           : 'Put this spot in a bucket to rate it on that bucket’s categories.'}
         {categories.some(c => c.preserved) && ' Rows marked * were rated under a different bucket and are kept for the record.'}
       </p>
+      {onMarkVisited && shouldSuggestVisited(status, myScores) && (
+        <div className={styles.visitedSuggest} role="status" data-testid="visited-suggestion">
+          <span>You&rsquo;ve rated this place but it&rsquo;s still on <strong>Want to try</strong>. Been there?</span>
+          <button type="button" className={styles.visitedSuggestBtn} onClick={onMarkVisited}>
+            Mark visited
+          </button>
+        </div>
+      )}
       {openCategory && (
         <RatingSubItemsPopup
           category={openCategory}
@@ -2776,6 +2788,9 @@ function EditModal({ initial, onSave, onClose, onDelete, cuisineSuggestions, loc
                 spotId={initial.id}
                 spot={{ ...initial, buckets }}
                 user={user}
+                status={status}
+                // Flips the status buttons above; Save keeps it like any edit.
+                onMarkVisited={() => setStatus('visited')}
               />
               <SpotComments ownerUid={initial._ownerUid || user.uid} spotId={initial.id} user={user} />
             </>

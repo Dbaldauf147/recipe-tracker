@@ -3218,3 +3218,31 @@
   font-size: 0.8rem;
   cursor: pointer;
 }
+
+/* "You've rated this but it's still Want to try" — under the ratings table. */
+.visitedSuggest {
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #f0c36d;
+  background: #fff7e0;
+  color: #7a5200;
+  font-size: 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.visitedSuggestBtn {
+  border: 1px solid #c98a12;
+  background: #fff;
+  color: #7a5200;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.visitedSuggestBtn:hover { background: #fdeec4; }
