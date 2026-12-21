@@ -68,6 +68,7 @@
 import { createHash } from 'crypto';
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import { eventListBounds, collectPages, indexSyncedEvents } from '../src/utils/calendarEventList.js';
 import { typesInRotation, normalizeTypePaused } from '../src/utils/workoutTypeRotation.js';
 
 if (getApps().length === 0) {
@@ -688,7 +689,7 @@ export default async function handler(req, res) {
   // enables DELETION in the past; creation/patching stays gated on windowStart.
   const listStart = isoOf(addDays(todayDt, -28));
 
-  const summary = { scanned: 0, eligible: 0, synced: 0, skipped: 0, created: 0, patched: 0, adopted: 0, deleted: 0, invited: 0, calendarsCreated: 0, calendarsRenamed: 0, errors: [], dryRun };
+  const summary = { scanned: 0, eligible: 0, synced: 0, skipped: 0, created: 0, patched: 0, adopted: 0, deleted: 0, deduped: 0, invited: 0, calendarsCreated: 0, calendarsRenamed: 0, errors: [], dryRun };
 
   try {
     const snap = await db.collection('users').get();
@@ -904,24 +905,25 @@ export default async function handler(req, res) {
         // List our tagged events in the window.
         const params = new URLSearchParams({
           privateExtendedProperty: 'prepDayWorkout=true',
-          timeMin: `${listStart}T00:00:00Z`,
-          timeMax: `${windowEndStr}T23:59:59Z`,
+          ...eventListBounds(listStart, windowEndStr),
           singleEvents: 'true',
           maxResults: '250',
         });
-        const listed = await gcal(accessToken, `/calendars/${encodeURIComponent(calendarId)}/events?${params}`);
-        const existing = new Map();
-        for (const ev of (listed.items || [])) {
-          const date = ev.start?.date || (ev.start?.dateTime || '').slice(0, 10);
-          if (!date) continue;
+        const listed = await collectPages((pageToken) => {
+          if (pageToken) params.set('pageToken', pageToken);
+          return gcal(accessToken, `/calendars/${encodeURIComponent(calendarId)}/events?${params}`);
+        });
+        const { existing, duplicates } = indexSyncedEvents(listed, {
+          windowEnd: windowEndStr,
           // Events written before multi-kind support carry no prepDayKind; ones
           // written before per-category timing are tagged 'workout'. Both re-key
           // to that day's category so they're PATCHed in place rather than
           // deleted and recreated (which would churn event ids).
-          const raw = ev.extendedProperties?.private?.prepDayKind || ANY_WORKOUT;
-          const kind = raw === ANY_WORKOUT ? (workoutByDate[date]?.kind || ANY_WORKOUT) : raw;
-          existing.set(`${date}|${kind}`, ev);
-        }
+          kindOf: (ev, date) => {
+            const raw = ev.extendedProperties?.private?.prepDayKind || ANY_WORKOUT;
+            return raw === ANY_WORKOUT ? (workoutByDate[date]?.kind || ANY_WORKOUT) : raw;
+          },
+        });
 
         // Before diffing, work out which about-to-be-deleted events a newly
         // planned workout can take over. A day flipping weights → cardio changes
@@ -1062,6 +1064,18 @@ export default async function handler(req, res) {
             { method: 'DELETE' },
           );
           summary.deleted++;
+        }
+
+        // Delete surplus copies of an event. Always silent: the guest keeps the
+        // surviving one, so there is nothing to tell them. Today is included,
+        // since removing a copy doesn't change what the day says.
+        for (const ev of duplicates) {
+          await gcal(
+            accessToken,
+            `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(ev.id)}?sendUpdates=none`,
+            { method: 'DELETE' },
+          );
+          summary.deduped++;
         }
 
         // Record what this run settled on, so an unchanged plan can skip the
