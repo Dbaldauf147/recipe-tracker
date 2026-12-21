@@ -358,6 +358,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{ico,png,svg,woff2}'],
+        // The phone-app preview: not something every visitor should download.
+        globIgnores: ['**/node_modules/**/*', 'new-user-app/**'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         // Auto-update: take over as soon as a new SW installs and claim open
         // clients, so a deploy reaches the user on their next load without

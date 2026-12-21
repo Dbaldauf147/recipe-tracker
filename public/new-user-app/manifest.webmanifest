@@ -1,0 +1,22 @@
+{
+  "id": "/new-user-app",
+  "name": "Prep Day app: New User",
+  "short_name": "New User App",
+  "start_url": "/new-user-app/",
+  "scope": "/new-user-app",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "icons": [
+    {
+      "src": "/new-user-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/new-user-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
