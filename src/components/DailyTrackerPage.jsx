@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { NUTRIENTS, fetchNutritionForIngredient, fetchNutritionForRecipe, effectiveCalorieGoal, whoopBudgetEnabled, whoopCaloriesForDate } from '../utils/nutrition';
+import { mealsLoggedBefore } from '../utils/mealsLoggedBefore';
 import { loadIngredients } from '../utils/ingredientsStore';
 import { dayTotals, convertSupplementAmount, resolveSupplements } from '../utils/dailyTotals';
 import { ingredientMatchScore } from '../utils/ingredientMatch';
@@ -6011,7 +6012,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
   const missMainLogged = (missTodayData.entries || []).filter(e => ['breakfast', 'lunch', 'dinner'].includes(e.mealSlot)).length;
   const missSkipped = (missTodayData.skippedMeals || []).length;
   const missingMealCount = 3 - missMainLogged - missSkipped;
-  const showMissingMeals = !missTodayData.daySkipped && missingMealCount > 0;
+  const showMissingMeals = !missTodayData.daySkipped && missingMealCount > 0 && mealsLoggedBefore(dailyLog, todayStr());
 
   return (
     <div className={prepareOnly ? styles.prepareEmbed : styles.container}>
