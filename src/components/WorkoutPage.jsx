@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { todayKey } from '../utils/localDate';
+import { defaultGyms } from '../utils/gymDefaults';
 import { subscribeWorkouts, writeWorkoutsMirror } from '../utils/workoutsSync';
 import { createPortal, flushSync } from 'react-dom';
 import { ComposedChart, Area, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, BarChart, Bar, ReferenceLine } from 'recharts';
@@ -85,12 +86,12 @@ function isWarmUp(name) {
 const MUSCLE_GROUPS = ['Chest', 'Back', 'Legs', 'Shoulders', 'Biceps', 'Triceps', 'Abs', 'Forearms', 'Cardio', 'Yoga', 'Heat', 'Whole Body'];
 
 
-const DEFAULT_GYMS = ['Edge South Tower', 'Home', 'Other'];
 const GYMS_KEY = 'sunday-workout-gyms';
 // Deload settings: user-doc field shared with the phone + local paint cache.
 const DELOAD_FIELD = 'deloadSettings';
 const DELOAD_KEY = 'sunday-deload-settings';
 
+/** The account's own list, or null when it has none (see defaultGyms). */
 function loadGyms() {
   try {
     const v = JSON.parse(localStorage.getItem(GYMS_KEY));
@@ -98,7 +99,7 @@ function loadGyms() {
       return v.map(g => (typeof g === 'string' ? g.trim() : '')).filter(Boolean);
     }
   } catch { /* fall through */ }
-  return [...DEFAULT_GYMS];
+  return null;
 }
 
 function saveGyms(data, uid) {
@@ -745,7 +746,7 @@ function deriveColMapOverride(parsedColMap, ncols) {
   return result;
 }
 
-function parseWorkoutCsv(text, overrideMap = null) {
+function parseWorkoutCsv(text, overrideMap = null, defaultGym = '') {
   const delim = detectDelim(text);
   // Strip BOM (Google Sheets CSV export sometimes prepends one).
   const cleaned = text.replace(/^﻿/, '');
@@ -910,7 +911,7 @@ function parseWorkoutCsv(text, overrideMap = null) {
     const entry = { group, exercise, sets, perArm, weight, notes, time };
     if (fixes.length > 0) cleanings.push({ lineNum, date, exercise, fixes });
 
-    if (!byDate.has(date)) byDate.set(date, { date, gym: gym || 'Edge South Tower', workoutType: '', entries: [] });
+    if (!byDate.has(date)) byDate.set(date, { date, gym: gym || defaultGym, workoutType: '', entries: [] });
     const bucket = byDate.get(date);
     if (!bucket.gym && gym) bucket.gym = gym;
     if (!bucket.workoutType && workoutType) bucket.workoutType = workoutType;
@@ -2821,8 +2822,11 @@ export function WorkoutPage({ onBack, user }) {
     setWorkouts(prev => (JSON.stringify(sorted) === JSON.stringify(prev) ? prev : sorted));
     setWorkoutsFromCloud(true);
   }), [user?.uid]);
-  const [gyms, setGymsState] = useState(loadGyms);
-  const [gym, setGym] = useState(() => loadGyms()[0] || '');
+  const [savedGyms, setGymsState] = useState(loadGyms);
+  const gyms = useMemo(() => savedGyms ?? defaultGyms(workouts), [savedGyms, workouts]);
+  // Null until one is chosen: a new browser's workouts arrive after this renders.
+  const [pickedGym, setGym] = useState(null);
+  const gym = pickedGym ?? gyms[0] ?? '';
   const [weightUnit, setWeightUnitState] = useState(loadWeightUnit);
   const setWeightUnit = (unit) => {
     setWeightUnitState(unit);
@@ -3818,7 +3822,7 @@ export function WorkoutPage({ onBack, user }) {
   function handleParseImport() {
     setImportError('');
     try {
-      const result = parseWorkoutCsv(importText, userColMap);
+      const result = parseWorkoutCsv(importText, userColMap, gyms[0]);
       if (result.workouts.length === 0) {
         setImportError('No valid rows found. Make sure Date and Exercises are mapped to columns with data.');
         // Even on no rows, keep headers visible so user can fix mapping.
@@ -3863,7 +3867,7 @@ export function WorkoutPage({ onBack, user }) {
     setUserColMap(next);
     setImportError('');
     try {
-      const result = parseWorkoutCsv(importText, next);
+      const result = parseWorkoutCsv(importText, next, gyms[0]);
       if (result.workouts.length === 0) {
         setImportError('No valid rows with current mapping. Check that Date and Exercises point to columns with data.');
       }
@@ -3945,7 +3949,7 @@ export function WorkoutPage({ onBack, user }) {
   useEffect(() => {
     const existing = workouts.find(w => w.date === selectedDate && !isStretchLog(w));
     if (existing) {
-      setGym(existing.gym || gyms[0] || '');
+      setGym(existing.gym || null);
       setWorkoutType(existing.workoutType || '');
       setSauna(!!existing.sauna);
       // A saved session reopens as what it was saved as.
@@ -7178,7 +7182,7 @@ export function WorkoutPage({ onBack, user }) {
                       setUserColMap(null);
                       // Auto-parse so user sees preview + mapping immediately.
                       try {
-                        const result = parseWorkoutCsv(text);
+                        const result = parseWorkoutCsv(text, null, gyms[0]);
                         const ncols = (result.headers || []).length;
                         if (ncols > 0) {
                           setImportPreview(result);
