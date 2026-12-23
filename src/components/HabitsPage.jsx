@@ -9,6 +9,7 @@ import { CALENDAR_DAYS, calendarCounts, habitCalendar } from '../utils/habitCale
 import { AUTO_PROMOTE_DAYS, AUTO_PROMOTE_PCT, autoPromoteNumbers, autoPromoteEta, autoPromoteAnswerExpired } from '../utils/habitAutoPromote';
 import { yesterdayDate, yesterdayDayKey, yesterdayUnloggedHabits, isBadHabit, habitMonthEvery, monthlyDueIn, habitPeriodKey, habitDueNow, habitWeekEvery, weeklyDueIn, weekKeyStart } from '../utils/habitOutstanding';
 import { normalizePtoRanges, ptoCellsToStamp, activePtoRange, ptoNotifyCandidates, effectivePtoRanges } from '../utils/habitPto';
+import { isWeeklyMealsRule, weeklyMealsMissMark } from '../utils/weeklyMealsMiss';
 import { nextMarkInCycle } from '../utils/habitMarkCycle';
 import { cueFields, cuesOf } from '../utils/habitCues';
 import styles from './HabitsPage.module.css';
@@ -5833,6 +5834,25 @@ function AutomaticView({ habits, automations, habitLog = {}, habitLogAuto = {}, 
                           value={r.elseMark || ''}
                           onChange={e => updateRule(r.id, { elseMark: e.target.value })}
                           style={{ ...selectStyle, color: r.elseMark ? MARK_META[r.elseMark]?.color : undefined, fontWeight: r.elseMark ? 700 : 400 }}
+                        >
+                          <option value="">— nothing</option>
+                          {MARK_ORDER.map(m => <option key={m} value={m}>{MARK_META[m].icon} {MARK_META[m].label}</option>)}
+                        </select>
+                      </>
+                    )}
+                    {/* Weekly % of meals tracked: what a finished week that fell
+                        short gets. Never set = No (✕). */}
+                    {isWeeklyMealsRule(r, habit) && (
+                      <>
+                        <span
+                          style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}
+                          title="Applied once the week (Sun–Sat) is over and its meals never reached the goal. Never marks the current week."
+                        >· week ends short →</span>
+                        <select
+                          aria-label="Mark when the week ends short"
+                          value={weeklyMealsMissMark(r)}
+                          onChange={e => updateRule(r.id, { elseMark: e.target.value })}
+                          style={{ ...selectStyle, color: MARK_META[weeklyMealsMissMark(r)]?.color, fontWeight: weeklyMealsMissMark(r) ? 700 : 400 }}
                         >
                           <option value="">— nothing</option>
                           {MARK_ORDER.map(m => <option key={m} value={m}>{MARK_META[m].icon} {MARK_META[m].label}</option>)}

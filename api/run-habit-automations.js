@@ -50,6 +50,10 @@
 // The backfill applies the same rule to the last WORKOUT_BACKFILL_DAYS, so a PT
 // day this engine had already ticked ✓ is corrected to Skip.
 //
+// WEEKLY MEALS MISS: the one non-daily rule that marks a miss. When a Sun–Sat
+// week ends short of the meals-tracked goal, a weekly `meals_tracked_goal` habit
+// gets ✕ (or the rule's elseMark; '' = nothing). See utils/weeklyMealsMiss.js.
+//
 // SOURCES:
 //   - 'prepday'   → evaluated here (reads dailyLog / weightLog / workouts).
 //   - 'rally'     → evaluated here by calling the Rally reach-out bridge
@@ -106,6 +110,7 @@ import {
 } from './_data/habitLogYears.js';
 import { sundayWeekKeyFromYMD, weekKeyOfDate, periodKeyFor } from './_data/habitPeriods.js';
 import { mealStatsForDays, mealsTrackedGoalOf, sundayWeekDates } from '../src/utils/mealsTracked.js';
+import { isWeeklyMealsRule, weeklyMealsCells } from '../src/utils/weeklyMealsMiss.js';
 import { isPtWorkout } from '../src/utils/workoutCategory.js';
 
 if (getApps().length === 0) {
@@ -233,6 +238,14 @@ function mainSlotsCovered(day) {
   return covered.size;
 }
 
+// The % a meals_tracked_goal rule compares against: its own threshold, or the
+// user's meals-tracked goal when that's blank.
+function mealsGoalFor(rule, nutritionGoals) {
+  return Number(rule?.threshold) > 0
+    ? Math.max(0, Math.min(100, Number(rule.threshold)))
+    : mealsTrackedGoalOf(nutritionGoals);
+}
+
 // Evaluate a single prepday trigger against the day's data. Returns true/false,
 // or null when the trigger can't be evaluated server-side (custom, etc.).
 // `habit` lets period-spanning cadences scan their whole period: a WEEKLY
@@ -254,9 +267,7 @@ function evalPrepdayTrigger(trigger, ctx, habit, rule) {
     // Comparison is >=, matching the tile's own `pct >= mealsTrackedGoal` — a
     // goal of exactly 50% met at exactly 50% shows a ✓ there, so it fires here.
     case 'meals_tracked_goal': {
-      const goal = Number(rule?.threshold) > 0
-        ? Math.max(0, Math.min(100, Number(rule.threshold)))
-        : mealsTrackedGoalOf(nutritionGoals);
+      const goal = mealsGoalFor(rule, nutritionGoals);
       const days = cadence === 'weekly' ? sundayWeekDates(dateKey) : [dateKey];
       return mealStatsForDays(days, logMap || {}).pct >= goal;
     }
@@ -404,9 +415,11 @@ export default async function handler(req, res) {
       // dailyLog lives in its own subcollection doc — load the whole day map
       // once; we index into it per processed day (today + yesterday).
       let logMap = {};
+      let logLoaded = false; // a failed read must not pass for "nothing tracked"
       try {
         const lSnap = await db.doc(`users/${uid}/data/dailyLog`).get();
         logMap = lSnap.exists ? (lSnap.data().log || {}) : {};
+        logLoaded = lSnap.exists;
       } catch { /* treat as no data */ }
 
       // Workouts are only needed if a rule uses them — fetch once for the days
@@ -744,6 +757,31 @@ export default async function handler(req, res) {
           bucket[rule.habitId] = mark;
           nextLog[wk] = bucket;
           nextAuto[wk] = { ...(nextAuto[wk] || {}), [rule.habitId]: mark };
+          changed++;
+        }
+      }
+
+      // Weekly meals-tracked habits: settle the week that just ended (✕ when it
+      // fell short of the goal), and turn a recent ✕ of ours into the rule's mark
+      // if the meals were logged late.
+      for (const rule of rules) {
+        const habit = habitById.get(rule.habitId);
+        if (!logLoaded || !isWeeklyMealsRule(rule, habit)) continue;
+        const goal = mealsGoalFor(rule, nutritionGoals);
+        const cells = weeklyMealsCells({
+          rule, habit, habitLog: nextLog, habitLogAuto: nextAuto,
+          dailyLog: logMap, goal, todayKey: when.dateKey, weekKeyOf: weekKeyOfDate,
+        });
+        for (const { key, mark, pct, met, write } of cells) {
+          nextStatus[key] = { ...(nextStatus[key] || {}), [rule.habitId]: {
+            reason: `${pct}% of the week's meals were tracked (goal ${goal}%) → ${markLabel(mark)}`,
+            source: rule.source, trigger: rule.trigger, day: when.dateKey, at: nowIso,
+          } };
+          if (!write) continue;
+          nextLog[key] = { ...(nextLog[key] || {}), [rule.habitId]: mark };
+          nextAuto[key] = { ...(nextAuto[key] || {}), [rule.habitId]: mark };
+          const stat = met ? 'weeklyMealsMet' : 'weeklyMealsMissed';
+          summary[stat] = (summary[stat] || 0) + 1;
           changed++;
         }
       }
