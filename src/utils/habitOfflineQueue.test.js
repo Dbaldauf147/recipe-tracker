@@ -239,3 +239,45 @@ test('with nothing held the snapshot is returned as-is', () => {
   assert.deepEqual(confirmed, {});
   assert.equal(log, remote);
 });
+
+// ---- fills (PTO's automatic Skip) -------------------------------------------
+
+const D = '2026-12-24';
+const fillCell = { key: D, habitId: 'h1', mark: 'skipped', fill: true };
+
+test('a fill never replaces a mark made on another device', () => {
+  const q = withMarkOps([], [fillCell], 'manual', makeId);
+  assert.equal(applyOps({ habitLog: { [D]: { h1: 'exceeded' } } }, q).habitLog[D].h1, 'exceeded');
+  assert.equal(applyOps({ habitLog: {} }, q).habitLog[D].h1, 'skipped');
+  assert.equal(applyCellsToLog({ [D]: { h1: 'done' } }, [fillCell])[D].h1, 'done');
+});
+
+test('a mark made over a queued fill is a plain mark', () => {
+  let q = withMarkOps([], [fillCell], 'manual', makeId);
+  q = withMarkOps(q, [{ key: D, habitId: 'h1', mark: 'done' }], 'manual', makeId);
+  assert.equal(q.length, 1);
+  assert.equal(q[0].fill, undefined);
+  assert.equal(applyOps({ habitLog: { [D]: { h1: 'skipped' } } }, q).habitLog[D].h1, 'done');
+});
+
+test('erasing a mark on PTO still ends on Skip, not the erased mark', () => {
+  let q = withMarkOps([], [{ key: D, habitId: 'h1', mark: null }], 'manual', makeId);
+  q = withMarkOps(q, [fillCell], 'manual', makeId);
+  assert.equal(applyOps({ habitLog: { [D]: { h1: 'missed' } } }, q).habitLog[D].h1, 'skipped');
+});
+
+test('a flushed fill holds over a stale blank but yields to any real mark', () => {
+  const held = recordConfirmed({}, withMarkOps([], [fillCell], 'manual', makeId), [], 1000);
+  assert.equal(reconcileConfirmed(held, {}, 1001).log[D].h1, 'skipped');
+  const seen = reconcileConfirmed(held, { [D]: { h1: 'done' } }, 1001);
+  assert.equal(seen.log[D].h1, 'done');
+  assert.deepEqual(seen.confirmed, {});
+});
+
+test('a second click while the first is being written is not dropped with it', () => {
+  const inFlight = withMarkOps([], [{ key: D, habitId: 'h1', mark: 'done' }], 'manual', makeId);
+  const q = withMarkOps(inFlight, [{ key: D, habitId: 'h1', mark: 'exceeded' }], 'manual', makeId);
+  const left = dropOps(q, new Set(inFlight.map(o => o.id)));
+  assert.equal(left.length, 1);
+  assert.equal(left[0].mark, 'exceeded');
+});

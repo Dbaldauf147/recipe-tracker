@@ -29,3 +29,16 @@ test('a mark that is not in the cycle restarts rather than sticking', () => {
   // Defensive: an old or hand-edited value shouldn't leave a cell unclickable.
   assert.equal(nextMarkInCycle('something-else'), 'done');
 });
+
+test('on PTO, clicking the Skip reaches Did it, then Above & Beyond', () => {
+  assert.equal(nextMarkInCycle('skipped', true), 'done');
+  assert.equal(nextMarkInCycle('done', true), 'exceeded');
+  assert.equal(nextMarkInCycle('exceeded', true), 'missed');
+  // Blank, which PTO fills with Skip again — back where it started.
+  assert.equal(nextMarkInCycle('missed', true), null);
+});
+
+test('a blank PTO cell (today still open, or an off-day) starts at Did it', () => {
+  assert.equal(nextMarkInCycle(undefined, true), 'done');
+  assert.equal(nextMarkInCycle('something-else', true), 'done');
+});
