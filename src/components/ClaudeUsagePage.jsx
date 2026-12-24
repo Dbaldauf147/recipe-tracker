@@ -1,11 +1,11 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from 'recharts';
 import { db } from '../firebase';
 import {
   FAMILIES, FAMILY_LABELS, parseTranscript, aggregateRecords, mergeRows, sanitizeRows,
   totals, groupBy, costByFamily, lastNDays, dailySeries, monthlySeries, budgetPlan, usageInsights,
-  parseAsks, aggregateAsks, mergeAsks, sanitizeAsks, askSeries, askTotals,
+  parseAsks, aggregateAsks, mergeAsks, sanitizeAsks, askSeries, askTotals, combineAsks, loggedAsks, loggedThrough,
   localDay, addDays, modelFamily, money, pct, compactTokens,
 } from '../utils/claudeUsage';
 import styles from './ClaudeUsagePage.module.css';
@@ -19,6 +19,14 @@ const RANGES = [
   { key: 365, label: '1 year' },
 ];
 
+const LOGGER_URL = 'https://www.prep-day.com/claude-asks.mjs';
+const INSTALL = `curl -fsSL ${LOGGER_URL} -o claude-asks.mjs && node claude-asks.mjs install`;
+const INSTALL_WIN = `curl.exe -fsSL ${LOGGER_URL} -o claude-asks.mjs; node claude-asks.mjs install`;
+const CLOUD_SETUP = `if curl -fsSL --max-time 20 ${LOGGER_URL} -o /tmp/claude-asks.mjs; then
+  node /tmp/claude-asks.mjs install --cloud || true
+fi`;
+
+const askLogDoc = uid => doc(db, 'users', uid, 'data', 'claudeAskLog');
 const usageDoc = uid => doc(db, 'users', uid, 'data', 'claudeUsage');
 
 function readSourceName() {
@@ -64,6 +72,7 @@ function AskTooltip({ active, payload }) {
 
 export function ClaudeUsagePage({ user, onClose }) {
   const [data, setData] = useState(null); // { rows, asks, asksThrough, sources, budget }
+  const [log, setLog] = useState(null); // { key, lastAt, sources, asks } — the automatic log
   const [loadError, setLoadError] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
@@ -90,6 +99,27 @@ export function ClaudeUsagePage({ user, onClose }) {
     });
     return () => { cancelled = true; };
   }, [user?.uid]);
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    let cancelled = false;
+    Promise.all([getDoc(askLogDoc(user.uid)), getDocs(collection(db, 'users', user.uid, 'claudeAsks'))]).then(([meta, months]) => {
+      if (!cancelled) setLog({ ...(meta.exists() ? meta.data() : {}), asks: loggedAsks(months.docs.map(d => d.data())) });
+    }).catch(err => { if (!cancelled) setLoadError(err.message || 'Could not load logged asks.'); });
+    return () => { cancelled = true; };
+  }, [user?.uid]);
+
+  async function createKey() {
+    if (log?.key && !window.confirm('Make a new key? Computers and cloud environments using the current one stop logging until you update them.')) return;
+    const secret = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
+    const key = `${user.uid}.${secret}`;
+    try {
+      await setDoc(askLogDoc(user.uid), { key }, { merge: true });
+      setLog(l => ({ ...l, key }));
+    } catch (err) {
+      setLoadError(err.message || 'Could not save the key.');
+    }
+  }
 
   async function persist(next) {
     setData(next);
@@ -182,16 +212,17 @@ export function ClaudeUsagePage({ user, onClose }) {
   }
 
   const allRows = useMemo(() => data?.rows || [], [data]);
-  const projects = useMemo(() => groupBy(allRows, r => r.project).map(g => g.key), [allRows]);
+  const projects = useMemo(() => [...new Set([...groupBy(allRows, r => r.project).map(g => g.key), ...(log?.asks || []).map(a => a.project)])], [allRows, log]);
   const rows = useMemo(() => (project === 'all' ? allRows : allRows.filter(r => r.project === project)), [allRows, project]);
 
   const askView = useMemo(() => {
     const mine = list => (project === 'all' ? list : list.filter(x => x.project === project));
     const days = dailySeries([], addDays(today, -(range - 1)), today).map(d => d.day);
-    const through = Object.values(data?.asksThrough || {}).sort().pop() || null;
-    const series = askSeries({ asks: mine(data?.asks || []), rows: mine(allRows), through }, days);
+    const through = [...Object.values(data?.asksThrough || {}), loggedThrough(log?.lastAt, today)].filter(Boolean).sort().pop() || null;
+    const asks = combineAsks(data?.asks, log?.asks);
+    const series = askSeries({ asks: mine(asks), rows: mine(allRows), through }, days);
     return { series, through, ...askTotals(series) };
-  }, [data, allRows, project, range, today]);
+  }, [data, log, allRows, project, range, today]);
 
   const view = useMemo(() => {
     const from = addDays(today, -(range - 1));
@@ -217,7 +248,7 @@ export function ClaudeUsagePage({ user, onClose }) {
   }, [rows, range, today, data?.budget]);
 
   const budget = data?.budget || 50;
-  const empty = data && allRows.length === 0;
+  const empty = data && allRows.length === 0 && !log?.asks?.length;
 
   return (
     <div className={styles.page}>
@@ -260,9 +291,11 @@ export function ClaudeUsagePage({ user, onClose }) {
                 <li><strong>Windows:</strong> <code>C:\Users\&lt;you&gt;\.claude\projects</code>.</li>
                 <li><strong>Or from a terminal</strong> in this repo: <code>node scripts/claude-usage-export.mjs --source "Work laptop"</code>, then import the <code>claude-usage.json</code> it writes.</li>
               </ul>
-              <p>Import from each computer under its own name; re-importing replaces the days it covers for that computer and keeps older history (Claude Code deletes transcripts after about 30 days, so import at least monthly — or weekly, to keep the asks chart in your weekly email current). Cloud sessions on claude.ai keep their transcripts in the cloud container, so they only show up if you run the export script inside one.</p>
+              <p>Import from each computer under its own name; re-importing replaces the days it covers for that computer and keeps older history (Claude Code deletes transcripts after about 30 days, so import at least monthly). Cloud sessions on claude.ai keep their transcripts in the cloud container, so they only show up if you run the export script inside one.</p>
             </details>
           </section>
+
+          <AskLogger log={log} onCreateKey={createKey} />
 
           {!empty && (
             <>
@@ -331,10 +364,10 @@ export function ClaudeUsagePage({ user, onClose }) {
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
-                ) : <p className={styles.note}>No asks counted in this range yet. Import your transcripts again to fill this in — earlier imports only kept token counts.</p>}
+                ) : <p className={styles.note}>No asks counted in this range yet. Set up automatic logging above, or import your transcripts again — earlier imports only kept token counts.</p>}
                 <p className={styles.note}>
                   An ask is a prompt you sent; Claude's replies, tool calls and subagents don't count.
-                  {askView.through && ` Counted through ${shortDay(askView.through)}, your last import — days after that are blank, here and in the weekly email.`}
+                  {askView.through && askView.through < today && ` Counted through ${shortDay(askView.through)} — days after that are blank, here and in the weekly email.`}
                 </p>
               </section>
 
@@ -440,6 +473,53 @@ export function ClaudeUsagePage({ user, onClose }) {
         </div>
       )}
     </div>
+  );
+}
+
+function CopyRow({ label, text }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try { await navigator.clipboard.writeText(text); setCopied(true); } catch { /* select it by hand */ }
+  }
+  return (
+    <div className={styles.copyRow}>
+      <div className={styles.copyHead}>
+        <span>{label}</span>
+        <button className={styles.copyBtn} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+      </div>
+      <pre className={styles.copyText}>{text}</pre>
+    </div>
+  );
+}
+
+function AskLogger({ log, onCreateKey }) {
+  if (!log) return null;
+  const sources = Object.entries(log.sources || {}).sort();
+  return (
+    <section className={styles.card}>
+      <h2 className={styles.cardTitle}>Automatic ask logging</h2>
+      {sources.length > 0 ? (
+        <p className={styles.note}>
+          On. Last heard from {sources.map(([name, at]) => `${name} (${shortDay(localDay(at))})`).join(', ')}.
+        </p>
+      ) : (
+        <p className={styles.note}>Counts each ask as you make it, on your computers and in cloud sessions, so there is nothing to import. It sends the time and project name, never what you typed.</p>
+      )}
+      {!log.key ? (
+        <button className={styles.primaryBtn} onClick={onCreateKey}>Create logging key</button>
+      ) : (
+        <details className={styles.help} open={sources.length === 0}>
+          <summary>Set up a computer or cloud environment</summary>
+          <CopyRow label="Your logging key — keep it private" text={log.key} />
+          <p><strong>On a computer</strong> (needs Node.js): run this in a terminal and paste the key when asked. It also sends the asks still on that computer, about the last 30 days.</p>
+          <CopyRow label="Mac or Linux" text={INSTALL} />
+          <CopyRow label="Windows PowerShell" text={INSTALL_WIN} />
+          <p><strong>For cloud sessions</strong>, in each environment's settings: allow the host <code>www.prep-day.com</code>, add the key as a network secret for it (header <code>Authorization</code>, prefix <code>Bearer</code>), and add this to the setup script. Sessions started after that are counted.</p>
+          <CopyRow label="Setup script" text={CLOUD_SETUP} />
+          <button className={styles.linkBtn} onClick={onCreateKey}>Replace key</button>
+        </details>
+      )}
+    </section>
   );
 }
 

@@ -284,3 +284,16 @@
   .twoCol { grid-template-columns: 1fr; }
   .table th:nth-child(5), .table td:nth-child(5) { display: none; }
 }
+
+.copyRow { margin: 0.5rem 0; }
+.copyHead { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.copyBtn { border: none; background: none; color: var(--color-accent); cursor: pointer; font: inherit; font-weight: 600; }
+.copyText {
+  margin: 0.2rem 0 0;
+  padding: 0.5rem 0.65rem;
+  background: var(--color-surface-alt);
+  border-radius: 8px;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
