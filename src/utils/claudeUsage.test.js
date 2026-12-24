@@ -4,7 +4,10 @@ import {
   parseTranscript, aggregateRecords, mergeRows, priceFor, normalizeModel, modelFamily,
   projectName, budgetPlan, dailySeries, monthlySeries, totals, sanitizeRows, tokenCost,
   parseAsks, aggregateAsks, mergeAsks, askSeries, askTotals,
+  combineAsks, loggedThrough,
 } from './claudeUsage.js';
+import { readAsks, withHook, withoutHook } from '../../public/claude-asks.mjs';
+import { asksByMonth, readKey, sameKey } from '../../lib/claudeAskLog.js';
 
 const line = (o) => JSON.stringify({
   type: 'assistant', requestId: 'req_1', sessionId: 's1', cwd: '/Users/dan/OneDrive/PrepDay',
@@ -133,6 +136,11 @@ test('parseAsks counts typed prompts, not the other user lines', () => {
   assert.equal(asks.length, 5);
   assert.equal(asks[0].project, 'PrepDay');
   assert.equal(parseAsks(text, { seen }).length, 0, 'a resumed session does not count them twice');
+  // The logging hook carries its own copy of these rules.
+  const sent = readAsks(text);
+  assert.deepEqual(sent.map(a => a.project), asks.map(a => a.project));
+  assert.equal(new Set(sent.map(a => a.id)).size, 5);
+  assert.deepEqual(Object.keys(sent[0]), ['id', 'at', 'project'], 'never the text');
 });
 
 test('asks merge by day, and unknown days stay apart from zero days', () => {
@@ -147,4 +155,37 @@ test('asks merge by day, and unknown days stay apart from zero days', () => {
   // before the first count · 2+1 · read, none typed · old-style import · idle day · after the last import
   assert.deepEqual(s.map(d => d.asks), [null, null, 3, 0, null, 0, null]);
   assert.deepEqual(askTotals(s), { total: 3, days: 3, perDay: 1 });
+});
+
+test('logged asks: key, Eastern day, junk dropped', () => {
+  const secret = 'ab'.repeat(24);
+  assert.deepEqual(readKey(`Bearer uid1.${secret}`), { uid: 'uid1', key: `uid1.${secret}` });
+  for (const bad of [undefined, '', 'Bearer x', `Bearer a/b.${secret}`]) assert.equal(readKey(bad), null);
+  assert.ok(sameKey('abc', 'abc'));
+  assert.ok(!sameKey('abc', 'abd') && !sameKey('', '') && !sameKey(undefined, 'a'));
+  const id = '0123456789abcdef';
+  const now = Date.parse('2026-12-24T12:00:00Z');
+  const months = asksByMonth([
+    { id, at: '2026-12-01T01:00:00Z', project: 'PrepDay' }, // 8pm on Nov 30 in New York
+    { id: '__proto__', at: '2026-12-01T01:00:00Z' }, { id, at: 'x' }, { id, at: '2020-01-01T00:00:00Z' }, null,
+  ], now);
+  assert.deepEqual(months, { '2026-11': { [id]: { d: '2026-11-30', p: 'PrepDay' } } });
+});
+
+test('imported and logged asks are not added together; a silent log stops vouching', () => {
+  const a = (project, count, source) => ({ source, day: '2026-11-03', project, count });
+  const c = combineAsks([a('p', 3, 'x'), a('p', 1, 'y'), a('q', 2, 'x')], [a('p', 4), a('q', 5), a('r', 1)]);
+  assert.deepEqual(c.map(x => [x.project, x.count]), [['p', 4], ['q', 5], ['r', 1]]);
+  assert.equal(loggedThrough('2026-11-01T17:00:00Z', '2026-11-05'), '2026-11-05');
+  assert.equal(loggedThrough('2026-10-01T17:00:00Z', '2026-11-05'), '2026-10-01');
+  assert.equal(loggedThrough(undefined, '2026-11-05'), null);
+});
+
+test('installing the hook keeps other settings and hooks, and is repeatable', () => {
+  const mine = { model: 'opus', hooks: { Stop: [{ hooks: [{ type: 'command', command: 'say done' }] }] } };
+  const once = withHook(mine, 'node "prep-day-asks.mjs" hook');
+  assert.equal(once.hooks.Stop.length, 2);
+  assert.deepEqual(withHook(once, 'node "prep-day-asks.mjs" hook'), once);
+  assert.deepEqual(withoutHook(once), mine);
+  assert.deepEqual(withoutHook(withHook({}, 'node prep-day-asks.mjs hook')), {});
 });

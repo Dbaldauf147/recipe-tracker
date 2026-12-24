@@ -1315,10 +1315,17 @@ test('Claude asks: a dot per day, compared to the week before, gaps when not imp
   const part = claudeAsksForWeek({ asks: asks.slice(0, 10), asksThrough: { Laptop: WEEK.days[2] } }, WEEK, prior);
   assert.equal(part.known, 3);
   assert.equal(part.priorTotal, null, 'three days against seven is not a comparison');
-  assert.match(renderWeeklySummary({ stats, priorStats: stats, claudeAsks: part }).html, /over the 3 days imported[\s\S]*missing days/);
+  assert.match(renderWeeklySummary({ stats, priorStats: stats, claudeAsks: part }).html, /over the 3 days recorded[\s\S]*missing days/);
+
+  // Logged automatically: idle days are zeros while the log is alive.
+  const months = [{ asks: { a: { d: WEEK.days[0], p: 'p' }, b: { d: WEEK.days[0], p: 'p' }, c: { d: prior.days[0], p: 'p' } } }];
+  const logged = claudeAsksForWeek(null, WEEK, prior, { log: { lastAt: `${WEEK.end}T15:00:00Z`, months }, today: '2026-08-02' });
+  assert.deepEqual(logged.days.map(d => d.asks), [2, 0, 0, 0, 0, 0, 0]);
+  assert.equal(logged.priorTotal, 1);
+  assert.match(renderWeeklySummary({ stats, priorStats: stats, claudeAsks: logged }).html, /Logged automatically; last ask received Aug 1/);
 
   const never = claudeAsksForWeek(null, WEEK, prior);
-  assert.match(renderWeeklySummary({ stats, priorStats: stats, claudeAsks: never }).html, /No Claude asks imported for this week/);
+  assert.match(renderWeeklySummary({ stats, priorStats: stats, claudeAsks: never }).html, /No Claude asks recorded for this week/);
   // Everyone but the owner.
   assert.doesNotMatch(renderWeeklySummary({ stats, priorStats: stats }).html, /Claude asks/);
 });

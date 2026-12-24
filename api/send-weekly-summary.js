@@ -225,14 +225,18 @@ async function loadRecipeStages(uid, userData, recipes) {
 }
 
 /**
- * The week's Claude asks per day for the owner's email, from what the Claude
- * Usage page has imported. A failed read drops the section, never the email;
- * a page that was never imported to still renders, saying so.
+ * The week's Claude asks per day for the owner's email, from the automatic
+ * log and what the Claude Usage page has imported. A failed read drops the
+ * section, never the email; with neither set up it still renders, saying so.
  */
-async function loadClaudeAsks(uid, week, prior) {
+async function loadClaudeAsks(uid, week, prior, today) {
   try {
-    const snap = await db.doc(`users/${uid}/data/claudeUsage`).get();
-    return claudeAsksForWeek(snap.exists ? snap.data() : null, week, prior);
+    const months = [...new Set([...prior.days, ...week.days].map(d => d.slice(0, 7)))];
+    const [usage, log, ...asks] = await Promise.all([
+      `users/${uid}/data/claudeUsage`, `users/${uid}/data/claudeAskLog`,
+      ...months.map(m => `users/${uid}/claudeAsks/${m}`),
+    ].map(async path => (await db.doc(path).get()).data() || null));
+    return claudeAsksForWeek(usage, week, prior, { log: { lastAt: log?.lastAt, months: asks }, today });
   } catch (err) {
     console.error('[send-weekly-summary] claude usage read failed', err);
     return null;
@@ -314,7 +318,7 @@ async function buildEmail(uid, userData, todayKey, { force = false } = {}) {
     adminActiveUsers: growth?.activeUsers || null,
     adminNewUsers: growth?.newUsers ?? null,
     recipeStages: isOwner ? await loadRecipeStages(uid, userData, recipes) : null,
-    claudeAsks: isOwner ? await loadClaudeAsks(uid, week, prior) : null,
+    claudeAsks: isOwner ? await loadClaudeAsks(uid, week, prior, todayKey) : null,
     adjustmentsDue: adjustmentsDueFrom(recipes, data.dailyLog, week),
   });
   return { ...email, week };

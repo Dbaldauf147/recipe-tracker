@@ -320,6 +320,52 @@ export function askSeries({ asks = [], rows = [], through = null }, days) {
   });
 }
 
+/** Stored month docs of the automatic log ({ asks: { id: { d, p } } }) → asks per day/project. */
+export function loggedAsks(docs) {
+  const out = new Map();
+  for (const doc of docs || []) {
+    for (const a of Object.values(doc?.asks || {})) {
+      if (!a?.d) continue;
+      const key = `${a.d}|${a.p}`;
+      const e = out.get(key) || { source: 'logged', day: a.d, project: a.p || 'unknown', count: 0 };
+      e.count += 1;
+      out.set(key, e);
+    }
+  }
+  return [...out.values()];
+}
+
+/**
+ * Imported and automatically logged asks as one list. Both can hold the same
+ * asks, so a day and project takes the larger count, never the sum.
+ */
+export function combineAsks(imported, logged) {
+  const sum = list => {
+    const m = new Map();
+    for (const a of list || []) {
+      const key = `${a.day}|${a.project}`;
+      const e = m.get(key) || { day: a.day, project: a.project, count: 0 };
+      e.count += a.count;
+      m.set(key, e);
+    }
+    return m;
+  };
+  const out = sum(imported);
+  for (const [key, a] of sum(logged)) if (!(out.get(key)?.count >= a.count)) out.set(key, a);
+  return [...out.values()];
+}
+
+/**
+ * How far the automatic log vouches for a day without asks: up to today while
+ * it is being heard from, else only to the last time it was — a hook that broke
+ * should leave gaps, not a run of zeros.
+ */
+export function loggedThrough(lastAt, today) {
+  const last = lastAt ? localDay(lastAt) : null;
+  if (!last) return null;
+  return last >= addDays(today, -7) ? today : last;
+}
+
 /** Total and daily average over the known days of an askSeries. */
 export function askTotals(series) {
   const known = series.filter(d => d.asks !== null);
