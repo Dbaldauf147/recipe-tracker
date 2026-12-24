@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   parseTranscript, aggregateRecords, mergeRows, priceFor, normalizeModel, modelFamily,
   projectName, budgetPlan, dailySeries, monthlySeries, totals, sanitizeRows, tokenCost,
+  parseAsks, aggregateAsks, mergeAsks, askSeries, askTotals,
 } from './claudeUsage.js';
 
 const line = (o) => JSON.stringify({
@@ -98,4 +99,52 @@ test('series zero-fill days and project the current month', () => {
 test('sanitizeRows drops junk from an imported file', () => {
   assert.equal(sanitizeRows([{ day: 'nope', model: 'x' }, { day: '2026-01-01', model: 'm', cost: '2' }]).length, 1);
   assert.deepEqual(sanitizeRows('x'), []);
+});
+
+const ask = (content, o = {}) => JSON.stringify({
+  type: 'user', uuid: `u-${content}`, cwd: '/Users/dan/PrepDay', timestamp: '2026-11-03T15:00:00.000Z',
+  message: { role: 'user', content }, ...o,
+});
+
+test('parseAsks counts typed prompts, not the other user lines', () => {
+  const text = [
+    ask('fix the chart'),
+    ask([{ type: 'text', text: 'what is this?' }, { type: 'image' }], { uuid: 'img' }),
+    ask('<command-message>verify</command-message>\n<command-name>/verify</command-name>'),
+    ask('sent by phone', { origin: { kind: 'human' } }),
+    JSON.stringify({ type: 'attachment', uuid: 'q', cwd: '/x/PrepDay', timestamp: '2026-11-03T15:05:00.000Z',
+      attachment: { type: 'queued_command', prompt: 'also do this', commandMode: 'prompt' } }),
+    // None of these is an ask:
+    ask([{ type: 'tool_result', content: 'ok' }], { uuid: 'tr' }),
+    ask('caveat', { isMeta: true }),
+    ask('subagent brief', { isSidechain: true }),
+    ask('summary of the session', { isCompactSummary: true }),
+    ask('<command-name>/clear</command-name>'),
+    ask('<local-command-stdout>done</local-command-stdout>'),
+    ask('<task-notification>x</task-notification>'),
+    ask('[Request interrupted by user]'),
+    ask('from another agent', { origin: { kind: 'peer' } }),
+    JSON.stringify({ type: 'attachment', uuid: 'n', timestamp: '2026-11-03T15:05:00.000Z',
+      attachment: { type: 'queued_command', prompt: 'task done', commandMode: 'task-notification' } }),
+    line(),
+  ].join('\n');
+  const seen = new Set();
+  const asks = parseAsks(text, { seen });
+  assert.equal(asks.length, 5);
+  assert.equal(asks[0].project, 'PrepDay');
+  assert.equal(parseAsks(text, { seen }).length, 0, 'a resumed session does not count them twice');
+});
+
+test('asks merge by day, and unknown days stay apart from zero days', () => {
+  const row = { source: 'a', project: 'p', model: 'm' };
+  const fresh = aggregateAsks([{ day: '2026-11-03', project: 'p' }, { day: '2026-11-03', project: 'p' }],
+    [{ ...row, day: '2026-11-03' }, { ...row, day: '2026-11-04' }], 'a');
+  assert.deepEqual(fresh.map(a => a.count), [2, 0]);
+  const asks = mergeAsks([{ source: 'a', day: '2026-11-03', project: 'p', count: 9 }, { source: 'b', day: '2026-11-03', project: 'p', count: 1 }], fresh);
+  const rows = ['2026-11-01', '2026-11-05'].map(day => ({ ...row, day }));
+  const days = ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06', '2026-11-07'];
+  const s = askSeries({ asks, rows, through: '2026-11-06' }, days);
+  // before the first count · 2+1 · read, none typed · old-style import · idle day · after the last import
+  assert.deepEqual(s.map(d => d.asks), [null, null, 3, 0, null, 0, null]);
+  assert.deepEqual(askTotals(s), { total: 3, days: 3, perDay: 1 });
 });

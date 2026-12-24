@@ -12,7 +12,7 @@
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join, relative, sep } from 'node:path';
-import { parseTranscript, aggregateRecords, totals } from '../src/utils/claudeUsage.js';
+import { parseTranscript, aggregateRecords, parseAsks, aggregateAsks, totals } from '../src/utils/claudeUsage.js';
 
 const args = process.argv.slice(2);
 const opt = (name, dflt) => {
@@ -34,13 +34,17 @@ function* walk(d) {
 
 const seen = new Set();
 const records = [];
+const prompts = [];
 let files = 0;
 for (const file of walk(dir)) {
   files += 1;
   const folder = relative(dir, file).split(sep)[0];
-  records.push(...parseTranscript(readFileSync(file, 'utf8'), { folder, seen }));
+  const text = readFileSync(file, 'utf8');
+  records.push(...parseTranscript(text, { folder, seen }));
+  prompts.push(...parseAsks(text, { folder, seen }));
 }
 const rows = aggregateRecords(records, source);
-writeFileSync(out, JSON.stringify({ kind: 'claude-usage', version: 1, source, exportedAt: new Date().toISOString(), rows }, null, 1));
+const asks = aggregateAsks(prompts, rows, source);
+writeFileSync(out, JSON.stringify({ kind: 'claude-usage', version: 2, source, exportedAt: new Date().toISOString(), rows, asks }, null, 1));
 const t = totals(rows);
-console.log(`${files} transcripts → ${rows.length} rows, ${t.msgs} messages, ~$${t.cost.toFixed(2)} at API prices. Wrote ${out}`);
+console.log(`${files} transcripts → ${rows.length} rows, ${prompts.length} asks, ${t.msgs} messages, ~$${t.cost.toFixed(2)} at API prices. Wrote ${out}`);

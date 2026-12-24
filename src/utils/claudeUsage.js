@@ -218,6 +218,115 @@ export function sanitizeRows(rows) {
     }));
 }
 
+// ── Asks (prompts you typed) ──────────────────────────────────────────────
+//
+// `msgs` above counts API responses — one ask can take fifty of them — so asks
+// are counted separately, from the prompt lines of the same transcripts.
+// Stored as { source, day, project, count }. A day whose logs were read but held
+// no prompt is stored with a 0, which is what tells it apart from a day
+// imported before asks were counted (rows, but no ask entry): that one is
+// unknown, not a day without asks.
+
+// Things Claude Code writes as user lines that nobody typed as an ask: output
+// of local commands, built-in slash commands (/clear, /model), shell escapes,
+// background-task notices and interrupts. A skill run as a slash command starts
+// with <command-message> instead, and does count — it sets Claude working.
+const NOT_AN_ASK = /^\s*(<(command-name|local-command-[a-z]+|bash-(input|stdout|stderr)|task-notification|system-reminder|cross-session-message|teammate-message)\b|\[Request interrupted)/;
+
+function askText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content) || content.some(b => b?.type === 'tool_result')) return null;
+  const typed = content.filter(b => b?.type === 'text' && !/^\s*<system-reminder>/.test(b.text || '')).map(b => b.text || '').join('\n');
+  if (typed.trim()) return typed;
+  return content.some(b => b?.type === 'image' || b?.type === 'document') ? '[attachment]' : null;
+}
+
+/**
+ * The prompts a person sent, as { day, project }. `seen` is shared across files
+ * because a resumed or forked session copies earlier lines into its new file.
+ */
+export function parseAsks(text, { folder = '', seen = new Set() } = {}) {
+  const out = [];
+  for (const line of String(text).split('\n')) {
+    if (!line || !(line.includes('"type":"user"') || line.includes('"queued_command"'))) continue;
+    let d;
+    try { d = JSON.parse(line); } catch { continue; }
+    // A message sent while Claude is still working is logged as an attachment.
+    const queued = d?.type === 'attachment' && d.attachment?.type === 'queued_command' ? d.attachment : null;
+    if (d?.type !== 'user' && !queued) continue;
+    if (d.isMeta || d.isSidechain || d.isCompactSummary || d.isVisibleInTranscriptOnly || d.toolUseResult !== undefined) continue;
+    if (queued && (queued.isMeta || (queued.commandMode && queued.commandMode !== 'prompt'))) continue;
+    const origin = (queued || d).origin?.kind;
+    if (origin && origin !== 'human') continue;
+    const body = askText(queued ? queued.prompt : d.message?.content);
+    if (!body || !body.trim() || NOT_AN_ASK.test(body)) continue;
+    const day = localDay(d.timestamp);
+    if (!day) continue;
+    const keys = [`ask|${d.timestamp}|${body.slice(0, 200)}`];
+    const id = queued ? queued.source_uuid : d.uuid;
+    if (id) keys.push(`ask|${id}`);
+    const dup = keys.some(k => seen.has(k));
+    keys.forEach(k => seen.add(k));
+    if (!dup) out.push({ day, project: projectName(d.cwd, folder) });
+  }
+  return out;
+}
+
+/**
+ * Roll asks up per source/day/project. `rows` are the usage rows from the same
+ * import: their days were read too, so ones without a prompt get a 0.
+ */
+export function aggregateAsks(asks, rows, source = 'default') {
+  const out = new Map();
+  const add = (day, project, n) => {
+    const key = `${day}|${project}`;
+    const e = out.get(key) || { source, day, project, count: 0 };
+    e.count += n;
+    out.set(key, e);
+  };
+  for (const r of rows || []) add(r.day, r.project, 0);
+  for (const a of asks) add(a.day, a.project, 1);
+  return [...out.values()];
+}
+
+/** Same rule as mergeRows: an imported day replaces that source's stored day. */
+export function mergeAsks(existing, incoming) {
+  const covered = new Set(incoming.map(a => `${a.source}|${a.day}`));
+  return [...(existing || []).filter(a => !covered.has(`${a.source}|${a.day}`)), ...incoming]
+    .sort((a, b) => a.day.localeCompare(b.day) || a.source.localeCompare(b.source) || a.project.localeCompare(b.project));
+}
+
+export function sanitizeAsks(asks) {
+  if (!Array.isArray(asks)) return [];
+  return asks.filter(a => a && /^\d{4}-\d{2}-\d{2}$/.test(a.day))
+    .map(a => ({ source: String(a.source || 'default'), day: a.day, project: String(a.project || 'unknown'), count: +a.count || 0 }));
+}
+
+/**
+ * Asks per day over `days` → [{ day, asks }], where null means unknown rather
+ * than none: before the first import that counted asks, after the last one
+ * (`through`, a YYYY-MM-DD), or a day imported before asks were counted.
+ */
+export function askSeries({ asks = [], rows = [], through = null }, days) {
+  const byDay = new Map();
+  for (const a of asks) byDay.set(a.day, (byDay.get(a.day) || 0) + a.count);
+  const read = new Set(rows.map(r => r.day));
+  const known = [...byDay.keys()].sort();
+  const last = [through, known[known.length - 1]].filter(Boolean).sort().pop();
+  return days.map(day => {
+    if (byDay.has(day)) return { day, asks: byDay.get(day) };
+    const unknown = !known.length || day < known[0] || day > last || read.has(day);
+    return { day, asks: unknown ? null : 0 };
+  });
+}
+
+/** Total and daily average over the known days of an askSeries. */
+export function askTotals(series) {
+  const known = series.filter(d => d.asks !== null);
+  const total = known.reduce((s, d) => s + d.asks, 0);
+  return { total, days: known.length, perDay: known.length ? total / known.length : 0 };
+}
+
 // ── Summaries ─────────────────────────────────────────────────────────────
 
 const emptyTotals = () => ({ msgs: 0, sessions: 0, sub: 0, input: 0, output: 0, cacheRead: 0, cacheW: 0, cost: 0 });
