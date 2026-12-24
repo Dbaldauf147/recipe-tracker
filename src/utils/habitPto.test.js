@@ -79,3 +79,14 @@ test('samePtoRanges ignores order and ids, not dates', () => {
   assert.ok(samePtoRanges(a, [...a].reverse().map(r => ({ ...r, id: 'x' + r.id }))));
   assert.ok(!samePtoRanges(a, [a[0]]));
 });
+
+test('ptoSkipCells: every PTO day of a daily habit, off-days too, but not ptoDone or bad', async () => {
+  const { ptoSkipCells } = await import('./habitPto.js');
+  const now = new Date(2026, 11, 24, 12);
+  const cells = ptoSkipCells([
+    { id: 'wk', cadence: 'Daily', trackDays: [0, 6] },
+    { id: 'pd', cadence: 'Daily', ptoDone: true },
+    { id: 'mo', cadence: 'Monthly' },
+  ], [], [{ start: '2026-12-23', end: '2026-12-27' }], now);
+  assert.deepEqual([...cells].sort(), ['2026-12-23|wk', '2026-12-24|wk']);
+});

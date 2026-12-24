@@ -105,11 +105,16 @@ export function cellsByYear(cells) {
  * `cells` is carried through from `part` untouched, so a mark somebody else
  * added since we read the year survives — where writing our whole copy of the
  * year back would silently drop it.
+ *
+ * A `fill` cell only lands where there is no mark yet. PTO's automatic Skips are
+ * fills: they are computed from this client's copy of the log, which may not
+ * have heard about a mark made on another device.
  */
 export function applyCells(part, cells) {
   const out = { ...(part || {}) };
-  for (const { key, habitId, mark } of cells || []) {
+  for (const { key, habitId, mark, fill } of cells || []) {
     const bucket = { ...(out[key] || {}) };
+    if (fill && bucket[habitId] !== undefined) continue;
     if (mark === null || mark === undefined) delete bucket[habitId];
     else bucket[habitId] = mark;
     if (Object.keys(bucket).length === 0) delete out[key];

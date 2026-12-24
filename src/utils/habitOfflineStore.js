@@ -254,7 +254,7 @@ export async function flush(uid) {
     for (const kind of ['manual', 'auto']) {
       const marks = queue.filter(o => o.t === 'mark' && o.kind === kind);
       if (marks.length === 0) continue;
-      const cells = marks.map(o => ({ key: o.key, habitId: o.habitId, mark: o.mark }));
+      const cells = marks.map(o => ({ key: o.key, habitId: o.habitId, mark: o.mark, fill: o.fill }));
       try {
         if (kind === 'auto') await saveHabitLogAutoCells(uid, cells);
         else await saveHabitLogCells(uid, cells);

@@ -8,7 +8,7 @@ import { HABIT_FIELDS, seedHabits, makeHabitId } from '../data/habitsSeed';
 import { CALENDAR_DAYS, calendarCounts, habitCalendar } from '../utils/habitCalendar';
 import { AUTO_PROMOTE_DAYS, AUTO_PROMOTE_PCT, autoPromoteNumbers, autoPromoteEta, autoPromoteAnswerExpired } from '../utils/habitAutoPromote';
 import { yesterdayDate, yesterdayDayKey, yesterdayUnloggedHabits, isBadHabit, habitMonthEvery, monthlyDueIn, habitPeriodKey, habitDueNow, habitWeekEvery, weeklyDueIn, weekKeyStart } from '../utils/habitOutstanding';
-import { normalizePtoRanges, ptoCellsToStamp, activePtoRange, ptoNotifyCandidates, effectivePtoRanges } from '../utils/habitPto';
+import { normalizePtoRanges, ptoCellsToStamp, activePtoRange, ptoNotifyCandidates, effectivePtoRanges, ptoDayKeys, ptoSkipCells } from '../utils/habitPto';
 import { isWeeklyMealsRule, weeklyMealsMissMark } from '../utils/weeklyMealsMiss';
 import { nextMarkInCycle } from '../utils/habitMarkCycle';
 import { cueFields, cuesOf } from '../utils/habitCues';
@@ -2018,6 +2018,10 @@ export function HabitsPage({ onBack, user }) {
   // Booked here + synced from Rally: everything PTO mode runs on.
   const allPto = useMemo(() => effectivePtoRanges(ptoRanges, ptoRally), [ptoRanges, ptoRally]);
   const activePto = useMemo(() => activePtoRange(allPto), [allPto]);
+  // PTO days so far, and the cells that go back to Skip when blanked. Both let
+  // the grid put a real mark over a PTO Skip with a plain click.
+  const ptoDays = useMemo(() => new Set(ptoDayKeys(allPto)), [allPto]);
+  const ptoSkips = useMemo(() => ptoSkipCells(habits, automations, allPto), [habits, automations, allPto]);
   // Habits that can be linked to the PTO-day notification: not bad, not parked.
   const ptoCandidates = useMemo(() => ptoNotifyCandidates(habits), [habits]);
 
@@ -2037,7 +2041,7 @@ export function HabitsPage({ onBack, user }) {
     // Mostly Skip; a habit set to "Log as Done on PTO days" gets Done.
     for (const mark of ['skipped', 'done']) {
       const group = cells.filter(c => c.mark === mark);
-      if (group.length > 0) setMarksForCells(group, mark);
+      if (group.length > 0) setMarksForCells(group, mark, { fill: true });
     }
     // setMarksForCells is stable enough for this — it only reads state through
     // the functional updater.
@@ -2063,21 +2067,23 @@ export function HabitsPage({ onBack, user }) {
 
   // Bulk set (or erase, when mark is null) many cells at once — used by the
   // weekly table's bulk-edit mode. `cells` is [{ habitId, key }, …]. One state
-  // update + one Firestore write for the whole batch.
-  function setMarksForCells(cells, mark) {
+  // update + one Firestore write for the whole batch. `fill` writes only where
+  // there's no mark yet, here and on the server (PTO's automatic marks).
+  function setMarksForCells(cells, mark, { fill = false } = {}) {
     if (!cells || cells.length === 0) return;
     if (mark) claimCellsFromEngine(cells);
     setHabitLog(prev => {
       const next = { ...prev };
       for (const { habitId, key } of cells) {
         const bucket = { ...(next[key] || {}) };
+        if (fill && bucket[habitId] !== undefined) continue;
         if (!mark) delete bucket[habitId];
         else bucket[habitId] = mark;
         if (Object.keys(bucket).length === 0) delete next[key];
         else next[key] = bucket;
       }
       if (user?.uid) {
-        queueMarks(user.uid, cells.map(c => ({ key: c.key, habitId: c.habitId, mark: mark || null })));
+        queueMarks(user.uid, cells.map(c => ({ key: c.key, habitId: c.habitId, mark: mark || null, fill })));
       }
       return next;
     });
@@ -2701,7 +2707,7 @@ export function HabitsPage({ onBack, user }) {
       )}
 
       {tab === 'kpi' && <KpiView habits={goodHabits} habitLog={habitLog} streaks={streaks} onOpen={setOpenHabitId} />}
-      {tab === 'routines' && <RoutinesView habits={goodHabits} habitLog={habitLog} habitLogAuto={habitLogAuto} streaks={streaks} autoTrackedIds={autoTrackedIds} autoStatusFor={autoStatusFor} nextLogMap={habitNextLog} onSetNextLog={setNextLogDate} onUpdate={updateHabit} openMenu={(habitId, key, label) => setDayMenu({ habitId, key, label })} onCycleMark={setMarkForKey} onMove={setMoveHabitId} onReorder={reorderHabits} routineOrder={routineOrder} onReorderRoutines={reorderRoutines} onMoveToRoutine={moveHabitToRoutine} onRenameRoutine={renameRoutine} onDeleteRoutine={setDeleteRoutineName} onBulkMark={setMarksForCells} onOpen={setOpenHabitId} onMakeAutomatic={id => resolveAutoPromotes([id], true)} />}
+      {tab === 'routines' && <RoutinesView habits={goodHabits} habitLog={habitLog} habitLogAuto={habitLogAuto} streaks={streaks} autoTrackedIds={autoTrackedIds} autoStatusFor={autoStatusFor} nextLogMap={habitNextLog} onSetNextLog={setNextLogDate} onUpdate={updateHabit} openMenu={(habitId, key, label) => setDayMenu({ habitId, key, label })} onCycleMark={setMarkForKey} onMove={setMoveHabitId} onReorder={reorderHabits} routineOrder={routineOrder} onReorderRoutines={reorderRoutines} onMoveToRoutine={moveHabitToRoutine} onRenameRoutine={renameRoutine} onDeleteRoutine={setDeleteRoutineName} onBulkMark={setMarksForCells} ptoDays={ptoDays} ptoSkips={ptoSkips} onOpen={setOpenHabitId} onMakeAutomatic={id => resolveAutoPromotes([id], true)} />}
       {tab === 'current' && <CurrentView habits={goodHabits} habitLog={habitLog} onUpdate={updateHabit} onCycleMark={setMarkForKey} onOpen={setOpenHabitId} onMakeAutomatic={id => resolveAutoPromotes([id], true)} />}
       {tab === 'automatic' && <AutomaticView habits={goodHabits} automations={automations} habitLog={habitLog} habitLogAuto={habitLogAuto} onChange={persistAutomations} />}
       {REVIEW_KINDS.some(k => k.id === tab) && (
@@ -3397,7 +3403,7 @@ function Kpi({ label, value, hint, title }) {
 const NAME_COL_KEY = 'habitRoutinesNameColW';
 const NAME_COL_DEFAULT = 380;
 
-function RoutinesView({ habits, habitLog, habitLogAuto, streaks, autoTrackedIds = new Set(), autoStatusFor = () => '', nextLogMap, onSetNextLog, onUpdate, openMenu, onCycleMark, onMove, onReorder, routineOrder = {}, onReorderRoutines, onMoveToRoutine, onRenameRoutine, onDeleteRoutine, onBulkMark, onOpen, onMakeAutomatic }) {
+function RoutinesView({ habits, habitLog, habitLogAuto, streaks, autoTrackedIds = new Set(), autoStatusFor = () => '', nextLogMap, onSetNextLog, onUpdate, openMenu, onCycleMark, onMove, onReorder, routineOrder = {}, onReorderRoutines, onMoveToRoutine, onRenameRoutine, onDeleteRoutine, onBulkMark, ptoDays, ptoSkips, onOpen, onMakeAutomatic }) {
   // Habits parked on `status:'Automatically'` are established — tracked for you,
   // never yours to log — so they're hidden from the routine groups by default
   // and revealed by the toggle below. Mirrors the mobile Routines tab.
@@ -3687,7 +3693,7 @@ function RoutinesView({ habits, habitLog, habitLogAuto, streaks, autoTrackedIds 
       ) : (
         <div ref={sectionsRef} style={{ display: 'flex', flexDirection: 'column', gap: '1.4rem' }}>
           {visibleGroups.map(([cadenceName, list]) => (
-            <RoutineSection key={cadenceName} cadenceName={cadenceName} list={list} habitLog={habitLog} habitLogAuto={habitLogAuto} streaks={streaks} autoTrackedIds={autoTrackedIds} autoStatusFor={autoStatusFor} nextLogOverride={(nextLogMap || {})[cadenceName] || ''} onSetNextLog={onSetNextLog} onUpdate={onUpdate} openMenu={openMenu} onCycleMark={onCycleMark} nameColW={nameColW} onNameColW={setNameColW} onReorder={onReorder} routineOrder={routineOrder[cadenceName]} onReorderRoutines={onReorderRoutines} onMoveToRoutine={onMoveToRoutine} onBulkMark={onBulkMark} onOpen={onOpen} onMakeAutomatic={onMakeAutomatic} showAutoStatus={showAutoStatus} />
+            <RoutineSection key={cadenceName} cadenceName={cadenceName} list={list} habitLog={habitLog} habitLogAuto={habitLogAuto} streaks={streaks} autoTrackedIds={autoTrackedIds} autoStatusFor={autoStatusFor} nextLogOverride={(nextLogMap || {})[cadenceName] || ''} onSetNextLog={onSetNextLog} onUpdate={onUpdate} openMenu={openMenu} onCycleMark={onCycleMark} nameColW={nameColW} onNameColW={setNameColW} onReorder={onReorder} routineOrder={routineOrder[cadenceName]} onReorderRoutines={onReorderRoutines} onMoveToRoutine={onMoveToRoutine} onBulkMark={onBulkMark} ptoDays={ptoDays} ptoSkips={ptoSkips} onOpen={onOpen} onMakeAutomatic={onMakeAutomatic} showAutoStatus={showAutoStatus} />
           ))}
         </div>
       )}
@@ -4141,7 +4147,7 @@ function AutoProgressModal({ habit, habitLog, autoTracked, onMakeAutomatic, onCl
 // One cadence section (Daily / Weekly / …). Inside it, habits are split into
 // their named routine (or "No routine"), and can be dragged to reorder within
 // a routine. Grab the ⠿ handle to drag; each row has a routine dropdown.
-function RoutineSection({ cadenceName, list, habitLog, habitLogAuto, streaks, autoTrackedIds = new Set(), autoStatusFor = () => '', nextLogOverride, onSetNextLog, onUpdate, openMenu, onCycleMark, nameColW = NAME_COL_DEFAULT, onNameColW, onReorder, routineOrder, onReorderRoutines, onMoveToRoutine, onBulkMark, onOpen, onMakeAutomatic, showAutoStatus = false }) {
+function RoutineSection({ cadenceName, list, habitLog, habitLogAuto, streaks, autoTrackedIds = new Set(), autoStatusFor = () => '', nextLogOverride, onSetNextLog, onUpdate, openMenu, onCycleMark, nameColW = NAME_COL_DEFAULT, onNameColW, onReorder, routineOrder, onReorderRoutines, onMoveToRoutine, onBulkMark, ptoDays = new Set(), ptoSkips = new Set(), onOpen, onMakeAutomatic, showAutoStatus = false }) {
   const linkedDone = useContext(LinkedDoneContext);
   // What's being dragged: a habit row { id, groupKey }, or a whole routine
   // group { routine } (grabbed by its heading).
@@ -4529,12 +4535,15 @@ function RoutineSection({ cadenceName, list, habitLog, habitLogAuto, streaks, au
           const weekOff = cadenceCanon(h.cadence) === 'Weekly' && !weeklyDueIn(h, w.key);
           const monthOff = (cadenceCanon(h.cadence) === 'Monthly' && !monthlyDueIn(h, w.key)) || weekOff;
           const off = dailyOff || monthOff;
-          const disabled = dailyOff;
+          // On PTO an off-day opens up too: a day off is when you might do it
+          // anyway, and there has to be somewhere to say so.
+          const ptoOff = dailyOff && ptoDays.has(w.key);
+          const disabled = dailyOff && !ptoOff;
           // Off cells without a mark show a derived Skip (⏭) — not stored.
           const shown = mark || (off ? 'skipped' : undefined);
           // Render dimmed/greyed only when showing the derived skip; a real mark
           // in an off month renders normally.
-          const offLook = dailyOff || (monthOff && !mark);
+          const offLook = (dailyOff && !(ptoOff && mark)) || (monthOff && !mark);
           // Auto-tracked habits: explain on hover why this cell was / wasn't
           // auto-recorded, appended to the normal date/action tooltip.
           const autoTip = offLook ? '' : autoStatusFor(h.id, w.key, mark);
@@ -4542,7 +4551,7 @@ function RoutineSection({ cadenceName, list, habitLog, habitLogAuto, streaks, au
             : (bulkMode ? 'Click to select' : `${w.fullLabel} — click to cycle, hold for the menu`);
           // Automatic rows are muted but NOT read-only: the engine's guess is
           // yours to correct, and a mark you set here is never overwritten by it.
-          const baseTip = dailyOff ? 'Off day — counts as a skip'
+          const baseTip = dailyOff ? `Off day — counts as a skip${ptoOff ? ` — ${actionTip}` : ''}`
             : weekOff ? `Off week — due every ${habitWeekEvery(h)} weeks — ${actionTip}`
             : monthOff ? `Off month — due every ${habitMonthEvery(h)} months — ${actionTip}`
             : actionTip;
@@ -4563,7 +4572,7 @@ function RoutineSection({ cadenceName, list, habitLog, habitLogAuto, streaks, au
                 // holding is not a second gesture on top of that.
                 onClick={disabled ? undefined : () => ((bulkMode && !muted)
                   ? toggleCell(h.id, w.key)
-                  : onCycleMark(h.id, w.key, nextMarkInCycle(mark)))}
+                  : onCycleMark(h.id, w.key, nextMarkInCycle(mark, ptoSkips.has(`${w.key}|${h.id}`))))}
                 onHold={disabled || (bulkMode && !muted) ? undefined
                   : () => openMenu(h.id, w.key, `${h.name || 'Habit'} · ${w.fullLabel}${w.isNext ? ' · upcoming' : ''}`)}
                 title={cellTitle}

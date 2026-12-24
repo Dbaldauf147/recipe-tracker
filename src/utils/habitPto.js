@@ -275,3 +275,26 @@ export function ptoCellsToStamp(habits, habitLog, automations, ranges, now = new
   }
   return cells;
 }
+
+/**
+ * The cells whose resting state is a PTO Skip, as a Set of `key|habitId`: blank
+ * one and PTO marks it Skip again. Clicking has to start from there (see
+ * nextMarkInCycle).
+ *
+ * Every PTO day counts for a Daily habit, including the ones ptoCellsToStamp
+ * leaves alone — off-days show a derived Skip, and the phone stamps automatic
+ * habits the website doesn't. A ptoDone habit rests on Done, so it is left out.
+ */
+export function ptoSkipCells(habits, automations, ranges, now = new Date()) {
+  const out = new Set();
+  const days = ptoDayKeys(ranges, now);
+  if (!Array.isArray(habits) || days.length === 0) return out;
+  for (const h of habits) {
+    if (!h || !h.id || isBadHabit(h) || ptoMarkFor(h) !== 'skipped') continue;
+    if (cadenceCanon(h.cadence) === 'Daily') for (const key of days) out.add(`${key}|${h.id}`);
+  }
+  for (const c of ptoCellsToStamp(habits, {}, automations, ranges, now)) {
+    if (c.mark === 'skipped') out.add(`${c.key}|${c.habitId}`);
+  }
+  return out;
+}
