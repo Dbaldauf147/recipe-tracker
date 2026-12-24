@@ -33,6 +33,7 @@ import { LoginPage } from './components/LoginPage';
 import { OnboardingPage } from './components/OnboardingPage';
 import { AdminDashboard } from './components/AdminDashboard';
 import { ClaudeUsagePage } from './components/ClaudeUsagePage';
+import { YearReviewPage } from './components/YearReviewPage';
 import { SharedRecipePage } from './components/SharedRecipePage';
 import { AirFryerSharePage } from './components/AirFryerSharePage';
 import { SharedSpotPage } from './components/SharedSpotPage';
@@ -920,6 +921,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
     { label: 'Air Fryer', action: 'air-fryer', icon: 'local_fire_department' },
     ...((user?.email === 'baldaufdan@gmail.com' || localStorage.getItem('sunday-workout-enabled') === 'true') ? [{ label: 'Workout', action: 'workout', icon: 'fitness_center' }] : []),
     ...(user?.email === 'baldaufdan@gmail.com' ? [{ label: 'Habits', action: 'habits', icon: 'checklist' }] : []),
+    ...(user?.email === OWNER_EMAIL ? [{ label: 'Year in Review', action: 'year-review', icon: 'celebration' }] : []),
   ];
 
   // Drop whatever the owner has switched off for other users, including
@@ -950,6 +952,8 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
       navigateTo('workout');
     } else if (item.action === 'habits') {
       navigateTo('habits');
+    } else if (item.action === 'year-review') {
+      navigateTo('year-review');
     } else if (item.action === 'shopping') {
       navigateTo('shopping');
     } else if (item.action === 'eating-out') {
@@ -1440,6 +1444,8 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
           <FeaturesPage onClose={goBack} />
         ) : view === 'claude-usage' && user?.email === OWNER_EMAIL ? (
           <ClaudeUsagePage user={user} onClose={goBack} />
+        ) : view === 'year-review' && user?.email === OWNER_EMAIL ? (
+          <YearReviewPage user={user} onClose={goBack} />
         ) : view === 'admin' ? (
           <AdminDashboard onClose={goBack} />
         ) : view === 'import' ? (

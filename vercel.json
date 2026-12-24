@@ -17,7 +17,8 @@
     "api/extract-recipe.js": { "maxDuration": 60 },
     "api/extract-restaurant.js": { "maxDuration": 60 },
     "api/backup-user-data.js": { "maxDuration": 60 },
-    "api/collect-meal-vote.js": { "maxDuration": 60 }
+    "api/collect-meal-vote.js": { "maxDuration": 60 },
+    "api/year-review.js": { "maxDuration": 60 }
   },
   "crons": [
     { "path": "/api/send-meal-prompt", "schedule": "0 * * * *" },
