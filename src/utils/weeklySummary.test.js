@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer';
 import {
   summarizeHabitStatus,
   lastCompleteWeek, previousWeek, summarizeWeek, isEmptyWeek, renderWeeklySummary, TREND_WEEKS,
-  TREND_MONTHS, trendMonthWeeks, shiftMonthsKey, goalDirection,
+  TREND_MONTHS, trendMonthWeeks, shiftMonthsKey, goalDirection, claudeAsksForWeek,
 } from '../../lib/weeklySummary.js';
 import { DEFAULT_SAUNA_GOAL } from './saunaPlan.js';
 
@@ -1298,4 +1298,27 @@ test('habits and recipes share one section, habits first, recipes under it', () 
   assert.match(text, /^HABITS & RECIPES$/m);
   assert.doesNotMatch(text, /^RECIPES/m);
   assert.ok(text.indexOf('Floss') < text.indexOf('Recipes — common recipes by stage'));
+});
+
+test('Claude asks: a dot per day, compared to the week before, gaps when not imported', () => {
+  const stats = summarizeWeek(emptyData(), WEEK);
+  const prior = previousWeek(WEEK);
+  const entry = (day, count) => ({ source: 'Laptop', day, project: 'p', count });
+  const asks = [...prior.days.map(d => entry(d, 2)), ...WEEK.days.map((d, i) => entry(d, i + 1))];
+  const full = claudeAsksForWeek({ asks, asksThrough: { Laptop: '2026-08-02' } }, WEEK, prior);
+  const email = renderWeeklySummary({ stats, priorStats: stats, claudeAsks: full, rasterize: () => Buffer.from('png') });
+  assert.match(email.html, /<h2[^>]*>Claude asks<\/h2>/);
+  assert.match(email.html, /28 asks · 4.0 a day · 14 the week before/);
+  assert.match(email.text, /CLAUDE ASKS\n {2}28 asks[^\n]*\n {4}Sun {2}1\n/);
+  assert.doesNotMatch(email.html, /missing days/);
+
+  const part = claudeAsksForWeek({ asks: asks.slice(0, 10), asksThrough: { Laptop: WEEK.days[2] } }, WEEK, prior);
+  assert.equal(part.known, 3);
+  assert.equal(part.priorTotal, null, 'three days against seven is not a comparison');
+  assert.match(renderWeeklySummary({ stats, priorStats: stats, claudeAsks: part }).html, /over the 3 days imported[\s\S]*missing days/);
+
+  const never = claudeAsksForWeek(null, WEEK, prior);
+  assert.match(renderWeeklySummary({ stats, priorStats: stats, claudeAsks: never }).html, /No Claude asks imported for this week/);
+  // Everyone but the owner.
+  assert.doesNotMatch(renderWeeklySummary({ stats, priorStats: stats }).html, /Claude asks/);
 });

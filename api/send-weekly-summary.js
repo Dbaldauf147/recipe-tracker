@@ -25,6 +25,7 @@ import {
   lastCompleteWeek, previousWeek, summarizeWeek, isEmptyWeek, renderWeeklySummary, shiftKey,
   TREND_WEEKS,
   trendMonthWeeks,
+  claudeAsksForWeek,
 } from '../lib/weeklySummary.js';
 import { WINDOW_DAYS } from '../src/utils/exerciseProgress.js';
 import { summarizeUserGrowth, monthYear, activeUserListIn, newUsersIn } from '../lib/adminGrowth.js';
@@ -224,6 +225,21 @@ async function loadRecipeStages(uid, userData, recipes) {
 }
 
 /**
+ * The week's Claude asks per day for the owner's email, from what the Claude
+ * Usage page has imported. A failed read drops the section, never the email;
+ * a page that was never imported to still renders, saying so.
+ */
+async function loadClaudeAsks(uid, week, prior) {
+  try {
+    const snap = await db.doc(`users/${uid}/data/claudeUsage`).get();
+    return claudeAsksForWeek(snap.exists ? snap.data() : null, week, prior);
+  } catch (err) {
+    console.error('[send-weekly-summary] claude usage read failed', err);
+    return null;
+  }
+}
+
+/**
  * SVG → PNG for the email's line charts, via resvg (a native module). Loaded
  * once and lazily; if it can't load on this platform the charts fall back to
  * the table-cell dots rather than taking the email down with them.
@@ -298,6 +314,7 @@ async function buildEmail(uid, userData, todayKey, { force = false } = {}) {
     adminActiveUsers: growth?.activeUsers || null,
     adminNewUsers: growth?.newUsers ?? null,
     recipeStages: isOwner ? await loadRecipeStages(uid, userData, recipes) : null,
+    claudeAsks: isOwner ? await loadClaudeAsks(uid, week, prior) : null,
     adjustmentsDue: adjustmentsDueFrom(recipes, data.dailyLog, week),
   });
   return { ...email, week };

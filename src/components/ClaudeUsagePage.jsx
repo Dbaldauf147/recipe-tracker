@@ -5,6 +5,7 @@ import { db } from '../firebase';
 import {
   FAMILIES, FAMILY_LABELS, parseTranscript, aggregateRecords, mergeRows, sanitizeRows,
   totals, groupBy, costByFamily, lastNDays, dailySeries, monthlySeries, budgetPlan, usageInsights,
+  parseAsks, aggregateAsks, mergeAsks, sanitizeAsks, askSeries, askTotals,
   localDay, addDays, modelFamily, money, pct, compactTokens,
 } from '../utils/claudeUsage';
 import styles from './ClaudeUsagePage.module.css';
@@ -51,8 +52,18 @@ function CostTooltip({ active, payload, label, labelFormat }) {
   );
 }
 
+function AskTooltip({ active, payload }) {
+  const d = active && payload?.[0]?.payload;
+  if (!d || d.asks === null) return null;
+  return (
+    <div className={styles.tooltip}>
+      <div className={styles.tooltipTitle}>{shortDay(d.day)} · {d.asks} ask{d.asks === 1 ? '' : 's'}</div>
+    </div>
+  );
+}
+
 export function ClaudeUsagePage({ user, onClose }) {
-  const [data, setData] = useState(null); // { rows, sources, budget }
+  const [data, setData] = useState(null); // { rows, asks, asksThrough, sources, budget }
   const [loadError, setLoadError] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
@@ -71,11 +82,11 @@ export function ClaudeUsagePage({ user, onClose }) {
     getDoc(usageDoc(user.uid)).then(snap => {
       if (cancelled) return;
       const d = snap.exists() ? snap.data() : {};
-      const next = { rows: sanitizeRows(d.rows || []), sources: d.sources || {}, budget: Number(d.budget) || 50 };
+      const next = { rows: sanitizeRows(d.rows || []), asks: sanitizeAsks(d.asks), asksThrough: d.asksThrough || {}, sources: d.sources || {}, budget: Number(d.budget) || 50 };
       setData(next);
       setBudgetDraft(String(next.budget));
     }).catch(err => {
-      if (!cancelled) { setLoadError(err.message || 'Could not load usage.'); setData({ rows: [], sources: {}, budget: 50 }); }
+      if (!cancelled) { setLoadError(err.message || 'Could not load usage.'); setData({ rows: [], asks: [], asksThrough: {}, sources: {}, budget: 50 }); }
     });
     return () => { cancelled = true; };
   }, [user?.uid]);
@@ -95,7 +106,11 @@ export function ClaudeUsagePage({ user, onClose }) {
     try {
       const seen = new Set();
       const records = [];
+      const prompts = [];
       let exported = [];
+      let exportedAsks = [];
+      // How far each computer's asks are known, for telling 0 from not-imported.
+      const through = {};
       let transcripts = 0;
       for (const f of files) {
         if (f.name.endsWith('.jsonl')) {
@@ -104,14 +119,26 @@ export function ClaudeUsagePage({ user, onClose }) {
           // <picked folder>/<project folder>/<session>.jsonl → the project folder.
           const parts = rel.split('/');
           const folder = parts.length > 2 ? parts[parts.length - (rel.includes('/subagents/') ? 4 : 2)] : '';
-          records.push(...parseTranscript(await f.text(), { folder, seen }));
+          const text = await f.text();
+          records.push(...parseTranscript(text, { folder, seen }));
+          prompts.push(...parseAsks(text, { folder, seen }));
         } else if (f.name.endsWith('.json')) {
           let parsed;
           try { parsed = JSON.parse(await f.text()); } catch { continue; }
-          if (parsed?.kind === 'claude-usage') exported = exported.concat(sanitizeRows(parsed.rows));
+          if (parsed?.kind === 'claude-usage') {
+            exported = exported.concat(sanitizeRows(parsed.rows));
+            const asks = sanitizeAsks(parsed.asks);
+            exportedAsks = exportedAsks.concat(asks);
+            const day = localDay(parsed.exportedAt);
+            if (day) for (const a of asks) if (!(through[a.source] > day)) through[a.source] = day;
+          }
         }
       }
-      const incoming = [...aggregateRecords(records, name), ...exported];
+      const local = aggregateRecords(records, name);
+      const incoming = [...local, ...exported];
+      const localAsks = aggregateAsks(prompts, local, name);
+      if (localAsks.length) through[name] = today;
+      const incomingAsks = [...localAsks, ...exportedAsks];
       if (!incoming.length) {
         setStatus(transcripts ? 'No Claude usage found in those transcripts.' : 'No transcripts (.jsonl) or exported usage files (.json) found.');
         return;
@@ -119,10 +146,13 @@ export function ClaudeUsagePage({ user, onClose }) {
       const sources = { ...data.sources };
       for (const s of new Set(incoming.map(r => r.source))) sources[s] = new Date().toISOString();
       const rows = mergeRows(data.rows, incoming);
-      await persist({ ...data, rows, sources });
+      const asksThrough = { ...data.asksThrough };
+      for (const [s, day] of Object.entries(through)) if (!(asksThrough[s] > day)) asksThrough[s] = day;
+      await persist({ ...data, rows, asks: mergeAsks(data.asks, incomingAsks), asksThrough, sources });
+      const askCount = incomingAsks.reduce((s, a) => s + a.count, 0);
       const t = totals(incoming);
       const days = new Set(incoming.map(r => r.day)).size;
-      setStatus(`Imported ${t.msgs.toLocaleString()} messages across ${days} day${days === 1 ? '' : 's'} (${money(t.cost)} at API prices).`);
+      setStatus(`Imported ${askCount.toLocaleString()} asks and ${t.msgs.toLocaleString()} messages across ${days} day${days === 1 ? '' : 's'} (${money(t.cost)} at API prices).`);
     } catch (err) {
       setStatus(`Import failed: ${err.message || err}`);
     } finally {
@@ -142,12 +172,26 @@ export function ClaudeUsagePage({ user, onClose }) {
     if (!window.confirm(`Delete all stored usage imported from "${name}"?`)) return;
     const sources = { ...data.sources };
     delete sources[name];
-    await persist({ ...data, rows: data.rows.filter(r => r.source !== name), sources });
+    const asksThrough = { ...data.asksThrough };
+    delete asksThrough[name];
+    await persist({
+      ...data, sources, asksThrough,
+      rows: data.rows.filter(r => r.source !== name),
+      asks: data.asks.filter(a => a.source !== name),
+    });
   }
 
   const allRows = useMemo(() => data?.rows || [], [data]);
   const projects = useMemo(() => groupBy(allRows, r => r.project).map(g => g.key), [allRows]);
   const rows = useMemo(() => (project === 'all' ? allRows : allRows.filter(r => r.project === project)), [allRows, project]);
+
+  const askView = useMemo(() => {
+    const mine = list => (project === 'all' ? list : list.filter(x => x.project === project));
+    const days = dailySeries([], addDays(today, -(range - 1)), today).map(d => d.day);
+    const through = Object.values(data?.asksThrough || {}).sort().pop() || null;
+    const series = askSeries({ asks: mine(data?.asks || []), rows: mine(allRows), through }, days);
+    return { series, through, ...askTotals(series) };
+  }, [data, allRows, project, range, today]);
 
   const view = useMemo(() => {
     const from = addDays(today, -(range - 1));
@@ -210,13 +254,13 @@ export function ClaudeUsagePage({ user, onClose }) {
             {status && <p className={styles.status} role="status">{status}</p>}
             <details className={styles.help} open={empty}>
               <summary>How importing works</summary>
-              <p>Claude Code keeps a transcript of every session on the computer it ran on, in <code>~/.claude/projects</code> (one folder per project). Pick that folder and the page reads token counts from every project in it — the files never leave your browser; only daily totals per project and model are saved to your account.</p>
+              <p>Claude Code keeps a transcript of every session on the computer it ran on, in <code>~/.claude/projects</code> (one folder per project). Pick that folder and the page reads token counts from every project in it — the files never leave your browser; only daily totals (asks, tokens, cost) per project and model are saved to your account.</p>
               <ul>
                 <li><strong>Mac:</strong> the folder is hidden — in the picker press <kbd>⌘</kbd><kbd>⇧</kbd><kbd>.</kbd> to show it, or go to <code>~/.claude/projects</code> with <kbd>⌘</kbd><kbd>⇧</kbd><kbd>G</kbd>.</li>
                 <li><strong>Windows:</strong> <code>C:\Users\&lt;you&gt;\.claude\projects</code>.</li>
                 <li><strong>Or from a terminal</strong> in this repo: <code>node scripts/claude-usage-export.mjs --source "Work laptop"</code>, then import the <code>claude-usage.json</code> it writes.</li>
               </ul>
-              <p>Import from each computer under its own name; re-importing replaces the days it covers for that computer and keeps older history (Claude Code deletes transcripts after about 30 days, so import at least monthly). Cloud sessions on claude.ai keep their transcripts in the cloud container, so they only show up if you run the export script inside one.</p>
+              <p>Import from each computer under its own name; re-importing replaces the days it covers for that computer and keeps older history (Claude Code deletes transcripts after about 30 days, so import at least monthly — or weekly, to keep the asks chart in your weekly email current). Cloud sessions on claude.ai keep their transcripts in the cloud container, so they only show up if you run the export script inside one.</p>
             </details>
           </section>
 
@@ -270,6 +314,29 @@ export function ClaudeUsagePage({ user, onClose }) {
                   <div className={styles.tileSub}>{money(view.t.costPerMsg)} each · {compactTokens(view.t.output)} output tokens</div>
                 </div>
               </div>
+
+              <section className={styles.card}>
+                <h2 className={styles.cardTitle}>Asks per day {askView.days > 0 && (
+                  <span className={styles.cardHint}>{askView.total.toLocaleString()} asks · {askView.perDay.toFixed(1)} a day</span>
+                )}</h2>
+                {askView.days > 0 ? (
+                  <div className={styles.chart}>
+                    <ResponsiveContainer width="100%" height={220}>
+                      <BarChart data={askView.series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap={range > 90 ? 0 : 1}>
+                        <CartesianGrid vertical={false} stroke="var(--color-border-light)" />
+                        <XAxis dataKey="day" tickFormatter={shortDay} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} minTickGap={24} />
+                        <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} width={44} />
+                        <Tooltip cursor={{ fill: 'var(--color-surface-alt)' }} content={<AskTooltip />} />
+                        <Bar dataKey="asks" fill="#257de0" isAnimationActive={false} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : <p className={styles.note}>No asks counted in this range yet. Import your transcripts again to fill this in — earlier imports only kept token counts.</p>}
+                <p className={styles.note}>
+                  An ask is a prompt you sent; Claude's replies, tool calls and subagents don't count.
+                  {askView.through && ` Counted through ${shortDay(askView.through)}, your last import — days after that are blank, here and in the weekly email.`}
+                </p>
+              </section>
 
               <section className={styles.card}>
                 <h2 className={styles.cardTitle}>Daily cost by model</h2>
