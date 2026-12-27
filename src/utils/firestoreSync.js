@@ -1,4 +1,5 @@
-import { doc, getDoc, setDoc, addDoc, deleteDoc, updateDoc, deleteField, FieldPath, collection, query, where, getDocs, arrayUnion, arrayRemove, increment, onSnapshot, writeBatch, runTransaction } from 'firebase/firestore';
+import { doc, getDoc, getDocFromServer, setDoc, addDoc, deleteDoc, updateDoc, deleteField, FieldPath, collection, query, where, getDocs, arrayUnion, arrayRemove, increment, onSnapshot, writeBatch, runTransaction } from 'firebase/firestore';
+import { WEIGHT_KEY, WEIGHT_PENDING_KEY, overlayPendingWeights } from './weightLogCore.js';
 import { db, auth } from '../firebase';
 import { writeWorkoutsMirror } from './workoutsMirror';
 import { activeUsersIn } from '../../lib/adminGrowth.js';
@@ -170,7 +171,8 @@ async function guardUserField(uid, field, value) {
     const msg = `[${field}] blocked overwrite: would erase ${prevCount} items with an empty write`;
     console.error(msg);
     alertGuardBlock(field, prevCount);
-    throw new Error(msg);
+    // Typed so a retry queue knows repeating this write is pointless.
+    throw Object.assign(new Error(msg), { code: 'data-guard-blocked', field, prevCount });
   }
   if (prev != null && prevCount > 0 && newCount < prevCount) await writeSnapshot(uid, field, prev, prevCount);
   await setDoc(ref, { [field]: value }, { merge: true });
@@ -260,6 +262,16 @@ export async function saveDailyLogToFirestore(uid, log) {
     console.error('saveDailyLogToFirestore:', err);
     throw err;
   }
+}
+
+/**
+ * The server's weigh-ins, for merging an edit into. Straight from the server
+ * and THROWS when it can't be reached: merging into a stale cached copy would
+ * drop whatever another device logged since.
+ */
+export async function loadWeightLogForMerge(uid) {
+  const snap = await getDocFromServer(doc(db, 'users', uid));
+  return (snap.exists() && snap.data().weightLog) || [];
 }
 
 /**
@@ -1853,7 +1865,14 @@ export function hydrateLocalStorage(userData, uid) {
   }
 
   if (userData.weightLog !== undefined) {
-    hydrateArrayWithDefense('sunday-weight-log', userData.weightLog, 'weightLog');
+    // Weigh-ins this browser hasn't managed to save yet win over the server's.
+    let remoteWeights = userData.weightLog;
+    try {
+      const pending = JSON.parse(localStorage.getItem(WEIGHT_PENDING_KEY) || '[]');
+      const local = JSON.parse(localStorage.getItem(WEIGHT_KEY) || '[]');
+      remoteWeights = overlayPendingWeights(remoteWeights, local, pending);
+    } catch { /* unreadable queue: take the server's */ }
+    hydrateArrayWithDefense(WEIGHT_KEY, remoteWeights, 'weightLog');
   }
 
   if (userData.workoutLog) {

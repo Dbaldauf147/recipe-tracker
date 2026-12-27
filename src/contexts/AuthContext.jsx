@@ -30,7 +30,11 @@ const APP_STORAGE_KEYS = [
   'sunday-body-stats',
   'sunday-weekly-servings',
   'sunday-daily-log',
+  // The unsaved-dates queues go with their logs: left behind, the next account
+  // to sign in would have those dates deleted, since its log lacks them.
+  'sunday-daily-log-pending',
   'sunday-weight-log',
+  'sunday-weight-log-pending',
   'sunday-weight-setup-done',
   'sunday-weight-cleanup-v2',
   'sunday-weight-cleanup-v3',

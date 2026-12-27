@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { saveField } from '../utils/firestoreSync';
+import { recordWeightLogEdit } from '../utils/weightLogSync';
 import { useAuth } from '../contexts/AuthContext';
 import styles from './NutritionOnboarding.module.css';
 
@@ -161,7 +162,8 @@ export function NutritionOnboarding({ onComplete, onBack }) {
         const existingLog = JSON.parse(localStorage.getItem('sunday-weight-log') || '[]');
         if (!existingLog.some(e => e.date === today)) {
           const newLog = [...existingLog, { date: today, weight: w }].sort((a, b) => a.date.localeCompare(b.date));
-          localStorage.setItem('sunday-weight-log', JSON.stringify(newLog));
+          if (user?.uid) recordWeightLogEdit(existingLog, newLog, user);
+          else localStorage.setItem('sunday-weight-log', JSON.stringify(newLog));
         }
         // Also set goalWeight in body stats so the weight tracker doesn't clear the log
         const bodyStats = JSON.parse(localStorage.getItem('sunday-body-stats') || '{}');
@@ -171,8 +173,6 @@ export function NutritionOnboarding({ onComplete, onBack }) {
         localStorage.setItem('sunday-body-stats', JSON.stringify(bodyStats));
         // Sync to Firestore
         if (user) {
-          const log = JSON.parse(localStorage.getItem('sunday-weight-log') || '[]');
-          saveField(user.uid, 'weightLog', log);
           saveField(user.uid, 'bodyStats', bodyStats);
         }
       } catch {}

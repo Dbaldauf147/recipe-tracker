@@ -2,6 +2,8 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { todayKey } from '../utils/localDate';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
 import { saveField } from '../utils/firestoreSync';
+import { recordWeightLogEdit, flushWeightLog } from '../utils/weightLogSync';
+import { WEIGHT_KEY, weightsToMap, mapToWeights, reloadShownWeights } from '../utils/weightLogCore.js';
 import { weekWeighWindowDays } from '../utils/weighWindow';
 import styles from './WeightTracker.module.css';
 
@@ -332,8 +334,6 @@ function PasteImportModal({ existingDates, onClose, onImport }) {
   );
 }
 
-const WEIGHT_KEY = 'sunday-weight-log';
-
 function loadWeightLog() {
   try {
     const raw = JSON.parse(localStorage.getItem(WEIGHT_KEY) || '[]');
@@ -342,10 +342,19 @@ function loadWeightLog() {
   } catch { return []; }
 }
 
-function saveWeightLog(log, user) {
-  localStorage.setItem(WEIGHT_KEY, JSON.stringify(log));
-  if (user) saveField(user.uid, 'weightLog', log);
+/** This browser's copy only — never touches the account's saved weigh-ins. */
+function saveWeightLogLocally(log) {
+  localStorage.setItem(WEIGHT_KEY, JSON.stringify(mapToWeights(weightsToMap(log))));
   window.dispatchEvent(new Event('weight-logged'));
+}
+
+/**
+ * Save an edit. `prev` is the copy it was made to: only the dates that differ
+ * are written, so weigh-ins logged on the phone since this page loaded survive.
+ */
+function saveWeightLog(prev, log, user) {
+  if (user?.uid) recordWeightLogEdit(prev, log, user);
+  else saveWeightLogLocally(log);
 }
 
 function todayStr() {
@@ -595,11 +604,11 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
         const seedSet = new Set(SEED_DATA.map(s => `${s.date}|${s.weight}`));
         const hasSeedData = existing.some(e => seedSet.has(`${e.date}|${e.weight}`));
         if (hasSeedData) {
-          saveWeightLog([], user);
+          saveWeightLogLocally([]);
           return [];
         }
         // Orphaned data with no configured goal — clear it.
-        saveWeightLog([], user);
+        saveWeightLogLocally([]);
         return [];
       }
     }
@@ -616,12 +625,26 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
       }
       merged.sort((a, b) => a.date.localeCompare(b.date));
       if (merged.length !== existing.length) {
-        saveWeightLog(merged, null);
+        saveWeightLogLocally(merged);
       }
       return merged;
     }
     return existing;
   });
+
+  // Keep up with weigh-ins that arrive while this page is open (the phone,
+  // another tab), and push any an earlier visit couldn't save.
+  useEffect(() => {
+    const reload = () => setLog(shown => reloadShownWeights(shown, loadWeightLog()));
+    window.addEventListener('firestore-sync', reload);
+    window.addEventListener('weight-logged', reload);
+    if (user?.uid) flushWeightLog(user.uid);
+    return () => {
+      window.removeEventListener('firestore-sync', reload);
+      window.removeEventListener('weight-logged', reload);
+    };
+  }, [user?.uid]);
+
   // Get user's weight goal for color-coding
   const weightGoal = useMemo(() => {
     try {
@@ -711,7 +734,7 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
       const dateSet = new Set(prev.map(e => e.date));
       const newEntries = entries.filter(e => !dateSet.has(e.date));
       const merged = [...prev, ...newEntries].sort((a, b) => a.date.localeCompare(b.date));
-      saveWeightLog(merged, user);
+      saveWeightLog(prev, merged, user);
       return merged;
     });
     setUploadResult(`Imported ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}.`);
@@ -732,7 +755,7 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
         const dateSet = new Set(prev.map(e => e.date));
         const newEntries = entries.filter(e => !dateSet.has(e.date));
         const merged = [...prev, ...newEntries].sort((a, b) => a.date.localeCompare(b.date));
-        saveWeightLog(merged, user);
+        saveWeightLog(prev, merged, user);
         return merged;
       });
       setUploadResult(`Imported ${entries.length} entries.`);
@@ -812,7 +835,7 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
       // Replace today's entry if it exists, otherwise add
       const filtered = prev.filter(e => e.date !== today);
       const next = [...filtered, { date: today, weight: w }].sort((a, b) => a.date.localeCompare(b.date));
-      saveWeightLog(next, user);
+      saveWeightLog(prev, next, user);
       return next;
     });
     setWeight('');
@@ -821,7 +844,7 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
   function handleDelete(date) {
     setLog(prev => {
       const next = prev.filter(e => e.date !== date);
-      saveWeightLog(next, user);
+      saveWeightLog(prev, next, user);
       return next;
     });
   }
@@ -1250,7 +1273,7 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
     const today = todayKey(); // local, not UTC — an evening weigh-in is today's
     const newLog = [...log.filter(e => e.date !== today), { date: today, weight: w }].sort((a, b) => a.date.localeCompare(b.date));
     setLog(newLog);
-    saveWeightLog(newLog, user);
+    saveWeightLog(log, newLog, user);
     // Also save current weight to body stats
     try {
       const stats = JSON.parse(localStorage.getItem('sunday-body-stats') || '{}');
@@ -1764,7 +1787,7 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
                           if (!w) return;
                           setLog(prev => {
                             const next = [...prev, { date: nextDs, weight: w }].sort((a, b) => a.date.localeCompare(b.date));
-                            saveWeightLog(next, user);
+                            saveWeightLog(prev, next, user);
                             return next;
                           });
                           e.target.value = '';
@@ -1775,7 +1798,7 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
                         if (!w) return;
                         setLog(prev => {
                           const next = [...prev, { date: nextDs, weight: w }].sort((a, b) => a.date.localeCompare(b.date));
-                          saveWeightLog(next, user);
+                          saveWeightLog(prev, next, user);
                           return next;
                         });
                         e.target.value = '';
@@ -1875,7 +1898,7 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
                               if (!w) return;
                               setLog(prev => {
                                 const next = [...prev, { date: missedDs, weight: w }].sort((a, b) => a.date.localeCompare(b.date));
-                                saveWeightLog(next, user);
+                                saveWeightLog(prev, next, user);
                                 return next;
                               });
                             }
@@ -1885,7 +1908,7 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
                             if (!w) { e.target.style.color = 'var(--color-danger)'; e.target.style.fontStyle = 'italic'; return; }
                             setLog(prev => {
                               const next = [...prev, { date: missedDs, weight: w }].sort((a, b) => a.date.localeCompare(b.date));
-                              saveWeightLog(next, user);
+                              saveWeightLog(prev, next, user);
                               return next;
                             });
                           }}
@@ -1914,7 +1937,7 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
                         const map = {};
                         for (const en of next) { if (en.date && en.weight) map[en.date] = en; }
                         const sorted = Object.values(map).sort((a, b) => a.date.localeCompare(b.date));
-                        saveWeightLog(sorted, user);
+                        saveWeightLog(prev, sorted, user);
                         return sorted;
                       });
                     }}
@@ -1939,7 +1962,7 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
                         const idx = item.logIndex;
                         const next = [...prev];
                         next[idx] = { ...next[idx], weight: parseFloat(w) || '' };
-                        saveWeightLog(next.filter(en => en.date && en.weight), user);
+                        saveWeightLog(prev, next.filter(en => en.date && en.weight), user);
                         return next;
                       });
                     }}
@@ -1969,7 +1992,7 @@ export function WeightTracker({ onClose, user, isOnboarding = false }) {
                           for (const en of prev) map[en.date] = en;
                           for (const en of newEntries) map[en.date] = en;
                           const sorted = Object.values(map).sort((a, b) => a.date.localeCompare(b.date));
-                          saveWeightLog(sorted, user);
+                          saveWeightLog(prev, sorted, user);
                           return sorted;
                         });
                       }
