@@ -1546,6 +1546,8 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
 
   // ── Rally events (pulled from the Rally app's Plans data) ──
   const [rallyByDate, setRallyByDate] = useState({});
+  // The holidays ticked for calendars on Rally's Holidays page: date → names.
+  const [holidaysByDate, setHolidaysByDate] = useState({});
   // ── Voting Calendar (civic election dates from the Rally app's Voting page) ──
   const [votingByDate, setVotingByDate] = useState({});
   // The week each of those last answered for (either way), so the quick-map
@@ -1554,15 +1556,21 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
   const [votingWeek, setVotingWeek] = useState(null);
 
   // Render the "Events" cell for a given date (Prepare table bottom row):
-  // Rally events (🎉) first, then the Google Calendar events for that day
+  // Rally's holidays and events (🎉) first, then the Google Calendar events for that day
   // from the calendars the user selected.
   const renderDayEvents = useCallback((dateStr) => {
     const rally = rallyByDate[dateStr] || [];
     const voting = votingByDate[dateStr] || [];
-    const gcal = eventsByDate[dateStr] || [];
-    if (!rally.length && !voting.length && !gcal.length) return <span className={styles.emptyHint}>—</span>;
+    const holidays = holidaysByDate[dateStr] || [];
+    // A Google holiday calendar lists the same days; the tag already says it.
+    const tagged = new Set(holidays.map(n => n.trim().toLowerCase()));
+    const gcal = (eventsByDate[dateStr] || []).filter(e => !(e.allDay && tagged.has((e.title || '').trim().toLowerCase())));
+    if (!holidays.length && !rally.length && !voting.length && !gcal.length) return <span className={styles.emptyHint}>—</span>;
     return (
       <>
+        {holidays.map((name) => (
+          <div key={`holiday-${name}`} className={styles.holidayTag} title={`${name} — holiday from Rally`}>🎉 {name}</div>
+        ))}
         {rally.map((evt) => (
           <div key={`rally-${evt.id}`} className={styles.eventRow} title={evt.location ? `${evt.title} · ${evt.location}` : evt.title}>
             <span className={styles.eventDot} style={{ background: RALLY_COLOR }} />
@@ -1583,7 +1591,7 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
         ))}
       </>
     );
-  }, [rallyByDate, votingByDate, eventsByDate]);
+  }, [holidaysByDate, rallyByDate, votingByDate, eventsByDate]);
 
   // ── Quick map ── the first time a week with trips or meals out in its events
   // is shown, a popup lists just those events with one-tap "travel day" and
@@ -1766,8 +1774,10 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
       const res = await fetch(`/api/rally-events?start=${start}&end=${end}`);
       const data = await res.json();
       setRallyByDate(data.eventsByDay || {});
+      setHolidaysByDate(data.holidaysByDay || {});
     } catch {
       setRallyByDate({});
+      setHolidaysByDate({});
     }
     setRallyWeek(isoDate(weekStart));
   }, [weekStart]);
