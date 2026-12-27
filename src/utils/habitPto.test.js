@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ptoCellsToStamp, ptoMarkFor, ptoNotifyCandidates, effectivePtoRanges, samePtoRanges } from './habitPto.js';
+import { ptoCellsToStamp, ptoMarkFor, ptoNotifyCandidates, effectivePtoRanges, samePtoRanges, pressPtoDay, setPtoRangeIgnored } from './habitPto.js';
 
 // Wed 19 Aug 2026; PTO Sat 15th → Sat 22nd, so only the 15th–19th can stamp.
 const TODAY = new Date(2026, 7, 19);
@@ -128,4 +128,35 @@ test('ptoLeftoverCells: only marks PTO wrote, on days no longer covered', async 
   const log = { '2026-12-25': { a: 'skipped', b: 'done' }, '2026-12-26': { a: 'skipped' } };
   const cells = ptoLeftoverCells(habits, log, [], XMAS, [{ id: 'x', start: '2026-12-26', end: '2026-12-27' }], new Date(2026, 11, 27));
   assert.deepEqual(cells.map(c => `${c.key} ${c.habitId}`), ['2026-12-25 a']);
+});
+
+const EOY = [{ id: 'eoy', start: '2026-12-28', end: '2026-12-30', label: 'EOY' }];
+
+test('ignored days are cut out of Rally ranges, not booked ones', () => {
+  const split = effectivePtoRanges([], EOY, ['2026-12-29']);
+  assert.deepEqual(spans(split), ['12-28>12-28 EOY', '12-30>12-30 EOY']);
+  assert.notEqual(split[0].id, split[1].id);
+  assert.deepEqual(effectivePtoRanges([], EOY, ['2026-12-28', '2026-12-29', '2026-12-30']), []);
+  assert.deepEqual(spans(effectivePtoRanges(EOY, [], ['2026-12-29'])), ['12-28>12-30 EOY']);
+  assert.deepEqual(spans(effectivePtoRanges([], EOY, undefined)), ['12-28>12-30 EOY']);
+});
+
+test('an ignored Rally day is not stamped', () => {
+  const ranges = effectivePtoRanges([], RANGE, ['2026-08-17']);
+  const keys = ptoCellsToStamp([{ id: 'h1', cadence: 'Daily' }], {}, [], ranges, TODAY).map(c => c.key).sort();
+  assert.deepEqual(keys, PTO_DAYS.filter(k => k !== '2026-08-17'));
+});
+
+test('pressPtoDay ignores a Rally day, takes it back, and clears a doubly booked one', () => {
+  const off = pressPtoDay({ manual: [], rally: EOY, ignored: [] }, '2026-12-29', 'n');
+  assert.deepEqual(off, { manual: [], ignored: ['2026-12-29'] });
+  assert.deepEqual(pressPtoDay({ ...off, rally: EOY }, '2026-12-29', 'n'), { manual: [], ignored: [] });
+  const both = pressPtoDay({ manual: [{ id: 'm', start: '2026-12-27', end: '2026-12-28' }], rally: EOY, ignored: [] }, '2026-12-28', 'n');
+  assert.deepEqual(spans(effectivePtoRanges(both.manual, EOY, both.ignored)), ['12-27>12-27', '12-29>12-30 EOY']);
+});
+
+test('setPtoRangeIgnored covers the whole range and leaves other days alone', () => {
+  const off = setPtoRangeIgnored(['2026-11-01', '2026-12-29'], EOY[0], true);
+  assert.deepEqual(off, ['2026-11-01', '2026-12-28', '2026-12-29', '2026-12-30']);
+  assert.deepEqual(setPtoRangeIgnored(off, EOY[0], false), ['2026-11-01']);
 });
