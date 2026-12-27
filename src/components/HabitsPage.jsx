@@ -2051,7 +2051,7 @@ export function HabitsPage({ onBack, user }) {
   useEffect(() => {
     if (loading || !user?.uid) return;
     const cells = ptoCellsToStamp(habits, habitLog, automations, allPto);
-    // Mostly Skip; a habit set to "Log as Done on PTO days" gets Done.
+    // Mostly Skip; a habit with `ptoDone` gets Done.
     for (const mark of ['skipped', 'done']) {
       const group = cells.filter(c => c.mark === mark);
       if (group.length > 0) setMarksForCells(group, mark, { fill: true });
@@ -8388,35 +8388,24 @@ function HabitDetailModal({ habit, streak: streakProp, habitLog = {}, autoTracke
           </div>
         )}
 
-        {/* PTO behaviour. Normally a PTO day logs Skip; some habits are
-            COMPLETED by a day off ("Weekend habit early completion"). */}
+        {/* PTO behaviour, as one switch (same as the phone's habit popup). On =
+            a PTO day logs Skip right away. Off = `ptoNotify`: the day stays open
+            and the phone reminds you. A habit already set to log Done on PTO
+            (`ptoDone`) keeps doing that until this is turned on. */}
         <div style={{ marginBottom: '1.1rem' }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600 }}>
             <input
               type="checkbox"
-              checked={h.ptoDone === true}
-              onChange={e => onUpdate(h.id, 'ptoDone', e.target.checked)}
+              checked={h.ptoDone !== true && h.ptoNotify !== true}
+              onChange={e => onUpdate(h.id, { ptoDone: false, ptoNotify: !e.target.checked })}
             />
-            Log as Done on PTO days
+            Autoskip on PTO Days
           </label>
           <div style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', marginTop: 6, lineHeight: 1.4 }}>
-            PTO normally marks habits Skip. With this on, every PTO day logs this one as Done instead.
+            {h.ptoDone === true
+              ? 'This habit is logged as Done on PTO days. Turn this on to skip it instead.'
+              : 'When off, PTO days stay open and the Prep Day app reminds you that morning. It is only skipped once the day is over.'}
           </div>
-          {h.ptoDone !== true && (
-            <>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600, marginTop: 10 }}>
-                <input
-                  type="checkbox"
-                  checked={h.ptoNotify === true}
-                  onChange={e => onUpdate(h.id, 'ptoNotify', e.target.checked)}
-                />
-                Notify me on PTO days
-              </label>
-              <div style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', marginTop: 6, lineHeight: 1.4 }}>
-                The Prep Day app sends a morning notification on each PTO day while this is still due. It stays open all day instead of being marked Skip, and is only skipped once the day is over.
-              </div>
-            </>
-          )}
         </div>
 
         {/* Repeats every N weeks — Weekly habits. Same rules as the Monthly
