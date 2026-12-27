@@ -18,6 +18,7 @@ import {
 } from '../utils/exerciseProgress';
 import { cachedWhoopDaily, mergeWhoopDailyCache } from '../utils/whoopDaily';
 import { loadWhoopHistory } from '../utils/whoopHistory';
+import { loadOuraHistory, fetchOuraRecent } from '../utils/ouraClient';
 import { StretchRoutines } from './StretchRoutines';
 import { PrCelebration } from './PrCelebration';
 import { SetPainPopover } from './SetPainPopover';
@@ -1194,6 +1195,32 @@ function useWhoopDaily(user) {
   return whoopDaily;
 }
 
+// The same for Oura: stored history first, then a refresh so today is current.
+// The refresh is skipped when nothing is stored, which is everyone who has
+// never connected a ring.
+function useOuraDaily(user) {
+  const [ouraDaily, setOuraDaily] = useState({});
+
+  useEffect(() => {
+    setOuraDaily({});
+    if (!user?.uid) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const history = await loadOuraHistory(user.uid);
+        if (cancelled || Object.keys(history).length === 0) return;
+        setOuraDaily(history);
+        const recent = await fetchOuraRecent(user, 3);
+        if (!cancelled && recent.connected) setOuraDaily({ ...history, ...recent.daily });
+      } catch (err) { console.warn('Oura data unavailable:', err.message); }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.uid]);
+
+  return ouraDaily;
+}
+
 // Reads daily sleep totals (in hours) that the mobile app pulled from
 // Apple Health and saved into the dailyLog subcollection. Read-only on
 // the web — the mobile tracker writes the snapshot whenever HealthKit
@@ -1239,7 +1266,11 @@ function SleepTab({ user }) {
   // Whoop nightly totals — used to fill in nights Apple Health didn't sync.
   const whoopDaily = useWhoopDaily(user);
 
-  // Apple Health is authoritative; Whoop fills any night it's missing.
+  const ouraDaily = useOuraDaily(user);
+
+  // Apple Health is authoritative; Whoop, then Oura, fill any night it's
+  // missing. The phone records 0 for a night Apple Health knows nothing about,
+  // so for Oura a 0 counts as missing too.
   const sleepHoursByDate = useMemo(() => {
     const out = { ...sleepByDate };
     for (const [iso, wd] of Object.entries(whoopDaily)) {
@@ -1247,15 +1278,23 @@ function SleepTab({ user }) {
         out[iso] = wd.sleepHours;
       }
     }
+    for (const [iso, od] of Object.entries(ouraDaily)) {
+      if (!(out[iso] > 0) && od.sleepHours > 0) out[iso] = od.sleepHours;
+    }
     return out;
-  }, [sleepByDate, whoopDaily]);
+  }, [sleepByDate, whoopDaily, ouraDaily]);
   const breakdownMerged = useMemo(() => {
     const out = { ...breakdownByDate };
     for (const [iso, wd] of Object.entries(whoopDaily)) {
       if (!out[iso] && wd?.sleepBreakdown) out[iso] = wd.sleepBreakdown;
     }
+    // Follows the total above, so the stages always describe the same night.
+    for (const [iso, od] of Object.entries(ouraDaily)) {
+      const covered = sleepByDate[iso] > 0 || whoopDaily[iso]?.sleepHours > 0;
+      if (!covered && od.sleepBreakdown) out[iso] = od.sleepBreakdown;
+    }
     return out;
-  }, [breakdownByDate, whoopDaily]);
+  }, [breakdownByDate, sleepByDate, whoopDaily, ouraDaily]);
 
   const chartData = useMemo(() => {
     const out = [];
@@ -1592,6 +1631,7 @@ function OverviewBarCharts({ user, workouts }) {
   // charts populate without first visiting the Whoop page. Silently no-ops
   // when Whoop isn't connected.
   const whoopDaily = useWhoopDaily(user);
+  const ouraDaily = useOuraDaily(user);
 
   // Workouts indexed by ISO date, counting one per day rather than per entry.
   const workoutDates = useMemo(() => {
@@ -1623,11 +1663,16 @@ function OverviewBarCharts({ user, workouts }) {
       // Steps & sleep are direct numbers from HealthKit sync. Sleep falls back
       // to the Whoop nightly total when Apple Health hasn't synced this night,
       // so Whoop-only users still see a full week of sleep.
-      const steps = typeof day.steps === 'number' ? Math.round(day.steps) : null;
+      // Oura fills in last, and over a 0 as well: that is what the phone
+      // records for a day Apple Health knows nothing about.
+      const od = ouraDaily[iso] || {};
+      let steps = typeof day.steps === 'number' ? Math.round(day.steps) : null;
+      if (!(steps > 0) && od.steps > 0) steps = od.steps;
       let sleep = typeof day.sleep === 'number' ? Math.round(day.sleep * 10) / 10 : null;
       if (sleep == null && typeof wd.sleepHours === 'number' && wd.sleepHours > 0) {
         sleep = wd.sleepHours;
       }
+      if (!(sleep > 0) && od.sleepHours > 0) sleep = od.sleepHours;
 
       // Meals tracked: fraction of breakfast/lunch/dinner that were either
       // logged or explicitly skipped. Whole-day skip counts as 100%.
@@ -1707,10 +1752,12 @@ function OverviewBarCharts({ user, workouts }) {
         recovery,
         strain,
         whoopCalories,
+        readiness: od.readiness ?? null,
+        ouraCalories: od.calories > 0 ? Math.round(od.calories) : null,
       });
     }
     return out;
-  }, [log, range, workoutDates, goals, whoopDaily]);
+  }, [log, range, workoutDates, goals, whoopDaily, ouraDaily]);
 
   const workoutTotal = rows.reduce((s, r) => s + r.workouts, 0);
 
@@ -1817,6 +1864,12 @@ function OverviewBarCharts({ user, workouts }) {
     return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : 0;
   })();
   const hasWhoop = rows.some(r => r.recovery != null || r.strain != null || r.whoopCalories != null);
+  const avgOf = (key) => {
+    const vals = rows.map(r => r[key]).filter(v => v != null);
+    return vals.length ? Math.round(vals.reduce((a, b) => a + b, 0) / vals.length) : null;
+  };
+  const readinessAvg = avgOf('readiness');
+  const ouraCalAvg = avgOf('ouraCalories');
 
   const chartHeight = 200;
   const chartWrapStyle = {
@@ -2101,6 +2154,45 @@ function OverviewBarCharts({ user, workouts }) {
               </div>
             </div>
           </>
+        )}
+
+        {readinessAvg != null && (
+          <div>
+            <div style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+              Readiness <span style={{ color: 'var(--color-text-muted)', fontWeight: 400 }}>· Oura · avg {readinessAvg}</span>
+            </div>
+            <div style={chartWrapStyle}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={rows} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
+                  <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={{ stroke: '#e5e7eb' }} tickLine={false} />
+                  <YAxis tick={{ fontSize: 10, fill: '#9ca3af' }} domain={[0, 100]} ticks={[0, 50, 70, 85, 100]} axisLine={false} tickLine={false} width={42} />
+                  <Tooltip formatter={(v) => [v == null ? '—' : v, '']} contentStyle={{ background: 'rgba(255,255,255,0.95)', border: '1px solid #e5e7eb', borderRadius: 8, fontSize: 12 }} />
+                  <ReferenceLine y={85} stroke="#14b8a6" strokeDasharray="5 3" strokeWidth={1.25} />
+                  <Bar dataKey="readiness" fill="#14b8a6" radius={[3, 3, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        )}
+
+        {ouraCalAvg != null && (
+          <div>
+            <div style={{ fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+              Calories burned <span style={{ color: 'var(--color-text-muted)', fontWeight: 400 }}>· Oura · avg {ouraCalAvg.toLocaleString()}</span>
+            </div>
+            <div style={chartWrapStyle}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={rows} margin={{ top: 8, right: 8, left: -8, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" vertical={false} />
+                  <XAxis dataKey="date" tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={{ stroke: '#e5e7eb' }} tickLine={false} />
+                  <YAxis tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={false} tickLine={false} width={42} />
+                  <Tooltip formatter={(v) => [v == null ? '—' : `${v.toLocaleString()} cal`, '']} contentStyle={{ background: 'rgba(255,255,255,0.95)', border: '1px solid #e5e7eb', borderRadius: 8, fontSize: 12 }} />
+                  <Bar dataKey="ouraCalories" fill="#f59e0b" radius={[3, 3, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
         )}
       </div>
     </div>
