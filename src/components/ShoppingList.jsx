@@ -1078,11 +1078,13 @@ export function ShoppingList({ weeklyRecipes, weeklyServings = {}, extraItems = 
   const [popupFields, setPopupFields] = useState(null);
   const [popupRecExisted, setPopupRecExisted] = useState(false);
   const [popupMeals, setPopupMeals] = useState([]);
-  // "Name in your meals": what the line is called in this week's recipes, and
-  // the section the popup opened with (so Save can tell a real change from a
-  // keyword-guessed default).
+  // "Name in your meals": what the line is called in this week's recipes.
   const [popupName, setPopupName] = useState('');
-  const [popupOrigCat, setPopupOrigCat] = useState('other');
+  // The popup saves itself: each field when you leave it, everything on close.
+  // This is what's stored right now, so a save writes only what changed.
+  const popupSaved = useRef({ fields: {}, link: '' });
+  // '' | 'saved' | why the last change couldn't be saved
+  const [popupStatus, setPopupStatus] = useState('');
 
   // Re-read links when another device (e.g. the mobile app) updates the
   // synced `shopLinks` field, which lands in localStorage on sync.
@@ -1107,90 +1109,118 @@ export function ShoppingList({ weeklyRecipes, weeklyServings = {}, extraItems = 
   }
 
   function openItemPopup(ingredient, currentCatId, meals) {
-    const ingKey = ingredient.toLowerCase().trim();
-    setItemPopup(ingredient);
-    setPopupCat(currentCatId || 'other');
-    setPopupOrigCat(currentCatId || 'other');
-    setPopupName(ingredient);
-    setPopupLink(customLinks[ingKey] || ingredientLinks[ingKey] || '');
     setPopupMeals(Array.isArray(meals) ? meals : []);
-    // Seed the editable fields from the DB record, or a blank template (name
-    // pre-filled) so an unknown ingredient can be created from here.
-    const rec = ingredientRecords[ingKey];
-    const seed = {};
-    for (const fld of INGREDIENT_FIELDS) seed[fld.key] = rec ? (rec[fld.key] ?? '') : '';
-    if (!rec) seed.ingredient = ingredient;
-    setPopupFields(seed);
+    setPopupStatus('');
+    showInPopup(ingredient, currentCatId, customLinks);
+  }
+  // Fill the popup with everything stored under a name.
+  function showInPopup(ingredient, catId, links) {
+    const ingKey = ingredient.toLowerCase().trim();
+    // Read fresh rather than from ingredientRecords, which is a render behind
+    // when a field was saved a moment ago.
+    const rec = (loadIngredients() || []).find(r => (r.ingredient || '').toLowerCase().trim() === ingKey);
+    // An unknown ingredient gets a blank template, so it can be created here.
+    const fields = {};
+    for (const fld of INGREDIENT_FIELDS) fields[fld.key] = rec ? (rec[fld.key] ?? '') : '';
+    if (!rec) fields.ingredient = ingredient;
+    const link = links[ingKey] || ingredientLinks[ingKey] || '';
+    popupSaved.current = { fields, link };
+    setItemPopup(ingredient);
+    setPopupName(ingredient);
+    setPopupCat(catId || 'other');
+    setPopupLink(link);
+    setPopupFields(fields);
     setPopupRecExisted(!!rec);
   }
-  // `nameOverride` is a suggested name that was just tapped: picking one saves
-  // straight away, no Save press. (Buttons pass their click event — ignored.)
-  function saveItemPopup(nameOverride) {
-    if (!itemPopup) return;
-    const oldKey = itemPopup.toLowerCase().trim();
-    const newName = (typeof nameOverride === 'string' ? nameOverride : popupName || '').trim();
-    const newKey = newName.toLowerCase();
-    persistIngredientEdits();
+  // Saves anything still being typed (Done, Enter and a click outside).
+  function closeItemPopup() {
+    savePopupFields();
+    savePopupLink();
+    const renamed = savePopupName();
+    // Stay open to say why a new name didn't take.
+    if (renamed !== false) setItemPopup(null);
+  }
+  function savePopupLink() {
+    const link = (popupLink || '').trim();
+    if (!itemPopup || link === popupSaved.current.link) return;
+    popupSaved.current.link = link;
+    saveCustomLink(itemPopup.toLowerCase().trim(), link);
+    setPopupStatus('saved');
+  }
+  function savePopupCategory(catId) {
+    setPopupCat(catId);
+    assignItemCategory(itemPopup, catId);
+    setPopupStatus('saved');
+  }
+  // Rename the line in this week's meals. Only once the name is finished (left,
+  // Enter, or a suggestion tapped), never while typing: passing through "rice"
+  // on the way to "rice vinegar" would fold this line into the real rice.
+  // Returns false when the name couldn't be changed.
+  function savePopupName(nameOverride) {
+    if (!itemPopup || !onRenameIngredient) return true;
+    const newName = (nameOverride ?? popupName ?? '').trim();
+    if (!newName) { setPopupName(itemPopup); return true; }
     // Compared as typed, not lowercased: "Greek Yogurt" → "greek yogurt" is a
     // rename too. It just keeps the same row key, so nothing below has to move.
-    const renamed = !!onRenameIngredient && !!newName && newName !== itemPopup.trim();
-    if (renamed) onRenameIngredient(itemPopup, newName);
-    if (renamed && newKey !== oldKey) {
-      // The row is about to re-key to the new name, so its section pin and
-      // link move with it. If the new name is already a row of its own, keep
-      // that row's pin/link unless the user changed them here.
-      setItemSections(prev => {
-        const next = { ...prev };
-        const pin = popupCat !== popupOrigCat ? popupCat : (prev[newKey] ?? prev[oldKey]);
-        delete next[oldKey];
-        if (!pin || pin === 'other') delete next[newKey];
-        else next[newKey] = pin;
-        if (user?.uid) saveField(user.uid, 'groceryItemSections', next).catch(() => {});
-        return next;
-      });
-      const origLink = customLinks[oldKey] || ingredientLinks[oldKey] || '';
-      const link = (popupLink || '').trim();
-      setCustomLinks(prev => {
-        const next = { ...prev };
-        if (link !== origLink) next[newKey] = link;
-        else if (prev[oldKey] && !prev[newKey]) next[newKey] = prev[oldKey];
-        delete next[oldKey];
-        localStorage.setItem(SHOP_LINKS_KEY, JSON.stringify(next));
-        if (user) {
-          import('../utils/firestoreSync').then(m => m.saveField(user.uid, 'shopLinks', next)).catch(() => {});
-        }
-        return next;
-      });
-    } else {
-      assignItemCategory(itemPopup, popupCat);
-      saveCustomLink(oldKey, (popupLink || '').trim());
+    if (newName === itemPopup.trim()) return true;
+    if (!onRenameIngredient(itemPopup, newName)) {
+      setPopupName(itemPopup);
+      setPopupStatus("Couldn't rename: this isn't in one of your own meals this week.");
+      return false;
     }
-    setItemPopup(null);
+    const oldKey = itemPopup.toLowerCase().trim();
+    const newKey = newName.toLowerCase();
+    let catId = popupCat;
+    let links = customLinks;
+    if (newKey !== oldKey) {
+      // The row is about to re-key to the new name, so its section pin and
+      // link move with it — unless the new name is already a row with its own.
+      const sections = { ...itemSections };
+      const pin = sections[newKey] ?? sections[oldKey];
+      delete sections[oldKey];
+      if (pin) sections[newKey] = pin;
+      setItemSections(sections);
+      if (user?.uid) saveField(user.uid, 'groceryItemSections', sections).catch(() => {});
+      catId = resolveItemCategory(newName, sections, new Set(renderCategories.map(c => c.id)));
+
+      links = { ...customLinks };
+      if (links[oldKey] && !links[newKey]) links[newKey] = links[oldKey];
+      delete links[oldKey];
+      setCustomLinks(links);
+      localStorage.setItem(SHOP_LINKS_KEY, JSON.stringify(links));
+      if (user) saveField(user.uid, 'shopLinks', links).catch(() => {});
+    }
+    showInPopup(newName, catId, links);
+    setPopupStatus('saved');
+    return true;
   }
-  // Upsert the popup's edited fields into the shared ingredient DB (same path
+  // Upsert the popup's changed fields into the shared ingredient DB (same path
   // the Ingredients page uses: localStorage + Firestore `ingredientsDb`).
-  function persistIngredientEdits() {
+  function savePopupFields() {
     if (!popupFields || !itemPopup) return;
+    const changed = {};
+    for (const { key } of INGREDIENT_FIELDS) {
+      if ((popupFields[key] ?? '') !== (popupSaved.current.fields[key] ?? '')) changed[key] = popupFields[key] ?? '';
+    }
+    if (!Object.keys(changed).length) return;
+    popupSaved.current.fields = popupFields;
     const nameKey = itemPopup.toLowerCase().trim();
     const db = loadIngredients() || [];
-    const record = {};
-    for (const fld of INGREDIENT_FIELDS) record[fld.key] = popupFields[fld.key] ?? '';
-    record.ingredient = (popupFields.ingredient || itemPopup).trim();
     const idx = db.findIndex(r => (r.ingredient || '').toLowerCase().trim() === nameKey);
     let updated;
     if (idx >= 0) {
-      // Merge so fields not exposed in the popup (e.g. composite components)
-      // survive the edit.
-      updated = db.map((r, i) => (i === idx ? { ...r, ...record } : r));
+      updated = db.map((r, i) => (i === idx ? { ...r, ...changed } : r));
     } else {
-      // Don't create an empty row if the user saved without entering anything.
-      const hasAny = INGREDIENT_FIELDS.some(
-        fld => fld.key !== 'ingredient' && String(popupFields[fld.key] ?? '').trim() !== ''
-      );
-      if (!hasAny) return;
+      // Don't create an empty row for a field typed and cleared again.
+      if (!Object.values(changed).some(v => String(v).trim())) return;
+      const record = {};
+      for (const { key } of INGREDIENT_FIELDS) record[key] = popupFields[key] ?? '';
+      record.ingredient = itemPopup.trim();
       updated = [...db, record];
     }
     saveIngredientsToFirestore(updated);
+    setPopupRecExisted(true);
+    setPopupStatus('saved');
     setIngDbVersion(v => v + 1); // refresh this component's lookup map
   }
 
@@ -1617,7 +1647,7 @@ export function ShoppingList({ weeklyRecipes, weeklyServings = {}, extraItems = 
 
       {itemPopup && (
         <div
-          onClick={() => setItemPopup(null)}
+          onClick={closeItemPopup}
           style={{
             position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)',
             display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000,
@@ -1633,19 +1663,22 @@ export function ShoppingList({ weeklyRecipes, weeklyServings = {}, extraItems = 
           >
             <h3 style={{ margin: '0 0 0.85rem', fontSize: '1.05rem', fontWeight: 700 }}>{itemPopup}</h3>
 
-            {onRenameIngredient && (() => {
+            {/* A grocery staple isn't in a meal, so there's no line to rename. */}
+            {onRenameIngredient && popupMeals.length > 0 && (() => {
               // Same KIND of ingredient only — "rice" offers brown / jasmine /
               // white rice, not rice vinegar (see suggestIngredientNames).
               const suggestions = suggestIngredientNames(itemPopup, Object.values(ingredientRecords).map(r => r.ingredient))
                 .filter(x => x.toLowerCase() !== popupName.trim().toLowerCase());
-              const changed = popupName.trim() && popupName.trim() !== itemPopup.trim();
               return (
                 <div style={{ margin: '0 0 0.85rem' }}>
                   <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#555', marginBottom: '0.25rem' }}>Name in your meals</label>
                   <input
                     value={popupName}
                     onChange={e => setPopupName(e.target.value)}
-                    onKeyDown={e => { if (e.key === 'Enter') saveItemPopup(); if (e.key === 'Escape') setItemPopup(null); }}
+                    // Switching to another window blurs too, but leaves this the
+                    // active element: the name isn't finished yet.
+                    onBlur={e => { if (document.activeElement !== e.target) savePopupName(); }}
+                    onKeyDown={e => { if (e.key === 'Enter') closeItemPopup(); if (e.key === 'Escape') setItemPopup(null); }}
                     style={{ width: '100%', padding: '0.5rem', borderRadius: 8, border: '1px solid #ccc', fontSize: '0.9rem', boxSizing: 'border-box' }}
                   />
                   {suggestions.length > 0 && (
@@ -1655,8 +1688,11 @@ export function ShoppingList({ weeklyRecipes, weeklyServings = {}, extraItems = 
                         <button
                           key={sug}
                           type="button"
-                          onClick={() => { setPopupName(sug); saveItemPopup(sug); }}
-                          title="Rename to this and save"
+                          // Keep focus in the name field, so tapping this doesn't
+                          // first save the half-typed name.
+                          onMouseDown={e => e.preventDefault()}
+                          onClick={() => { savePopupFields(); savePopupLink(); if (savePopupName(sug)) setItemPopup(null); }}
+                          title="Rename to this"
                           style={{ padding: '0.25rem 0.65rem', borderRadius: 999, border: '1px solid #c7d0f5', background: '#eef1ff', color: '#3b4b8a', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}
                         >
                           {sug}
@@ -1664,11 +1700,9 @@ export function ShoppingList({ weeklyRecipes, weeklyServings = {}, extraItems = 
                       ))}
                     </div>
                   )}
-                  {changed && (
-                    <p style={{ margin: '0.4rem 0 0', fontSize: '0.75rem', color: '#888', lineHeight: 1.4 }}>
-                      Save (or Enter) renames this ingredient in this week's meals. Tapping a suggestion saves right away.
-                    </p>
-                  )}
+                  <p style={{ margin: '0.4rem 0 0', fontSize: '0.75rem', color: '#888', lineHeight: 1.4 }}>
+                    Renames this ingredient in this week's meals.
+                  </p>
                 </div>
               );
             })()}
@@ -1692,10 +1726,10 @@ export function ShoppingList({ weeklyRecipes, weeklyServings = {}, extraItems = 
               const inputStyle = { width: '100%', padding: '0.4rem', borderRadius: 6, border: '1px solid #ccc', fontSize: '0.85rem', boxSizing: 'border-box' };
               const labelStyle = { display: 'block', fontSize: '0.72rem', fontWeight: 600, color: '#777', marginBottom: '0.15rem' };
               return (
-                <div style={{ margin: '0 0 0.2rem' }}>
+                <div style={{ margin: '0 0 0.2rem' }} onBlur={savePopupFields}>
                   {!popupRecExisted && (
                     <p style={{ margin: '0 0 0.7rem', fontSize: '0.8rem', color: '#888', lineHeight: 1.4 }}>
-                      Not in your ingredient database yet — fill in the details below and Save to add it.
+                      Not in your ingredient database yet — fill in any detail below to add it.
                     </p>
                   )}
                   <div style={{ marginBottom: '0.6rem' }}>
@@ -1751,7 +1785,7 @@ export function ShoppingList({ weeklyRecipes, weeklyServings = {}, extraItems = 
             <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 600, color: '#555', marginBottom: '0.25rem' }}>Section</label>
             <select
               value={popupCat}
-              onChange={e => setPopupCat(e.target.value)}
+              onChange={e => savePopupCategory(e.target.value)}
               style={{ width: '100%', padding: '0.5rem', borderRadius: 8, border: '1px solid #ccc', fontSize: '0.9rem', marginBottom: '0.85rem' }}
             >
               {renderCategories.map(c => (
@@ -1764,23 +1798,26 @@ export function ShoppingList({ weeklyRecipes, weeklyServings = {}, extraItems = 
               type="url"
               value={popupLink}
               onChange={e => setPopupLink(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') saveItemPopup(); if (e.key === 'Escape') setItemPopup(null); }}
+              onBlur={savePopupLink}
+              onKeyDown={e => { if (e.key === 'Enter') closeItemPopup(); if (e.key === 'Escape') setItemPopup(null); }}
               placeholder="https://..."
               style={{ width: '100%', padding: '0.5rem', borderRadius: 8, border: '1px solid #ccc', fontSize: '0.9rem', marginBottom: '1.1rem', boxSizing: 'border-box' }}
             />
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+            {/* Pinned to the bottom of the popup, over its padding, so the save status
+                shows whichever field you're in. */}
+            <div style={{ position: 'sticky', bottom: '-1.1rem', margin: '0 -1.25rem -1.1rem', padding: '0.7rem 1.25rem', background: '#fff', borderTop: '1px solid #eee', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem' }}>
+              <span role="status" style={{ fontSize: '0.8rem', lineHeight: 1.4, color: popupStatus && popupStatus !== 'saved' ? 'var(--color-danger)' : '#666' }}>
+                {popupStatus === 'saved' ? '✓ Saved' : popupStatus || 'Changes save automatically'}
+              </span>
               <button
-                onClick={() => setItemPopup(null)}
-                style={{ padding: '0.45rem 0.9rem', borderRadius: 8, border: '1px solid #ccc', background: '#fff', cursor: 'pointer', fontSize: '0.85rem' }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={saveItemPopup}
+                // Keep focus where it is, so a save on the way out can't move
+                // this button from under the click.
+                onMouseDown={e => e.preventDefault()}
+                onClick={closeItemPopup}
                 style={{ padding: '0.45rem 0.9rem', borderRadius: 8, border: 'none', background: '#111', color: '#fff', cursor: 'pointer', fontSize: '0.85rem', fontWeight: 600 }}
               >
-                Save
+                Done
               </button>
             </div>
           </div>
