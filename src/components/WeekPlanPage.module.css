@@ -805,6 +805,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A Rally holiday — the same orange tag Rally's Plans page draws. */
+.holidayTag {
+  margin-bottom: 3px;
+  padding: 1px 6px;
+  border: 1px solid #fed7aa;
+  border-radius: 6px;
+  background: #fff7ed;
+  color: #b45309;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .eventRow {
   display: flex;
   align-items: flex-start;

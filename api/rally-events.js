@@ -1,7 +1,9 @@
-// Proxies a date range of finalized Rally events into Prep Day's Week Plan.
+// Proxies a date range of finalized Rally events, and Rally's holidays, into Prep Day's Week Plan.
 // The call to Rally happens server-side so the shared secret (RALLY_EXPORT_KEY)
 // never reaches the browser and there's no cross-origin request. Returns
-// { eventsByDay: { 'YYYY-MM-DD': [{ id, title, location }] } }.
+// { eventsByDay: { 'YYYY-MM-DD': [{ id, title, location }] },
+//   holidaysByDay: { 'YYYY-MM-DD': ['Christmas Day'] } } — the second is left
+// out when Rally couldn't be read.
 const RALLY_BASE_URL = process.env.RALLY_BASE_URL || 'https://rally-seven-theta.vercel.app';
 
 export default async function handler(req, res) {
@@ -23,7 +25,7 @@ export default async function handler(req, res) {
     if (!r.ok) {
       return res.status(200).json({ eventsByDay: {}, reason: data.error || `Rally HTTP ${r.status}` });
     }
-    return res.status(200).json({ eventsByDay: data.eventsByDay || {} });
+    return res.status(200).json({ eventsByDay: data.eventsByDay || {}, holidaysByDay: data.holidaysByDay || {} });
   } catch (err) {
     return res.status(200).json({ eventsByDay: {}, reason: err.message });
   }
