@@ -4,7 +4,7 @@ import { Buffer } from 'node:buffer';
 import {
   summarizeHabitStatus,
   lastCompleteWeek, previousWeek, summarizeWeek, isEmptyWeek, renderWeeklySummary, TREND_WEEKS,
-  TREND_MONTHS, trendMonthWeeks, shiftMonthsKey, goalDirection, claudeAsksForWeek,
+  TREND_MONTHS, trendMonthWeeks, shiftMonthsKey, claudeAsksForWeek,
 } from '../../lib/weeklySummary.js';
 import { DEFAULT_SAUNA_GOAL } from './saunaPlan.js';
 
@@ -429,7 +429,7 @@ test('the goals table carries the rolling met-rate column', () => {
   const { html, text } = renderWeeklySummary({ stats, priorStats: prior });
   assert.match(html, /10 wks/);
   assert.match(html, />50%<\/span><br><span[^>]*>2\/4</);  // Weights: met 2 of 4 logged weeks
-  assert.match(html, /Last two columns: weeks this goal was met out of the 4 logged weeks in the past 10 weeks/);
+  assert.match(html, /Percentages: weeks this goal was met out of the 4 logged weeks in the past 10 weeks/);
   assert.match(text, /10wk 50% \(2\/4\)/);
   assert.doesNotMatch(html, /NaN|undefined/);
   assert.doesNotMatch(text, /NaN|undefined/);
@@ -487,30 +487,50 @@ test('the goals table carries the 10-month column after the 10-week one', () => 
   assert.doesNotMatch(text, /NaN|undefined/);
 });
 
-// ─────────────────────────────────────────────── better / worse direction
+// ─────────────────────────────────────────────── goal order and trend line
 
-test('goalDirection compares the 10-week rate to the 10-month one', () => {
-  const t = pct => ({ met: 0, weeks: 1, pct });
-  assert.equal(goalDirection({ trend: t(60), trendMonths: t(30) }).dir, 'better');
-  assert.equal(goalDirection({ trend: t(50), trendMonths: t(74) }).dir, 'worse');
-  assert.equal(goalDirection({ trend: t(100), trendMonths: t(98) }).dir, 'steady');
-  assert.equal(goalDirection({ trend: t(0), trendMonths: t(0) }).dir, 'steady');
-  assert.equal(goalDirection({ trend: null, trendMonths: t(30) }), null);
-  assert.equal(goalDirection({ trend: t(30), trendMonths: null }), null);
+test('week goals run least complete first, ties by how rarely they are hit', () => {
+  // Weights 2/3 this week. Rest is met (5 of 2) and always has been; Cardio and
+  // Yoga were never done, so both sit at 0% and keep their configured order.
+  const g = goalsFor({ workouts: [...weightsWeek(0, 2), ...weightsWeek(1, 3)] });
+  const labels = g.rows.map(r => r.label);
+  assert.deepEqual(labels.slice(0, 2), ['Cardio', 'Yoga']);
+  assert.deepEqual(labels.slice(-2), ['Weights', 'Rest']);
+  // All met: the one hit less often lately comes first.
+  const g2 = goalsFor({ workouts: [...weightsWeek(0, 3), ...weightsWeek(1, 1)] }, {
+    ...GOALS_CONFIG, workoutWeeklyGoals: { weights: 3, cardio: 0, yoga: 0, rest: 2 },
+  });
+  assert.deepEqual(g2.rows.map(r => r.label).slice(-2), ['Weights', 'Rest']);
 });
 
-test('the goals table ends with a better / worse trend column', () => {
-  // Weights: met this week, missed 20 and 30 weeks ago → 100% recent vs 33% long-run.
-  const workouts = [...weightsWeek(0, 3), ...weightsWeek(20, 1), ...weightsWeek(30, 1)];
+test('each goal carries its last ten weeks, oldest first, with unlogged weeks null', () => {
+  const g = goalsFor({ workouts: [...weightsWeek(0, 3), ...weightsWeek(1, 1), ...weightsWeek(3, 2)] });
+  assert.deepEqual(goalNamed(g, 'Weights').history, [null, null, null, null, null, null, 2, null, 1, 3]);
+});
+
+test('the Trend column is a line per goal, with bars when images cannot be drawn', () => {
+  const workouts = [...weightsWeek(0, 3), ...weightsWeek(1, 1), ...weightsWeek(3, 2)];
   const stats = summarizeWeek({ ...emptyData(), workouts }, WEEK, { goalsConfig: GOALS_CONFIG });
   const prior = summarizeWeek(emptyData(), previousWeek(WEEK));
-  const { html, text } = renderWeeklySummary({ stats, priorStats: prior });
-  assert.match(html, /<th[^>]*>Trend<\/th><\/tr><\/thead>/);
-  assert.match(html, />1\/3<\/span><\/td><td[^>]*><span title="better"[^>]*>▲<\/span><\/td><\/tr>/);
-  assert.match(html, /Trend compares the two/);
-  assert.match(text, /10mo 33% \(1\/3\)\s+▲ better/);
-  assert.doesNotMatch(html, /NaN|undefined/);
-  assert.doesNotMatch(text, /NaN|undefined/);
+  const drawn = [];
+  const email = renderWeeklySummary({ stats, priorStats: prior, rasterize: (svg, w) => { drawn.push({ svg, w }); return Buffer.from('png'); } });
+  const sparks = drawn.filter(d => d.w === 64);
+  assert.equal(sparks.length, stats.weekGoals.rows.length);
+  assert.match(email.html, /alt="Weights by week: –, –, –, –, –, –, 2, –, 1, 3"/);
+  assert.ok(sparks.every(d => !/NaN|undefined|Infinity/.test(d.svg)));
+  for (const { cid } of email.attachments) assert.ok(email.html.includes(`cid:${cid}`));
+
+  const plain = renderWeeklySummary({ stats, priorStats: prior });
+  assert.match(plain.html, /<th[^>]*>Trend<\/th><\/tr><\/thead>/);
+  assert.doesNotMatch(plain.html, /cid:|▲|▼|NaN|undefined/);
+  assert.match(plain.text, /······▆·▃█/);
+  assert.doesNotMatch(plain.text, /NaN|undefined/);
+});
+
+test('one logged week is a number, not a trend line', () => {
+  const stats = summarizeWeek({ ...emptyData(), workouts: weightsWeek(0, 3) }, WEEK, { goalsConfig: GOALS_CONFIG });
+  const email = renderWeeklySummary({ stats, priorStats: stats, rasterize: () => Buffer.from('png') });
+  assert.doesNotMatch(email.html, /by week:/);
 });
 
 // ─────────────────────────────────────────────────────── stretch board
