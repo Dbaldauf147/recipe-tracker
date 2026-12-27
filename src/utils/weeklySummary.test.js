@@ -1034,7 +1034,7 @@ test('a snapshot with no per-user rows draws the total line and skips active', (
   assert.match(email.text, /14 total · — active/);
 });
 
-test('the Recipes section draws one weekly chart per category, and only when given', async () => {
+test('the Recipes section draws one weekly chart for all meals combined, and only when given', async () => {
   const { renderRecipeStages } = await import('../../lib/weeklySummary.js');
   const counts = (nailed, wip, other) => ({ total: nailed + wip + other, nailed, wip, new: other, unset: 0 });
   const points = [
@@ -1043,10 +1043,9 @@ test('the Recipes section draws one weekly chart per category, and only when giv
     { week: '2026-10-18', counts: { breakfast: counts(3, 2, 1), 'lunch-dinner': counts(6, 4, 1) } },
   ];
   const html = renderRecipeStages(points);
-  assert.match(html, /Breakfast — common recipes by stage/);
-  assert.match(html, /Lunch &amp; dinner|Lunch & dinner/);
-  assert.match(html, /now 6: 3 nailed down, 2 in progress, 1 new \/ no stage/);
-  assert.match(html, /now 11: 6 nailed down, 4 in progress, 1 new \/ no stage/);
+  assert.equal(html.match(/common recipes by stage/gi).length, 1);
+  assert.doesNotMatch(html, /Breakfast|Lunch/);
+  assert.match(html, /now 17: 9 nailed down, 6 in progress, 2 new \/ no stage/);
   assert.match(html, />10\/4</);
   assert.match(html, />10\/18</);
   assert.equal(renderRecipeStages(null), '');
@@ -1293,11 +1292,12 @@ test('habits and recipes share one section, habits first, recipes under it', () 
   assert.match(html, /<h2[^>]*>Habits &amp; recipes<\/h2>/);
   assert.doesNotMatch(html, /<h2[^>]*>(Habits|Recipes)<\/h2>/);
   const habitsAt = html.indexOf('Working on now');
-  const recipesAt = html.indexOf('Breakfast — common recipes by stage');
+  const recipesAt = html.indexOf('Common recipes by stage');
   assert.ok(habitsAt > 0 && recipesAt > habitsAt);
   assert.match(text, /^HABITS & RECIPES$/m);
   assert.doesNotMatch(text, /^RECIPES/m);
   assert.ok(text.indexOf('Floss') < text.indexOf('Recipes — common recipes by stage'));
+  assert.match(text, /Week of Oct 18, 2026: 6 — 2 nailed down, 2 in progress, 2 new \/ no stage/);
 });
 
 test('Claude asks: a dot per day, compared to the week before, gaps when not imported', () => {
