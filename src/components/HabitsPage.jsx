@@ -8,7 +8,8 @@ import { HABIT_FIELDS, seedHabits, makeHabitId } from '../data/habitsSeed';
 import { CALENDAR_DAYS, calendarCounts, habitCalendar } from '../utils/habitCalendar';
 import { AUTO_PROMOTE_DAYS, AUTO_PROMOTE_PCT, autoPromoteNumbers, autoPromoteEta, autoPromoteAnswerExpired } from '../utils/habitAutoPromote';
 import { yesterdayDate, yesterdayDayKey, yesterdayUnloggedHabits, isBadHabit, habitMonthEvery, monthlyDueIn, habitPeriodKey, habitDueNow, habitWeekEvery, weeklyDueIn, weekKeyStart } from '../utils/habitOutstanding';
-import { normalizePtoRanges, ptoCellsToStamp, activePtoRange, ptoNotifyCandidates, effectivePtoRanges, ptoDayKeys, ptoSkipCells } from '../utils/habitPto';
+import { normalizePtoRanges, ptoCellsToStamp, activePtoRange, ptoNotifyCandidates, effectivePtoRanges, ptoDayKeys, ptoSkipCells, togglePtoDay, ptoLeftoverCells } from '../utils/habitPto';
+import { PtoCalendar } from './PtoCalendar';
 import { isWeeklyMealsRule, weeklyMealsMissMark } from '../utils/weeklyMealsMiss';
 import { nextMarkInCycle } from '../utils/habitMarkCycle';
 import { cueFields, cuesOf } from '../utils/habitCues';
@@ -1546,6 +1547,8 @@ export function HabitsPage({ onBack, user }) {
   // Saved status-menu options (users/{uid}.habitStatusOptions); empty = the built-ins.
   const [statusOptionsSaved, setStatusOptionsSaved] = useState([]);
   const [ptoOpen, setPtoOpen] = useState(false);
+  // Marks PTO left on days just taken off it, waiting on "clear them?".
+  const [ptoLeftover, setPtoLeftover] = useState([]);
   const [ptoDraft, setPtoDraft] = useState({ start: '', end: '', label: '' });
   // All-time completions + streaks, computed once per (habits, log) change —
   // walking the whole history is O(periods) per habit, so the Routines rows, the
@@ -1888,6 +1891,16 @@ export function HabitsPage({ onBack, user }) {
   }
   function persistPto(next) {
     const clean = normalizePtoRanges(next);
+    // Taking days off PTO doesn't un-mark them, so offer to. Earlier leftovers
+    // stay on offer unless the new ranges cover them again.
+    const after = effectivePtoRanges(clean, ptoRally);
+    const fresh = ptoLeftoverCells(habits, habitLog, automations, allPto, after);
+    const covered = ptoSkipCells(habits, automations, after);
+    const isFresh = new Set(fresh.map(c => `${c.key}|${c.habitId}`));
+    setPtoLeftover(prev => [
+      ...prev.filter(c => !isFresh.has(`${c.key}|${c.habitId}`) && !covered.has(`${c.key}|${c.habitId}`)),
+      ...fresh,
+    ]);
     setPtoRanges(clean);
     if (user?.uid) queueFieldWrite(user.uid, 'habitPto', clean);
   }
@@ -2882,16 +2895,34 @@ export function HabitsPage({ onBack, user }) {
       )}
 
       {ptoOpen && (
-        <div style={overlay} onClick={() => setPtoOpen(false)}>
-          <div style={modal} onClick={e => e.stopPropagation()}>
+        <div style={overlay} onClick={() => { setPtoOpen(false); setPtoLeftover([]); }}>
+          <div style={{ ...modal, maxHeight: '92vh', overflowY: 'auto', boxSizing: 'border-box' }} onClick={e => e.stopPropagation()}>
             <h3 style={{ margin: '0 0 0.5rem' }}>PTO mode</h3>
-            <p style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', margin: '0 0 0.75rem', lineHeight: 1.45 }}>
-              Days in a range are marked <strong>Skip</strong> for every habit due on them, so nothing shows as missed
-              while you're away. Anything you log yourself on those days is left alone, and past days fill in as soon as
-              you open the page — you don't have to be here each morning. Weekly and monthly habits are only skipped when
-              the range covers the whole period they're due in. PTO on your Rally PTO page shows up here on its own
-              (synced hourly) — change those days in Rally.
-            </p>
+            <PtoCalendar
+              manual={ptoRanges}
+              rally={ptoRally}
+              onToggle={key => persistPto(togglePtoDay(ptoRanges, key, `pto_${Date.now()}`))}
+            />
+
+            {ptoLeftover.length > 0 && (
+              <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', background: '#fef3c7', border: '1px solid #fde68a', borderRadius: 8, padding: '0.5rem 0.6rem', margin: '0 0 0.75rem', fontSize: '0.82rem', color: '#92400e' }}>
+                <span style={{ flex: 1, minWidth: 200 }}>
+                  {ptoLeftover.length === 1 ? '1 habit mark' : `${ptoLeftover.length} habit marks`} from PTO {ptoLeftover.length === 1 ? 'is' : 'are'} still
+                  on the days you turned off. Clear {ptoLeftover.length === 1 ? 'it' : 'them'} so you can log those days?
+                </span>
+                <button
+                  style={ghostBtn}
+                  onClick={() => {
+                    // Only what's still as PTO left it — not a mark made since.
+                    setMarksForCells(ptoLeftover.filter(c => (habitLog[c.key] || {})[c.habitId] === c.mark), null);
+                    setPtoLeftover([]);
+                  }}
+                >
+                  Clear
+                </button>
+                <button style={ghostBtn} onClick={() => setPtoLeftover([])}>Keep</button>
+              </div>
+            )}
 
             {allPto.length === 0 ? (
               <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', fontStyle: 'italic', margin: '0 0 0.75rem' }}>
@@ -2915,7 +2946,7 @@ export function HabitsPage({ onBack, user }) {
                     ) : (
                     <button
                       onClick={() => persistPto(ptoRanges.filter(x => x.id !== r.id))}
-                      title="Remove this range. Marks it already wrote stay — erase them from the day menu if you want them gone."
+                      title="Remove this range. You can then clear the marks it already wrote."
                       style={{ ...ghostBtn, color: '#dc2626', borderColor: '#fecaca' }}
                     >
                       Remove
@@ -2977,7 +3008,7 @@ export function HabitsPage({ onBack, user }) {
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
-              <button onClick={() => setPtoOpen(false)} style={ghostBtn}>Done</button>
+              <button onClick={() => { setPtoOpen(false); setPtoLeftover([]); }} style={ghostBtn}>Done</button>
             </div>
           </div>
         </div>

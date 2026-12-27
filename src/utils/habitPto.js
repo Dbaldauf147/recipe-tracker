@@ -298,3 +298,57 @@ export function ptoSkipCells(habits, automations, ranges, now = new Date()) {
   }
   return out;
 }
+
+/** Every day key of the month `date` falls in. */
+export function dayKeysOfMonth(date) {
+  const count = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  return Array.from({ length: count }, (_, i) => dayKey(new Date(date.getFullYear(), date.getMonth(), i + 1)));
+}
+
+function shiftDay(key, n) {
+  const d = parseDayKey(key);
+  d.setDate(d.getDate() + n);
+  return dayKey(d);
+}
+
+/**
+ * Turn one day on or off in the ranges booked here; `newId` is used if that
+ * creates a range.
+ *
+ * Off trims the range holding the day, or splits it in two, keeping the label.
+ * On grows a range it touches, joining the two either side when they are the
+ * same trip (same label), so clicking out a week leaves one range, not seven.
+ */
+export function togglePtoDay(ranges, key, newId) {
+  const list = normalizePtoRanges(ranges);
+  const out = [];
+  if (isPtoDay(list, key)) {
+    for (const r of list) {
+      if (key < r.start || key > r.end) { out.push(r); continue; }
+      const before = r.start < key;
+      if (before) out.push({ ...r, end: shiftDay(key, -1) });
+      if (r.end > key) out.push({ ...r, id: before ? `${r.id}_${newId}` : r.id, start: shiftDay(key, 1) });
+    }
+    return normalizePtoRanges(out);
+  }
+  const prev = list.find(r => r.end === shiftDay(key, -1));
+  const next = list.find(r => r.start === shiftDay(key, 1));
+  if (prev && next && prev.label === next.label) {
+    return normalizePtoRanges(list.filter(r => r !== next).map(r => (r === prev ? { ...r, end: next.end } : r)));
+  }
+  if (prev) return normalizePtoRanges(list.map(r => (r === prev ? { ...r, end: key } : r)));
+  if (next) return normalizePtoRanges(list.map(r => (r === next ? { ...r, start: key } : r)));
+  return normalizePtoRanges([...list, { id: newId, start: key, end: key, label: '' }]);
+}
+
+/**
+ * Marks PTO left on days that `after` no longer covers, as erase-able cells.
+ *
+ * The log doesn't record who wrote a Skip, so one logged by hand looks the
+ * same — which is why the page asks before clearing these.
+ */
+export function ptoLeftoverCells(habits, habitLog, automations, before, after, now = new Date()) {
+  const still = new Set(ptoCellsToStamp(habits, {}, automations, after, now).map(c => `${c.key}|${c.habitId}`));
+  return ptoCellsToStamp(habits, {}, automations, before, now)
+    .filter(c => !still.has(`${c.key}|${c.habitId}`) && (habitLog?.[c.key] || {})[c.habitId] === c.mark);
+}
