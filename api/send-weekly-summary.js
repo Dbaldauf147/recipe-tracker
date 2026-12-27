@@ -252,8 +252,8 @@ let rasterizerPromise = null;
 function loadRasterizer() {
   if (!rasterizerPromise) {
     rasterizerPromise = import('@resvg/resvg-js')
-      .then(({ Resvg }) => (svg) => new Resvg(svg, {
-        fitTo: { mode: 'width', value: CHART_WIDTH * CHART_SCALE },
+      .then(({ Resvg }) => (svg, width = CHART_WIDTH) => new Resvg(svg, {
+        fitTo: { mode: 'width', value: width * CHART_SCALE },
         background: '#ffffff',
       }).render().asPng())
       .catch(err => {
