@@ -55,6 +55,7 @@ import { WorkoutPage } from './components/WorkoutPage';
 import { WeekPlanPage } from './components/WeekPlanPage';
 import { HabitsPage } from './components/HabitsPage';
 import { WhoopPage } from './components/WhoopPage';
+import { OuraPage } from './components/OuraPage';
 import { StorageBanner } from './components/StorageBanner';
 import { FeaturesPage } from './components/FeaturesPage';
 import { EatingOutPage } from './components/EatingOutPage';
@@ -424,6 +425,20 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
     if (whoop === 'connected' || whoop === 'error') {
       setView('whoop');
       params.delete('whoop');
+      const qs = params.toString();
+      window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+    }
+  }, []);
+  // Same for Oura: /?oura=connected|error. The outcome is kept so the page can
+  // say when a sign-in didn't go through.
+  const [ouraReturned, setOuraReturned] = useState(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oura = params.get('oura');
+    if (oura === 'connected' || oura === 'error') {
+      setView('oura');
+      setOuraReturned(oura);
+      params.delete('oura');
       const qs = params.toString();
       window.history.replaceState({}, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
     }
@@ -1149,6 +1164,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
           {canView('special-meals') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('special-meals'); setSettingsOpen(false); }}>Special Meals</button>}
           {canView('nutrient-search') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('nutrient-search'); setSettingsOpen(false); }}>Nutrient Search</button>}
           {canView('whoop') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('whoop'); setSettingsOpen(false); }}>Whoop</button>}
+          {canView('oura') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('oura'); setSettingsOpen(false); }}>Oura</button>}
           {canView('seasonal-guide') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('seasonal-guide'); setSettingsOpen(false); }}>Seasonal Guide</button>}
           {canView('sources') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('sources'); setSettingsOpen(false); }}>Sources</button>}
           {canView('features') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('features'); setSettingsOpen(false); }}>Features</button>}
@@ -1373,6 +1389,8 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
           <AccountSettings user={user} onClose={goBack} />
         ) : view === 'whoop' ? (
           <WhoopPage user={user} onClose={goBack} />
+        ) : view === 'oura' ? (
+          <OuraPage user={user} returned={ouraReturned} onClose={goBack} />
         ) : view === 'weight-tracker' ? (
           <WeightTracker onClose={goBack} user={user} />
         ) : view === 'nutrition-goals' ? (() => {

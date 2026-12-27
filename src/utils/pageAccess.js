@@ -56,6 +56,9 @@ export const TOGGLEABLE_PAGES = [
   { key: 'special-meals', label: 'Special Meals', defaultShared: false },
   { key: 'nutrient-search', label: 'Nutrient Search' },
   { key: 'whoop', label: 'Whoop' },
+  // Off for others by default: a new Oura developer app only accepts a handful
+  // of accounts until Oura approves it.
+  { key: 'oura', label: 'Oura', defaultShared: false },
   { key: 'seasonal-guide', label: 'Seasonal Guide' },
   { key: 'sources', label: 'Sources' },
   { key: 'features', label: 'Features' },
