@@ -53,7 +53,12 @@
   border-color: #a9c3dc;
   color: #2c5278;
 }
-.day.rally { cursor: not-allowed; }
+.ignored {
+  border-style: dashed;
+  border-color: #7c9cbc;
+  color: var(--color-text-muted, #64748b);
+}
+.day.ignored { text-decoration: line-through; }
 .today { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #d97706; }
 .legend {
   display: flex;

@@ -50,17 +50,49 @@ export function normalizePtoRanges(raw) {
   return out;
 }
 
+/** Well-formed ignored Rally day keys (`habitPtoIgnored`), sorted, no repeats. */
+export function normalizePtoIgnored(raw) {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter(k => typeof k === 'string' && DAY_RE.test(k)))].sort();
+}
+
+/** Every day key a range covers, future days included. */
+export function ptoRangeDays(range) {
+  const out = [];
+  for (let k = range.start, i = 0; k <= range.end && i <= MAX_RANGE_DAYS; i++, k = shiftDay(k, 1)) out.push(k);
+  return out;
+}
+
+/** `range` with the ignored days cut out: itself, the pieces left, or nothing. */
+function withoutDays(range, ignored) {
+  const out = [];
+  let start = range.start;
+  const add = (end) => {
+    // Later pieces need their own id; the first keeps the range's.
+    if (start <= end) out.push({ ...range, id: out.length ? `${range.id}_${start}` : range.id, start, end });
+  };
+  for (const k of ignored) {
+    if (k < range.start || k > range.end) continue;
+    add(shiftDay(k, -1));
+    start = shiftDay(k, 1);
+  }
+  add(range.end);
+  return out;
+}
+
 /**
  * The ranges PTO mode actually runs on: the ones booked here (`habitPto`) plus
  * the ones synced from the Rally PTO page (`habitPtoRally`, written hourly by
- * api/sync-rally-pto.js). Rally rows carry `source: 'rally'` so the editor can
- * show them read-only — they're changed in Rally, and a Remove here would just
- * come back on the next sync. Mirrors the mobile effectivePtoRanges.
+ * api/sync-rally-pto.js). Rally rows carry `source: 'rally'`: they're changed in
+ * Rally, and a Remove here would just come back on the next sync. `ignored`
+ * (`habitPtoIgnored`) is the way to say no to them from this side — Rally days
+ * listed there are not PTO. Mirrors the mobile effectivePtoRanges.
  */
-export function effectivePtoRanges(manual, rally) {
+export function effectivePtoRanges(manual, rally, ignored = []) {
+  const off = normalizePtoIgnored(ignored);
   const out = [
     ...normalizePtoRanges(manual),
-    ...normalizePtoRanges(rally).map(r => ({ ...r, source: 'rally' })),
+    ...normalizePtoRanges(rally).flatMap(r => withoutDays(r, off)).map(r => ({ ...r, source: 'rally' })),
   ];
   out.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
   return out;
@@ -339,6 +371,41 @@ export function togglePtoDay(ranges, key, newId) {
   if (prev) return normalizePtoRanges(list.map(r => (r === prev ? { ...r, end: key } : r)));
   if (next) return normalizePtoRanges(list.map(r => (r === next ? { ...r, start: key } : r)));
   return normalizePtoRanges([...list, { id: newId, start: key, end: key, label: '' }]);
+}
+
+/**
+ * Turn one calendar day on or off, whichever source it comes from. A day booked
+ * here is added to or taken off `manual`; a Rally day can't be edited here, so
+ * turning it off records it in `ignored` and turning it back on forgets that.
+ * A day both sources cover goes off in both, so one press always does it.
+ */
+export function pressPtoDay(
+  { manual, rally, ignored },
+  key,
+  newId,
+) {
+  const booked = normalizePtoRanges(manual);
+  const off = normalizePtoIgnored(ignored);
+  const fromRally = isPtoDay(rally, key);
+  if (isPtoDay(effectivePtoRanges(booked, rally, off), key)) {
+    return {
+      manual: isPtoDay(booked, key) ? togglePtoDay(booked, key, newId) : booked,
+      ignored: fromRally ? normalizePtoIgnored([...off, key]) : off,
+    };
+  }
+  if (fromRally) return { manual: booked, ignored: off.filter(k => k !== key) };
+  return { manual: togglePtoDay(booked, key, newId), ignored: off };
+}
+
+/** `ignored` with every day of a Rally range added, or taken back out. */
+export function setPtoRangeIgnored(
+  ignored,
+  range,
+  ignore,
+) {
+  const off = normalizePtoIgnored(ignored);
+  if (ignore) return normalizePtoIgnored([...off, ...ptoRangeDays(range)]);
+  return off.filter(k => k < range.start || k > range.end);
 }
 
 /**

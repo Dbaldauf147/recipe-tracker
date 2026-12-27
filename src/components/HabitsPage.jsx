@@ -8,7 +8,7 @@ import { HABIT_FIELDS, seedHabits, makeHabitId } from '../data/habitsSeed';
 import { CALENDAR_DAYS, calendarCounts, habitCalendar } from '../utils/habitCalendar';
 import { AUTO_PROMOTE_DAYS, AUTO_PROMOTE_PCT, autoPromoteNumbers, autoPromoteEta, autoPromoteAnswerExpired } from '../utils/habitAutoPromote';
 import { yesterdayDate, yesterdayDayKey, yesterdayUnloggedHabits, isBadHabit, habitMonthEvery, monthlyDueIn, habitPeriodKey, habitDueNow, habitWeekEvery, weeklyDueIn, weekKeyStart } from '../utils/habitOutstanding';
-import { normalizePtoRanges, ptoCellsToStamp, activePtoRange, ptoNotifyCandidates, effectivePtoRanges, ptoDayKeys, ptoSkipCells, togglePtoDay, ptoLeftoverCells } from '../utils/habitPto';
+import { normalizePtoRanges, ptoCellsToStamp, activePtoRange, ptoNotifyCandidates, effectivePtoRanges, ptoDayKeys, ptoSkipCells, pressPtoDay, ptoLeftoverCells, normalizePtoIgnored, ptoRangeDays, setPtoRangeIgnored } from '../utils/habitPto';
 import { PtoCalendar } from './PtoCalendar';
 import { isWeeklyMealsRule, weeklyMealsMissMark } from '../utils/weeklyMealsMiss';
 import { nextMarkInCycle } from '../utils/habitMarkCycle';
@@ -1539,6 +1539,9 @@ export function HabitsPage({ onBack, user }) {
   // PTO days from the Rally PTO page (`habitPtoRally`, synced hourly by
   // api/sync-rally-pto.js). Read-only here; merged into `allPto` below.
   const [ptoRally, setPtoRally] = useState([]);
+  // Rally PTO days you've chosen to ignore, as day keys (`habitPtoIgnored`,
+  // shared with the mobile app).
+  const [ptoIgnored, setPtoIgnored] = useState([]);
   // Hand-set order of the routine groups on the Routines tab, per cadence:
   // { Daily: ['Morning', 'Lunch', ''], Weekly: [...] } ('' = No routine).
   // Stored on the user doc as `habitRoutineOrder`. Routines not listed keep
@@ -1697,8 +1700,14 @@ export function HabitsPage({ onBack, user }) {
           user?.uid ? loadField(user.uid, 'habitPto') : null,
         ]);
         if (user?.uid) {
-          loadField(user.uid, 'habitPtoRally')
-            .then(v => { if (!cancelled) setPtoRally(normalizePtoRanges(v)); })
+          // Together, never Rally alone: a Rally day whose "ignored" hadn't
+          // arrived yet would get stamped Skip in the gap.
+          Promise.all([loadField(user.uid, 'habitPtoRally'), loadField(user.uid, 'habitPtoIgnored')])
+            .then(([rally, ignored]) => {
+              if (cancelled) return;
+              setPtoIgnored(normalizePtoIgnored(replayQueue({ habitPtoIgnored: ignored }).habitPtoIgnored));
+              setPtoRally(normalizePtoRanges(rally));
+            })
             .catch(() => {});
         }
         if (cancelled) return;
@@ -1799,7 +1808,7 @@ export function HabitsPage({ onBack, user }) {
     });
     const unsubFields = subscribeToUserFields(
       user.uid,
-      ['habits', 'habitAutomations', 'habitNextLog', 'habitPto', 'habitPtoRally', 'habitRoutineOrder'],
+      ['habits', 'habitAutomations', 'habitNextLog', 'habitPto', 'habitPtoRally', 'habitPtoIgnored', 'habitRoutineOrder'],
       (fields) => {
         // Replay the queue over the snapshot for the same reason the load
         // effect does: unsynced edits outrank the server's older answer.
@@ -1807,6 +1816,7 @@ export function HabitsPage({ onBack, user }) {
           habits: fields.habits,
           automations: fields.habitAutomations,
           habitNextLog: fields.habitNextLog,
+          habitPtoIgnored: fields.habitPtoIgnored,
         });
         // An empty habits array is how a partial or rules-blocked snapshot
         // reads, and it's never a real answer — there is no "delete them all".
@@ -1816,6 +1826,7 @@ export function HabitsPage({ onBack, user }) {
           setHabitNextLog(merged.habitNextLog);
         }
         if (Array.isArray(fields.habitPto)) setPtoRanges(normalizePtoRanges(fields.habitPto));
+        if (Array.isArray(merged.habitPtoIgnored)) setPtoIgnored(normalizePtoIgnored(merged.habitPtoIgnored));
         if (Array.isArray(fields.habitPtoRally)) setPtoRally(normalizePtoRanges(fields.habitPtoRally));
         if (fields.habitRoutineOrder && typeof fields.habitRoutineOrder === 'object' && !Array.isArray(fields.habitRoutineOrder)) {
           setRoutineOrder(fields.habitRoutineOrder);
@@ -1889,11 +1900,12 @@ export function HabitsPage({ onBack, user }) {
     for (const [from, to] of renames) next = renameStatusOnHabits(next, from, to);
     if (next !== habits) persist(next);
   }
-  function persistPto(next) {
+  function persistPto(next, nextIgnored = ptoIgnored) {
     const clean = normalizePtoRanges(next);
+    const ignored = normalizePtoIgnored(nextIgnored);
     // Taking days off PTO doesn't un-mark them, so offer to. Earlier leftovers
     // stay on offer unless the new ranges cover them again.
-    const after = effectivePtoRanges(clean, ptoRally);
+    const after = effectivePtoRanges(clean, ptoRally, ignored);
     const fresh = ptoLeftoverCells(habits, habitLog, automations, allPto, after);
     const covered = ptoSkipCells(habits, automations, after);
     const isFresh = new Set(fresh.map(c => `${c.key}|${c.habitId}`));
@@ -1901,8 +1913,16 @@ export function HabitsPage({ onBack, user }) {
       ...prev.filter(c => !isFresh.has(`${c.key}|${c.habitId}`) && !covered.has(`${c.key}|${c.habitId}`)),
       ...fresh,
     ]);
-    setPtoRanges(clean);
-    if (user?.uid) queueFieldWrite(user.uid, 'habitPto', clean);
+    // Write only what changed, so ignoring a Rally day can't push a stale copy
+    // of the booked ranges over an edit from the phone, or the reverse.
+    if (JSON.stringify(clean) !== JSON.stringify(ptoRanges)) {
+      setPtoRanges(clean);
+      if (user?.uid) queueFieldWrite(user.uid, 'habitPto', clean);
+    }
+    if (ignored.join() !== ptoIgnored.join()) {
+      setPtoIgnored(ignored);
+      if (user?.uid) queueFieldWrite(user.uid, 'habitPtoIgnored', ignored);
+    }
   }
 
   // "Auto-skip rest days" — a one-tap wrapper over the Automatic engine's
@@ -2028,8 +2048,11 @@ export function HabitsPage({ onBack, user }) {
       return next;
     });
   }
-  // Booked here + synced from Rally: everything PTO mode runs on.
-  const allPto = useMemo(() => effectivePtoRanges(ptoRanges, ptoRally), [ptoRanges, ptoRally]);
+  // Booked here + synced from Rally, less the Rally days being ignored:
+  // everything PTO mode runs on.
+  const allPto = useMemo(() => effectivePtoRanges(ptoRanges, ptoRally, ptoIgnored), [ptoRanges, ptoRally, ptoIgnored]);
+  // What the editor lists: Rally ranges whole, so an ignored one can come back.
+  const listedPto = useMemo(() => effectivePtoRanges(ptoRanges, ptoRally), [ptoRanges, ptoRally]);
   const activePto = useMemo(() => activePtoRange(allPto), [allPto]);
   // PTO days so far, and the cells that go back to Skip when blanked. Both let
   // the grid put a real mark over a PTO Skip with a plain click.
@@ -2901,7 +2924,11 @@ export function HabitsPage({ onBack, user }) {
             <PtoCalendar
               manual={ptoRanges}
               rally={ptoRally}
-              onToggle={key => persistPto(togglePtoDay(ptoRanges, key, `pto_${Date.now()}`))}
+              ignored={ptoIgnored}
+              onToggle={key => {
+                const next = pressPtoDay({ manual: ptoRanges, rally: ptoRally, ignored: ptoIgnored }, key, `pto_${Date.now()}`);
+                persistPto(next.manual, next.ignored);
+              }}
             />
 
             {ptoLeftover.length > 0 && (
@@ -2924,25 +2951,39 @@ export function HabitsPage({ onBack, user }) {
               </div>
             )}
 
-            {allPto.length === 0 ? (
+            {listedPto.length === 0 ? (
               <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', fontStyle: 'italic', margin: '0 0 0.75rem' }}>
                 No PTO booked.
               </p>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6, margin: '0 0 0.75rem' }}>
-                {allPto.map(r => (
+                {listedPto.map(r => {
+                  const days = r.source === 'rally' ? ptoRangeDays(r) : [];
+                  const off = days.filter(k => ptoIgnored.includes(k)).length;
+                  const allOff = off > 0 && off === days.length;
+                  return (
                   <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 8, border: '1px solid var(--color-border)', borderRadius: 8, padding: '0.4rem 0.6rem' }}>
-                    <span style={{ flex: 1, fontSize: '0.85rem' }}>
+                    <span style={{ flex: 1, fontSize: '0.85rem', opacity: allOff ? 0.55 : 1 }}>
                       <strong>{r.start}</strong> → <strong>{r.end}</strong>
                       {r.label ? <span style={{ color: 'var(--color-text-muted)' }}>{`  ·  ${r.label}`}</span> : null}
                     </span>
                     {r.source === 'rally' ? (
-                      <span
-                        title="Synced from your Rally PTO page. Change or remove it there; Prep Day picks it up within the hour."
-                        style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-text-muted)', whiteSpace: 'nowrap' }}
-                      >
-                        From Rally
-                      </span>
+                      <>
+                        <span
+                          title="Synced from your Rally PTO page. Ignoring it here leaves Rally as it is."
+                          style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-text-muted)', whiteSpace: 'nowrap' }}
+                        >
+                          {allOff ? 'Rally, ignored' : off > 0 ? `From Rally, ${off} of ${days.length} days ignored` : 'From Rally'}
+                        </span>
+                        <button
+                          onClick={() => persistPto(ptoRanges, setPtoRangeIgnored(ptoIgnored, r, !allOff))}
+                          title={allOff ? 'Treat these days as PTO again.' : 'Don’t treat these days as PTO in Prep Day. Rally stays as it is.'}
+                          aria-label={`${allOff ? 'Use' : 'Ignore'} Rally PTO ${r.start} to ${r.end}`}
+                          style={ghostBtn}
+                        >
+                          {allOff ? 'Use' : 'Ignore'}
+                        </button>
+                      </>
                     ) : (
                     <button
                       onClick={() => persistPto(ptoRanges.filter(x => x.id !== r.id))}
@@ -2953,7 +2994,8 @@ export function HabitsPage({ onBack, user }) {
                     </button>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
