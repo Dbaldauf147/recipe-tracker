@@ -454,14 +454,16 @@ export function ShoppingListPage({ weeklyRecipes, weeklyServings = {}, getRecipe
 
   // Shopping list "Name in your meals": rename the line in THIS WEEK's own
   // recipes only (friends' shared meals aren't ours to edit). Mirrors the
-  // mobile shopping list's long-press rename.
+  // mobile shopping list's long-press rename. True when a meal was changed.
   const handleRenameIngredient = useCallback((oldName, newName) => {
-    if (!onUpdateRecipe) return;
+    let renamed = false;
+    if (!onUpdateRecipe) return renamed;
     for (const recipe of weeklyRecipes) {
       if (!recipe?.id || !getRecipe?.(recipe.id)) continue;
       const next = renameIngredientLines(recipe.ingredients, oldName, newName);
-      if (next) onUpdateRecipe(recipe.id, { ingredients: next });
+      if (next) { onUpdateRecipe(recipe.id, { ingredients: next }); renamed = true; }
     }
+    return renamed;
   }, [weeklyRecipes, getRecipe, onUpdateRecipe]);
 
   const pantryNames = useMemo(() => {
