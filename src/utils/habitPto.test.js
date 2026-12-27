@@ -90,3 +90,42 @@ test('ptoSkipCells: every PTO day of a daily habit, off-days too, but not ptoDon
   ], [], [{ start: '2026-12-23', end: '2026-12-27' }], now);
   assert.deepEqual([...cells].sort(), ['2026-12-23|wk', '2026-12-24|wk']);
 });
+
+const spans = rs => rs.map(r => `${r.start.slice(5)}>${r.end.slice(5)}${r.label ? ` ${r.label}` : ''}`);
+const XMAS = [{ id: 'x', start: '2026-12-24', end: '2026-12-27', label: 'Xmas' }];
+
+test('togglePtoDay off trims an end, splits the middle, and removes a lone day', async () => {
+  const { togglePtoDay } = await import('./habitPto.js');
+  assert.deepEqual(spans(togglePtoDay(XMAS, '2026-12-24', 'n')), ['12-25>12-27 Xmas']);
+  assert.deepEqual(spans(togglePtoDay(XMAS, '2026-12-27', 'n')), ['12-24>12-26 Xmas']);
+  const split = togglePtoDay(XMAS, '2026-12-25', 'n');
+  assert.deepEqual(spans(split), ['12-24>12-24 Xmas', '12-26>12-27 Xmas']);
+  assert.notEqual(split[0].id, split[1].id);
+  assert.deepEqual(togglePtoDay([{ id: 'a', start: '2026-12-31', end: '2026-12-31' }], '2026-12-31', 'n'), []);
+});
+
+test('togglePtoDay on grows, joins the same trip, and starts a new range', async () => {
+  const { togglePtoDay } = await import('./habitPto.js');
+  assert.deepEqual(spans(togglePtoDay(XMAS, '2026-12-28', 'n')), ['12-24>12-28 Xmas']);
+  assert.deepEqual(spans(togglePtoDay(XMAS, '2026-12-23', 'n')), ['12-23>12-27 Xmas']);
+  // Off then on again is a round trip, not a pile of fragments.
+  assert.deepEqual(togglePtoDay(togglePtoDay(XMAS, '2026-12-25', 'n'), '2026-12-25', 'm'), XMAS);
+  assert.deepEqual(spans(togglePtoDay(XMAS, '2027-01-01', 'n')), ['12-24>12-27 Xmas', '01-01>01-01']);
+  // Overlapping ranges: one click really turns the day off.
+  const both = [...XMAS, { id: 'y', start: '2026-12-26', end: '2026-12-29' }];
+  assert.deepEqual(spans(togglePtoDay(both, '2026-12-26', 'n')), ['12-24>12-25 Xmas', '12-27>12-27 Xmas', '12-27>12-29']);
+});
+
+test('dayKeysOfMonth covers the month, leap February included', async () => {
+  const { dayKeysOfMonth } = await import('./habitPto.js');
+  assert.equal(dayKeysOfMonth(new Date(2028, 1, 10)).length, 29);
+  assert.equal(dayKeysOfMonth(new Date(2026, 11, 27)).at(-1), '2026-12-31');
+});
+
+test('ptoLeftoverCells: only marks PTO wrote, on days no longer covered', async () => {
+  const { ptoLeftoverCells } = await import('./habitPto.js');
+  const habits = [{ id: 'a', cadence: 'Daily' }, { id: 'b', cadence: 'Daily' }];
+  const log = { '2026-12-25': { a: 'skipped', b: 'done' }, '2026-12-26': { a: 'skipped' } };
+  const cells = ptoLeftoverCells(habits, log, [], XMAS, [{ id: 'x', start: '2026-12-26', end: '2026-12-27' }], new Date(2026, 11, 27));
+  assert.deepEqual(cells.map(c => `${c.key} ${c.habitId}`), ['2026-12-25 a']);
+});
