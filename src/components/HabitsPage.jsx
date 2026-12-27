@@ -3026,11 +3026,10 @@ export function HabitsPage({ onBack, user }) {
 
             {ptoCandidates.length > 0 && (
               <div data-testid="pto-notify" style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid var(--color-border)' }}>
-                <div style={{ fontSize: '0.9rem', fontWeight: 700, marginBottom: 4 }}>Notify me on PTO days</div>
+                <div style={{ fontSize: '0.9rem', fontWeight: 700, marginBottom: 4 }}>Autoskip on PTO Days</div>
                 <p style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)', margin: '0 0 0.5rem', lineHeight: 1.45 }}>
-                  Pick the habits you still want to keep up while you're away. Each PTO morning at 8am the Prep Day app
-                  sends a notification listing the ones still due, and they stay open all day for a real Done — they're
-                  only marked Skip once the day is over.
+                  Uncheck the habits you still want to keep up while you're away. They stay open all day, and the Prep Day
+                  app reminds you at 8am each PTO morning. They're only marked Skip once the day is over.
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 220, overflowY: 'auto' }}>
                   {ptoCandidates.map(ph => (
@@ -3038,8 +3037,8 @@ export function HabitsPage({ onBack, user }) {
                       <input
                         type="checkbox"
                         disabled={ph.ptoDone === true}
-                        checked={ph.ptoDone !== true && ph.ptoNotify === true}
-                        onChange={e => updateHabit(ph.id, 'ptoNotify', e.target.checked)}
+                        checked={ph.ptoDone !== true && ph.ptoNotify !== true}
+                        onChange={e => updateHabit(ph.id, 'ptoNotify', !e.target.checked)}
                       />
                       <span style={{ flex: 1 }}>{ph.name || 'Habit'}</span>
                       {ph.ptoDone && <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>Logged Done on PTO</span>}
