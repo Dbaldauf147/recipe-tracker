@@ -142,3 +142,15 @@ test('per-ingredient nutrition is not sent to the server', async () => {
   await sync.flush('u1');
   assert.equal(server.log.d.entries[0].nutritionPerIngredient, undefined);
 });
+
+test('a flush with nothing queued does not block later saves', async () => {
+  // Track Meals flushes once on load, usually with an empty queue. That run
+  // finished synchronously and left the engine believing it was still going.
+  const server = fakeServer({});
+  const { sync } = setup(server, memStorage());
+  await sync.flush('u');
+  sync.record({}, { '2026-12-27': { entries: [meal('a')] } }, 'u');
+  await sync.flush('u');
+  assert.equal(server.saves, 1);
+  assert.deepEqual(sync.pendingDates(), []);
+});

@@ -50,8 +50,13 @@ export function slimForServer(log) {
  * @param {(fn:() => void, ms:number) => any} [deps.setTimer]
  * @param {(t:any) => void} [deps.clearTimer]
  * @param {(err:any) => void} [deps.onError]
+ * @param {string} [deps.logKey]      where the log lives in storage
+ * @param {string} [deps.pendingKey]  where its queue of unsaved dates lives
+ * @param {(stored:any) => object} [deps.decode]  stored form → { date: value }
+ * @param {(log:object) => any} [deps.encode]     and back
+ * @param {(log:object) => any} [deps.toServer]   the form `save` is given
  */
-export function createDailyLogSync({ storage, load, save, notify = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, onError = () => {} }) {
+export function createDailyLogSync({ storage, load, save, notify = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, onError = () => {}, logKey = DAILY_LOG_KEY, pendingKey = PENDING_KEY, decode = v => v, encode = v => v, toServer = slimForServer }) {
   function readJson(key, fallback) {
     try {
       const raw = storage.getItem(key);
@@ -61,20 +66,20 @@ export function createDailyLogSync({ storage, load, save, notify = () => {}, set
     }
   }
   function readLocalLog() {
-    const v = readJson(DAILY_LOG_KEY, {});
+    const v = decode(readJson(logKey, {}));
     return v && typeof v === 'object' ? v : {};
   }
   function writeLocalLog(log) {
-    try { storage.setItem(DAILY_LOG_KEY, JSON.stringify(log)); } catch { /* quota: best-effort */ }
+    try { storage.setItem(logKey, JSON.stringify(encode(log))); } catch { /* quota: best-effort */ }
   }
   function pendingDates() {
-    const v = readJson(PENDING_KEY, []);
+    const v = readJson(pendingKey, []);
     return Array.isArray(v) ? v.filter(d => typeof d === 'string') : [];
   }
   function writePending(dates) {
     try {
-      if (dates.length) storage.setItem(PENDING_KEY, JSON.stringify([...new Set(dates)].sort()));
-      else storage.removeItem(PENDING_KEY);
+      if (dates.length) storage.setItem(pendingKey, JSON.stringify([...new Set(dates)].sort()));
+      else storage.removeItem(pendingKey);
     } catch { /* ignore */ }
   }
 
@@ -121,6 +126,11 @@ export function createDailyLogSync({ storage, load, save, notify = () => {}, set
     if (flushing) { again = true; return flushing; }
     if (retryTimer) { clearTimer(retryTimer); retryTimer = null; }
 
+    // Not just a shortcut: with nothing to await, the run below would finish —
+    // clearing `flushing` — before the assignment that sets it, and every later
+    // flush would wait on a run that was already over.
+    if (pendingDates().length === 0) return Promise.resolve();
+
     flushing = (async () => {
       try {
         do {
@@ -133,7 +143,7 @@ export function createDailyLogSync({ storage, load, save, notify = () => {}, set
           const merged = overlayDates(remote, readLocalLog(), dates);
           let serverNow = merged;
           try {
-            await save(uid, slimForServer(merged));
+            await save(uid, toServer(merged));
           } catch (err) {
             if (err?.code !== 'data-guard-blocked') throw err;
             // The guard refused to empty a non-empty log and has told the
