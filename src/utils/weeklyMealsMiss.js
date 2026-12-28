@@ -1,30 +1,33 @@
-// The other half of the weekly "% of meals tracked reaches my goal" rule: what
-// a week gets once it is OVER and never got there.
+// The weekly "% of meals" rule — the Week Plan habit. It asks whether the week
+// AHEAD is planned, not whether the week you're in was logged: the habit is
+// done once enough main meals are planned for the seven days after the day it
+// is due (due Sunday → Monday to Sunday; due Saturday → Sunday to Saturday).
 //
-// The rule ticks ✓ as soon as the week reaches the goal. Without this, a week
-// that fell short was left blank — indistinguishable from one nobody had looked
-// at yet. A finished week is a settled answer, so it gets a No (✕) instead.
+// A finished week that never got there is a settled answer, so it gets a No (✕)
+// rather than a blank that looks like nobody checked.
 //
 // Shared by the engine (api/run-habit-automations.js) and the Automatic tab, so
 // the mark the control shows as the default is the one the engine writes.
 
 import { mealStatsForDays, sundayWeekDates } from './mealsTracked.js';
-import { cadenceCanon, isBadHabit, weeklyDueIn, EXCLUDED_STATUSES } from './habitOutstanding.js';
+import { cadenceCanon, habitWeekDays, isBadHabit, weeklyDueIn, EXCLUDED_STATUSES } from './habitOutstanding.js';
 
 const MARKS = new Set(['exceeded', 'done', 'skipped', 'missed']);
+const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 
-/**
- * How many finished weeks back a ✕ can still turn into the rule's mark, for
- * meals logged late. Must stay inside the 60 days the live dailyLog keeps
- * (ARCHIVE_AFTER_DAYS) — an archived week would read as 0% tracked. The oldest
- * day looked at is 7 * 7 + 6 = 55 days ago.
- */
-export const MEALS_LOOKBACK_WEEKS = 7;
+/** % of the coming week's main meals to plan, when the rule sets no number. */
+export const DEFAULT_MEALS_PLANNED_PCT = 50;
 
-/** Is this rule "% of meals tracked", measured over a weekly habit's week? */
+/** Is this the "% of meals" rule on a weekly habit, i.e. about planning ahead? */
 export function isWeeklyMealsRule(rule, habit) {
   return rule?.source === 'prepday' && rule?.trigger === 'meals_tracked_goal'
     && cadenceCanon(habit?.cadence) === 'Weekly';
+}
+
+/** The % the rule asks for: its own number, or 50. */
+export function mealsPlannedGoal(rule) {
+  const n = Number(rule?.threshold);
+  return n > 0 ? Math.min(100, n) : DEFAULT_MEALS_PLANNED_PCT;
 }
 
 /**
@@ -36,42 +39,62 @@ export function weeklyMealsMissMark(rule) {
   return MARKS.has(rule.elseMark) ? rule.elseMark : '';
 }
 
+const shift = (dateKey, n) => {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+};
+
 /**
- * What the finished weeks' cells should hold.
- *
- * Only the week that just ended is judged as short; older weeks are revisited
- * solely to turn a mark this rule wrote into the ✓ late-logged meals earned.
- * A mark you set, and a cell you cleared, are never touched.
- *
- * @returns {{key: string, mark: string, pct: number, met: boolean, write: boolean}[]}
- *   `write: false` = the engine's own mark is already right (still reported so
- *   its on-hover reason stays accurate).
+ * The seven days a habit's week is planning for: those after its due day in the
+ * Sun–Sat week starting `sunday`. No due day set → the week's last, Saturday.
  */
-export function weeklyMealsCells({ rule, habit, habitLog, habitLogAuto, dailyLog, goal, todayKey, weekKeyOf }) {
+export function plannedWindow(habit, sunday) {
+  const idxs = (habitWeekDays(habit) || [])
+    .map(d => DAY_NAMES.indexOf(String(d).trim().toLowerCase())).filter(n => n >= 0);
+  const due = shift(sunday, idxs.length ? Math.max(...idxs) : 6);
+  return Array.from({ length: 7 }, (_, i) => shift(due, i + 1));
+}
+
+/**
+ * What the cells for this week and the one that just ended should hold.
+ *
+ * Only days from today on count as planned. A meal on a day already gone was
+ * logged, and logging your way through a week must not pass for planning it —
+ * the week is still measured against all 21 meals.
+ *
+ * That count only falls once the days being planned have begun, so a ✓ stays
+ * put from then on. Before that it is exact, and this week's ✓ is taken back
+ * (`mark: ''`) if the plan isn't there. A mark you set, and a cell you
+ * cleared, are never touched.
+ *
+ * @returns {{key: string, mark: string, pct: number, met: boolean, write: boolean, days: string[]}[]}
+ *   `mark` is '' when the week is still open; `write: false` = nothing to change
+ *   (still reported, so the on-hover reason stays accurate).
+ */
+export function weeklyMealsCells({ rule, habit, habitLog, habitLogAuto, dailyLog, todayKey, weekKeyOf }) {
   if (!isWeeklyMealsRule(rule, habit) || isBadHabit(habit)) return [];
   const status = String(habit.status || '').trim();
   // Parked or not started: nothing was asked of it, so nothing was missed.
   if (status !== 'Automatically' && EXCLUDED_STATUSES.has(status)) return [];
 
+  const goal = mealsPlannedGoal(rule);
   const metMark = MARKS.has(rule.mark) ? rule.mark : 'done';
-  const missMark = weeklyMealsMissMark(rule);
-  const [y, m, d] = todayKey.split('-').map(Number);
+  const thisSunday = sundayWeekDates(todayKey)[0];
   const cells = [];
-  for (let i = 1; i <= MEALS_LOOKBACK_WEEKS; i++) {
-    const back = new Date(Date.UTC(y, m - 1, d - 7 * i)).toISOString().slice(0, 10);
-    const days = sundayWeekDates(back);
-    const key = weekKeyOf(days[0]);
+  for (const over of [false, true]) {
+    const sunday = over ? shift(thisSunday, -7) : thisSunday;
+    const key = weekKeyOf(sunday);
     if (!weeklyDueIn(habit, key)) continue; // off week of an every-N-weeks habit
     const current = habitLog?.[key]?.[habit.id];
-    const auto = habitLogAuto?.[key]?.[habit.id];
-    if (current !== auto) continue;                 // yours, edited, or cleared
-    if (current === undefined && i > 1) continue;   // old blank week: leave it
-    const { pct } = mealStatsForDays(days, dailyLog);
+    if (current !== habitLogAuto?.[key]?.[habit.id]) continue; // yours, edited, or cleared
+    const days = plannedWindow(habit, sunday);
+    const ahead = Object.fromEntries(days.filter(d => d >= todayKey).map(d => [d, dailyLog?.[d]]));
+    const { pct } = mealStatsForDays(days, ahead);
     const met = pct >= goal;
-    if (!met && i > 1) continue;
-    const mark = met ? metMark : missMark;
-    if (!mark) continue;
-    cells.push({ key, mark, pct, met, write: current !== mark });
+    if (current === metMark && !met && (over || days[0] < todayKey)) continue; // earned earlier
+    const mark = met ? metMark : over ? weeklyMealsMissMark(rule) : '';
+    if (over && !mark) continue;
+    cells.push({ key, mark, pct, met, write: (current || '') !== mark, days });
   }
   return cells;
 }

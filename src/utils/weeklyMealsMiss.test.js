@@ -1,81 +1,101 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { weeklyMealsCells, weeklyMealsMissMark, MEALS_LOOKBACK_WEEKS } from './weeklyMealsMiss.js';
-import { sundayWeekDates } from './mealsTracked.js';
-import { ARCHIVE_AFTER_DAYS } from './dailyLogArchive.js';
+import { weeklyMealsCells, weeklyMealsMissMark, mealsPlannedGoal, plannedWindow } from './weeklyMealsMiss.js';
+import { diffCells, applyCells } from './habitLogKeys.js';
 import { weekKeyOfDate } from '../../api/_data/habitPeriods.js';
 
-const habit = { id: 'h', name: 'Week Plan Page', cadence: 'Weekly', status: 'Some Days' };
+// Due Sunday Dec 20 2026, so it plans Mon Dec 21 – Sun Dec 27.
+const habit = { id: 'h', name: 'Week Plan Page', cadence: 'Weekly', status: 'Some Days', weekDays: ['Sunday'] };
+const saturday = { ...habit, weekDays: ['Saturday'] };
 const rule = { source: 'prepday', trigger: 'meals_tracked_goal', habitId: 'h', mark: 'done', threshold: '' };
-// Sunday Dec 20 2026: the week Dec 13–19 (W51) has just ended.
-const TODAY = '2026-12-20';
+const DUE = '2026-12-20';
+const THIS = weekKeyOfDate(DUE);
 const LAST = weekKeyOfDate('2026-12-13');
-const OLDER = weekKeyOfDate('2026-12-06');
 
-// A log with `n` of the week's 21 main-meal slots filled.
-function week(start, n) {
+const addDays = (k, n) => new Date(Date.parse(k) + n * 86400000).toISOString().slice(0, 10);
+// `n` main meals planned, three a day, from `start` on.
+function plan(start, n) {
   const log = {};
-  sundayWeekDates(start).forEach((day, i) => {
-    log[day] = { entries: ['breakfast', 'lunch', 'dinner'].slice(0, Math.max(0, n - i * 3)).map(mealSlot => ({ mealSlot })) };
-  });
+  for (let i = 0; i * 3 < n; i++) {
+    log[addDays(start, i)] = { entries: ['breakfast', 'lunch', 'dinner'].slice(0, n - i * 3).map(mealSlot => ({ mealSlot })) };
+  }
   return log;
 }
-const run = (over = {}) => weeklyMealsCells({
-  rule, habit, habitLog: {}, habitLogAuto: {}, dailyLog: {}, goal: 50,
-  todayKey: TODAY, weekKeyOf: weekKeyOfDate, ...over,
-}).filter(c => c.write).map(c => [c.key, c.mark]);
 const marks = (key, mark) => ({ [key]: { h: mark } });
+const both = (...m) => { const log = Object.assign({}, ...m); return { habitLog: log, habitLogAuto: log }; };
+const settled = marks(LAST, 'done'); // last week needs nothing
+const run = (over = {}) => weeklyMealsCells({
+  rule, habit, ...both(settled), dailyLog: {}, todayKey: DUE, weekKeyOf: weekKeyOfDate, ...over,
+}).filter(c => c.write).map(c => [c.key, c.mark]);
 
-test('a finished week at half or less is Missed; over half is Done', () => {
-  assert.deepEqual(run({ dailyLog: week('2026-12-13', 10) }), [[LAST, 'missed']]); // 48%
-  assert.deepEqual(run({ dailyLog: week('2026-12-13', 11) }), [[LAST, 'done']]);   // 52%
-  assert.deepEqual(run(), [[LAST, 'missed']]);
+test('looks at the seven days after the due day', () => {
+  const ends = (weekDays) => { const w = plannedWindow({ ...habit, weekDays }, DUE); return [w.length, w[0], w[6]]; };
+  assert.deepEqual(ends(['Sunday']), [7, '2026-12-21', '2026-12-27']);
+  assert.deepEqual(ends(['Thursday']), [7, '2026-12-25', '2026-12-31']);
+  assert.deepEqual(ends(['Saturday']), [7, '2026-12-27', '2027-01-02']);
+  assert.deepEqual(ends(undefined), [7, '2026-12-27', '2027-01-02']); // no due day → Saturday
 });
 
-test('the week still in progress is never judged', () => {
-  for (const todayKey of ['2026-12-13', '2026-12-16', '2026-12-19']) {
-    assert.ok(!run({ todayKey }).some(([k]) => k === LAST), todayKey);
+test('done at half of that week or more, blank below it', () => {
+  assert.deepEqual(run({ dailyLog: plan('2026-12-21', 11) }), [[THIS, 'done']]); // 52%
+  assert.deepEqual(run({ dailyLog: plan('2026-12-21', 10) }), []);               // 48%
+  assert.deepEqual(run(), []);
+});
+
+test("this week's own meals don't count", () => {
+  assert.deepEqual(run({ habit: saturday, todayKey: '2026-12-26', dailyLog: plan('2026-12-20', 21) }), []);
+  assert.deepEqual(run({ habit: saturday, todayKey: '2026-12-26', dailyLog: plan('2026-12-27', 12) }), [[THIS, 'done']]);
+});
+
+test('planning it late counts, but logging your way through the week does not', () => {
+  assert.deepEqual(run({ todayKey: '2026-12-22', dailyLog: plan('2026-12-21', 21) }), [[THIS, 'done']]);
+  assert.deepEqual(run({ todayKey: '2026-12-25', dailyLog: plan('2026-12-21', 15) }), []);
+});
+
+test('a tick earned stays as the week is lived', () => {
+  const log = both(settled, marks(THIS, 'done'));
+  for (const todayKey of ['2026-12-22', '2026-12-26', '2026-12-28']) {
+    assert.ok(!run({ ...log, todayKey, dailyLog: plan('2026-12-21', 12) }).some(([k]) => k === THIS), todayKey);
   }
 });
 
-test('works across the year boundary', () => {
-  assert.deepEqual(run({ todayKey: '2027-01-03' }), [[weekKeyOfDate('2026-12-27'), 'missed']]);
+test('our own tick is taken back while the week ahead is still ahead and unplanned', () => {
+  const log = both(settled, marks(THIS, 'done'));
+  assert.deepEqual(run(log), [[THIS, '']]);
+  // …and the cleared cell can be ticked again, rather than reading as your erase.
+  const next = { [THIS]: {} };
+  const saved = applyCells(marks(THIS, 'done'), diffCells(next, marks(THIS, 'done')));
+  assert.equal(saved[THIS]?.h, undefined);
+  assert.deepEqual(run({ habitLog: { ...settled, ...saved }, habitLogAuto: { ...settled, ...saved }, dailyLog: plan('2026-12-21', 11) }), [[THIS, 'done']]);
+});
+
+test('a finished week that was never planned is Missed; a late plan still earns it', () => {
+  assert.deepEqual(run(both()), [[LAST, 'missed']]);
+  assert.deepEqual(run({ ...both(marks(LAST, 'missed')) }), []);
+  // Due Saturday the 19th, planned on Sunday the 20th.
+  assert.deepEqual(run({ habit: saturday, ...both(marks(LAST, 'missed')), dailyLog: plan(DUE, 11) }), [[LAST, 'done']]);
+  assert.deepEqual(run({ ...both(), habit: { ...habit, weekEvery: 2, weekAnchor: THIS } }), []); // off week
 });
 
 test('your own marks and cleared cells are left alone', () => {
-  for (const m of ['done', 'skipped', 'exceeded']) assert.deepEqual(run({ habitLog: marks(LAST, m) }), []);
-  assert.deepEqual(run({ habitLogAuto: marks(LAST, 'missed') }), []);
-  assert.deepEqual(run({ habitLog: marks(LAST, 'done'), habitLogAuto: marks(LAST, 'missed') }), []);
-});
-
-test('an auto ✓ is corrected when the week ended short after all', () => {
-  assert.deepEqual(run({ habitLog: marks(LAST, 'done'), habitLogAuto: marks(LAST, 'done') }), [[LAST, 'missed']]);
-});
-
-test('meals logged late turn an older auto ✕ into ✓, but old blanks stay blank', () => {
-  const dailyLog = { ...week('2026-12-06', 15), ...week('2026-12-13', 15) };
-  const log = { ...marks(OLDER, 'missed'), ...marks(LAST, 'done') };
-  assert.deepEqual(run({ dailyLog, habitLog: log, habitLogAuto: log }), [[OLDER, 'done']]);
-  assert.deepEqual(run({ dailyLog, habitLog: marks(LAST, 'done'), habitLogAuto: marks(LAST, 'done') }), []);
-});
-
-test('re-running over its own ✕ writes nothing', () => {
-  assert.deepEqual(run({ habitLog: marks(LAST, 'missed'), habitLogAuto: marks(LAST, 'missed') }), []);
+  const dailyLog = plan('2026-12-21', 21);
+  for (const m of ['missed', 'skipped', 'exceeded']) assert.deepEqual(run({ habitLog: { ...settled, ...marks(THIS, m) }, dailyLog }), []);
+  assert.deepEqual(run({ habitLogAuto: { ...settled, ...marks(THIS, 'done') }, dailyLog }), []);
+  assert.deepEqual(run({ habitLog: { ...settled, ...marks(THIS, 'done') } }), []); // your ✓, nothing planned
 });
 
 test('only weekly meals rules, on habits that are live', () => {
-  assert.deepEqual(run({ habit: { ...habit, cadence: 'Daily' } }), []);
-  assert.deepEqual(run({ rule: { ...rule, trigger: 'weighin_logged' } }), []);
-  assert.deepEqual(run({ habit: { ...habit, status: 'On Hold' } }), []);
-  assert.deepEqual(run({ habit: { ...habit, status: 'Automatically' } }), [[LAST, 'missed']]);
+  const none = both();
+  assert.deepEqual(run({ ...none, habit: { ...habit, cadence: 'Daily' } }), []);
+  assert.deepEqual(run({ ...none, rule: { ...rule, trigger: 'weighin_logged' } }), []);
+  assert.deepEqual(run({ ...none, habit: { ...habit, status: 'On Hold' } }), []);
+  assert.deepEqual(run({ ...none, habit: { ...habit, status: 'Automatically' } }), [[LAST, 'missed']]);
 });
 
-test('the miss mark can be changed or turned off', () => {
+test('the percentage and the miss mark can be changed', () => {
+  assert.deepEqual([mealsPlannedGoal({}), mealsPlannedGoal({ threshold: '80' }), mealsPlannedGoal({ threshold: '150' })], [50, 80, 100]);
+  assert.deepEqual(run({ rule: { ...rule, threshold: '80' }, dailyLog: plan('2026-12-21', 15) }), []);
   assert.equal(weeklyMealsMissMark({}), 'missed');
-  assert.deepEqual(run({ rule: { ...rule, elseMark: 'skipped' } }), [[LAST, 'skipped']]);
-  assert.deepEqual(run({ rule: { ...rule, elseMark: '' } }), []);
-});
-
-test('never looks at days old enough to have been archived', () => {
-  assert.ok(MEALS_LOOKBACK_WEEKS * 7 + 6 < ARCHIVE_AFTER_DAYS);
+  assert.deepEqual(run({ ...both(), rule: { ...rule, elseMark: 'skipped' } }), [[LAST, 'skipped']]);
+  assert.deepEqual(run({ ...both(), rule: { ...rule, elseMark: '' } }), []);
 });

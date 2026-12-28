@@ -892,9 +892,9 @@ const AUTO_TRIGGERS = {
     { id: 'recipe_prepped', label: 'A planned recipe is prepped' },
     // Leave the threshold blank to use your own "% of meals tracked" goal
     // (nutritionGoals.dailyMealsTrackedPct, the number the Week Plan tile shows
-    // and the % of Meals Tracked chart edits). A WEEKLY habit is measured over
-    // the whole Sun–Sat week, exactly like that tile; any other cadence is
-    // measured over the single day.
+    // and the % of Meals Tracked chart edits), measured over the single day. On
+    // a WEEKLY habit the rule is about planning the week ahead instead, and
+    // reads that way: see triggerDef.
     { id: 'meals_tracked_goal', label: '% of meals tracked reaches', numeric: true, unit: '% (blank = your meal-tracking goal)' },
     { id: 'custom', label: 'Custom — describe in Logic' },
   ],
@@ -922,8 +922,13 @@ const AUTO_TRIGGERS = {
     { id: 'custom', label: 'Custom — describe in Logic' },
   ],
 };
-function triggerDef(source, trigger) {
-  return (AUTO_TRIGGERS[source] || []).find(t => t.id === trigger) || null;
+const WEEKLY_MEALS_TRIGGER = { id: 'meals_tracked_goal', label: '% of meals planned for the week after it\'s due reaches', numeric: true, unit: '% (blank = 50)' };
+function triggersFor(source, habit) {
+  return (AUTO_TRIGGERS[source] || []).map(t => (
+    isWeeklyMealsRule({ source, trigger: t.id }, habit) ? WEEKLY_MEALS_TRIGGER : t));
+}
+function triggerDef(source, trigger, habit) {
+  return triggersFor(source, habit).find(t => t.id === trigger) || null;
 }
 // The webhook endpoint external tools would POST to (receiver not live yet).
 const AUTO_WEBHOOK_URL = 'https://prep-day.com/api/habit-event';
@@ -1591,14 +1596,14 @@ export function HabitsPage({ onBack, user }) {
       const st = habitAutoStatus?.[key]?.[habitId];
       if (st?.reason) return `Automatic — ${st.reason}`;
       const labels = (rulesByHabit.get(habitId) || [])
-        .map(r => triggerDef(r.source, r.trigger)?.label)
+        .map(r => triggerDef(r.source, r.trigger, habits.find(h => h.id === habitId))?.label)
         .filter(Boolean);
       const when = labels.length ? labels.join(' or ').toLowerCase() : 'a linked event happens';
       return mark
         ? `Auto-tracked — marks when ${when}.`
         : `Auto-tracked — marks when ${when}. Nothing auto-recorded for this period yet.`;
     };
-  }, [automations, autoTrackedIds, habitAutoStatus]);
+  }, [automations, autoTrackedIds, habitAutoStatus, habits]);
   // Manual "next log date" override per non-daily cadence, e.g.
   // { Weekly: '2026-07-20', Monthly: '2026-08-01', Annually: '2027-01-01' }.
   // Empty/absent → the auto-computed next-log date is shown instead.
@@ -5847,11 +5852,11 @@ function AutomaticView({ habits, automations, habitLog = {}, habitLogAuto = {}, 
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {rules.map(r => {
-              const tdef = triggerDef(r.source, r.trigger);
               const isWebhook = r.source === 'external' && r.trigger === 'webhook';
               // Live status: this rule's habit and its mark for the current
               // reporting cycle (today / this week / month / year, per cadence).
               const habit = habitById.get(r.habitId);
+              const tdef = triggerDef(r.source, r.trigger, habit);
               const curKey = habit ? habitPeriodKey(habit) : null;
               const curMark = curKey ? (habitLog[curKey] || {})[habit.id] : undefined;
               const cycleLabel = habit ? periodHint(habit.cadence) : ''; // Today / This week / ...
@@ -5884,7 +5889,7 @@ function AutomaticView({ habits, automations, habitLog = {}, habitLogAuto = {}, 
                       {AUTO_SOURCES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
                     </select>
                     <select value={r.trigger} onChange={e => updateRule(r.id, { trigger: e.target.value, threshold: '' })} style={selectStyle}>
-                      {(AUTO_TRIGGERS[r.source] || []).map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
+                      {triggersFor(r.source, habit).map(t => <option key={t.id} value={t.id}>{t.label}</option>)}
                     </select>
                     {tdef?.numeric && (
                       <>
@@ -5921,13 +5926,13 @@ function AutomaticView({ habits, automations, habitLog = {}, habitLogAuto = {}, 
                         </select>
                       </>
                     )}
-                    {/* Weekly % of meals tracked: what a finished week that fell
+                    {/* Weekly % of meals planned: what a finished week that fell
                         short gets. Never set = No (✕). */}
                     {isWeeklyMealsRule(r, habit) && (
                       <>
                         <span
                           style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}
-                          title="Applied once the week (Sun–Sat) is over and its meals never reached the goal. Never marks the current week."
+                          title="Applied once the habit's week (Sun–Sat) is over and the week after its due day was never planned enough. Never marks the current week."
                         >· week ends short →</span>
                         <select
                           aria-label="Mark when the week ends short"
