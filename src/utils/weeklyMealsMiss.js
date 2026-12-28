@@ -9,7 +9,7 @@
 // Shared by the engine (api/run-habit-automations.js) and the Automatic tab, so
 // the mark the control shows as the default is the one the engine writes.
 
-import { mealStatsForDays, sundayWeekDates } from './mealsTracked.js';
+import { MAIN_MEALS, accountedMeals, mealStatsForDays, sundayWeekDates } from './mealsTracked.js';
 import { cadenceCanon, habitWeekDays, isBadHabit, weeklyDueIn, EXCLUDED_STATUSES } from './habitOutstanding.js';
 
 const MARKS = new Set(['exceeded', 'done', 'skipped', 'missed']);
@@ -97,4 +97,43 @@ export function weeklyMealsCells({ rule, habit, habitLog, habitLogAuto, dailyLog
     cells.push({ key, mark, pct, met, write: (current || '') !== mark, days });
   }
   return cells;
+}
+
+const slotPct = (n) => Math.round((n / (7 * MAIN_MEALS.length)) * 100);
+
+/**
+ * What the habit popup draws for one of its weeks: the two Sun–Sat weeks the
+ * due day and its seven days fall in, each day's meals, and how complete those
+ * seven days are. `back` steps to earlier due weeks (0 = the current one).
+ *
+ * `pct` is every meal in the seven days; `countedPct` leaves out days already
+ * gone, which is what the rule judges (see weeklyMealsCells). `needed` is
+ * how many more meals would earn the ✓, and `possible` whether enough open
+ * meals are left to do it.
+ */
+export function plannedWeekView({ rule, habit, dailyLog, todayKey, weekKeyOf, back = 0 }) {
+  let sunday = sundayWeekDates(todayKey)[0];
+  for (let left = back, i = 0; i < 60; i++, sunday = shift(sunday, -7)) {
+    if (weeklyDueIn(habit, weekKeyOf(sunday)) && left-- === 0) break;
+  }
+  const days = plannedWindow(habit, sunday);
+  const goal = mealsPlannedGoal(rule);
+  let filled = 0;
+  let counted = 0;
+  let open = 0;
+  const cells = Array.from({ length: 14 }, (_, i) => {
+    const date = shift(sunday, i);
+    const inWindow = days.includes(date);
+    const past = date < todayKey;
+    const meals = inWindow ? accountedMeals(dailyLog?.[date]) : [];
+    filled += meals.length;
+    if (inWindow && !past) { counted += meals.length; open += MAIN_MEALS.length - meals.length; }
+    return { date, inWindow, past, isDue: shift(date, 1) === days[0], isToday: date === todayKey, meals };
+  });
+  let needed = 0;
+  while (slotPct(counted + needed) < goal) needed += 1;
+  return {
+    key: weekKeyOf(sunday), days, cells, goal, filled, total: 7 * MAIN_MEALS.length,
+    pct: slotPct(filled), countedPct: slotPct(counted), needed, possible: needed <= open,
+  };
 }
