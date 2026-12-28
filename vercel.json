@@ -20,6 +20,7 @@
     "api/collect-meal-vote.js": { "maxDuration": 60 },
     "api/year-review.js": { "maxDuration": 60 },
     "api/deployments.js": { "maxDuration": 60 },
+    "api/save-deployments.js": { "maxDuration": 60 },
     "api/sync-oura.js": { "maxDuration": 60 },
     "api/oura/data.js": { "maxDuration": 60 },
     "api/oura/backfill.js": { "maxDuration": 60 }
@@ -34,6 +35,7 @@
     { "path": "/api/sync-workout-calendar", "schedule": "30 * * * *" },
     { "path": "/api/send-meal-vote", "schedule": "40 * * * *" },
     { "path": "/api/collect-meal-vote", "schedule": "*/10 * * * *" },
+    { "path": "/api/save-deployments", "schedule": "35 7 * * *" },
     { "path": "/api/snapshot-admin-metrics", "schedule": "45 7 * * *" },
     { "path": "/api/sync-rally-pto", "schedule": "5 * * * *" },
     { "path": "/api/check-ai-credits", "schedule": "50 13 * * *" },
