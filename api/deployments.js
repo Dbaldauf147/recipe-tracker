@@ -10,9 +10,8 @@
 
 /* global process */
 import { askOwner } from '../lib/ownerGate.js';
-import { listDeployments } from '../lib/vercelDeployments.js';
+import { listDeployments, VERCEL_TEAM } from '../lib/vercelDeployments.js';
 
-const TEAM = process.env.DEPLOYMENTS_TEAM || 'dan-baldaufs-projects';
 const MAX_DAYS = 370;
 
 export default async function handler(req, res) {
@@ -27,7 +26,7 @@ export default async function handler(req, res) {
   const now = Date.now();
   const since = Math.max(Number(req.query?.since) || 0, now - MAX_DAYS * 86400000);
   try {
-    return res.status(200).json({ deployments: await listDeployments({ token, team: TEAM, since, now }) });
+    return res.status(200).json({ deployments: await listDeployments({ token, team: VERCEL_TEAM, since, now }) });
   } catch (err) {
     console.error('[deployments]', err);
     if (err.status === 401 || err.status === 403) return res.status(503).json({ code: 'bad-token', error: 'Vercel refused the token' });

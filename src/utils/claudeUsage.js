@@ -485,6 +485,17 @@ export function addDays(day, n) {
   return localDay(d.toISOString());
 }
 
+/**
+ * The average of each value and the six before it. Null until seven known
+ * values run up to it: a null is a day nobody counted, not a zero.
+ */
+export function sevenDayAverage(values) {
+  return values.map((_, i) => {
+    const week = values.slice(Math.max(0, i - 6), i + 1);
+    return week.length === 7 && week.every(Number.isFinite) ? week.reduce((s, v) => s + v, 0) / 7 : null;
+  });
+}
+
 /** Rows whose day falls in the last `days` days ending at `today` inclusive. */
 export function lastNDays(rows, days, today) {
   const from = addDays(today, -(days - 1));

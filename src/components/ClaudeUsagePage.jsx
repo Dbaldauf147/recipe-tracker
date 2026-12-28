@@ -1,13 +1,13 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from 'recharts';
+import { BarChart, ComposedChart, Line, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from 'recharts';
 import { db } from '../firebase';
 import {
   FAMILIES, FAMILY_LABELS, parseTranscript, aggregateRecords, mergeRows, sanitizeRows,
   totals, groupBy, costByFamily, lastNDays, dailySeries, monthlySeries, budgetPlan, usageInsights,
   parseAsks, aggregateAsks, mergeAsks, sanitizeAsks, askSeries, askTotals, combineAsks, loggedAsks, loggedThrough,
   asksByProject, withProjects, combineRows, loggedRows, askList, withRepoNames,
-  localDay, addDays, modelFamily, money, pct, compactTokens,
+  localDay, addDays, modelFamily, money, pct, compactTokens, sevenDayAverage,
 } from '../utils/claudeUsage';
 import { useDeployments } from '../hooks/useDeployments';
 import styles from './ClaudeUsagePage.module.css';
@@ -85,11 +85,21 @@ function DayTooltip({ active, payload, colorOf, noun }) {
           <span className={styles.tooltipVal}>{p.count}</span>
         </div>
       ))}
+      {Number.isFinite(d.trend) && (
+        <div className={styles.tooltipRow}>
+          <span className={styles.trendSwatch} />
+          <span>7-day average</span>
+          <span className={styles.tooltipVal}>{d.trend.toFixed(1)}</span>
+        </div>
+      )}
     </div>
   );
 }
 
-/** Counts per day stacked by project; clicking a day opens or closes it. `series` is as withProjects. */
+/**
+ * Counts per day stacked by project; clicking a day opens or closes it. `series`
+ * is as withProjects; days with a `trend` get it drawn as a line on top.
+ */
 function ProjectDayChart({ series, colors, colorOf, noun, dense, openDay, onDay }) {
   const inRange = asksByProject(series.flatMap(d => d.projects)).map(p => p.project);
   const named = [...colors.keys()].filter(p => inRange.includes(p));
@@ -97,10 +107,11 @@ function ProjectDayChart({ series, colors, colorOf, noun, dense, openDay, onDay 
   const countIn = (d, names) => (d.asks === null ? null : d.projects.reduce((s, p) => s + (names.includes(p.project) ? p.count : 0), 0));
   const stacks = named.map(p => ({ name: p, color: colors.get(p), value: d => countIn(d, [p]) }));
   if (rest.length) stacks.push({ name: rest.length === 1 ? rest[0] : `Other (${rest.length})`, color: OTHER_COLOR, value: d => countIn(d, rest) });
+  const hasTrend = series.some(d => Number.isFinite(d.trend));
   return (
     <div className={styles.chart}>
       <ResponsiveContainer width="100%" height={220}>
-        <BarChart data={series} className={styles.clickable} onClick={e => { if (e?.activeLabel) onDay(d => (d === e.activeLabel ? null : e.activeLabel)); }} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap={dense ? 0 : 1}>
+        <ComposedChart data={series} className={styles.clickable} onClick={e => { if (e?.activeLabel) onDay(d => (d === e.activeLabel ? null : e.activeLabel)); }} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap={dense ? 0 : 1}>
           <CartesianGrid vertical={false} stroke="var(--color-border-light)" />
           <XAxis dataKey="day" tickFormatter={shortDay} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} minTickGap={24} />
           <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} width={44} />
@@ -110,16 +121,23 @@ function ProjectDayChart({ series, colors, colorOf, noun, dense, openDay, onDay 
               {openDay && series.map(d => <Cell key={d.day} fillOpacity={d.day === openDay ? 1 : 0.35} />)}
             </Bar>
           ))}
-        </BarChart>
+          {hasTrend && <Line dataKey="trend" stroke="var(--color-surface)" strokeWidth={5} dot={false} activeDot={false} isAnimationActive={false} />}
+          {hasTrend && <Line dataKey="trend" stroke="var(--color-text)" strokeWidth={2} dot={false} activeDot={{ r: 3 }} isAnimationActive={false} />}
+        </ComposedChart>
       </ResponsiveContainer>
       <ul className={styles.legend}>
         {stacks.map(s => (
           <li key={s.name}><span className={styles.swatch} style={{ background: s.color }} />{s.name}</li>
         ))}
+        {hasTrend && <li><span className={styles.trendSwatch} />7-day average</li>}
       </ul>
     </div>
   );
 }
+
+// Vercel deletes most deployments after about this long. Older days hold only
+// leftovers, so averages and the trend leave them out.
+const DEPLOYS_KEPT_DAYS = 30;
 
 export function ClaudeUsagePage({ user, onClose }) {
   const [data, setData] = useState(null); // { rows, asks, asksThrough, sources, budget }
@@ -293,9 +311,15 @@ export function ClaudeUsagePage({ user, onClose }) {
   const deploySeries = useMemo(() => {
     const mine = deployCounts.filter(d => project === 'all' || d.project === project);
     const days = dailySeries([], addDays(today, -(range - 1)), today).map(d => ({ day: d.day }));
-    return withProjects(days, mine).map(d => ({ ...d, asks: d.projects.reduce((s, p) => s + p.count, 0) }));
+    const series = withProjects(days, mine).map(d => ({ ...d, asks: d.projects.reduce((s, p) => s + p.count, 0) }));
+    // Today is still filling up, so the trend stops at yesterday.
+    const complete = addDays(today, -(DEPLOYS_KEPT_DAYS - 1));
+    const trend = sevenDayAverage(series.map(d => (d.day >= complete && d.day < today ? d.asks : null)));
+    return series.map((d, i) => ({ ...d, trend: trend[i] }));
   }, [deployCounts, project, range, today]);
   const deployTotal = deploySeries.reduce((s, d) => s + d.asks, 0);
+  const deployDays = Math.min(range, DEPLOYS_KEPT_DAYS);
+  const deployRate = deploySeries.slice(-deployDays).reduce((s, d) => s + d.asks, 0) / deployDays;
 
   const askView = useMemo(() => {
     const mine = list => (project === 'all' ? list : list.filter(x => x.project === project));
@@ -452,7 +476,7 @@ export function ClaudeUsagePage({ user, onClose }) {
               <section className={styles.card}>
                 <div className={styles.activityHead}>
                   <h2 className={styles.cardTitle}>{activity === 'deployments' ? 'Vercel deployments per day' : 'Asks per day by project'}
-                    {activity === 'deployments' && deployments.list && <span className={styles.cardHint}>{plural(deployTotal, 'deployment')} · {(deployTotal / range).toFixed(1)} a day</span>}
+                    {activity === 'deployments' && deployments.list && <span className={styles.cardHint}>{plural(deployTotal, 'deployment')} · {deployRate.toFixed(1)} a day{range > deployDays ? ` over the last ${deployDays} days` : ''}</span>}
                     {activity === 'asks' && askView.days > 0 && <span className={styles.cardHint}>{plural(askView.total, 'ask')} · {askView.perDay.toFixed(1)} a day</span>}
                   </h2>
                   <div className={styles.segmented} role="tablist" aria-label="Activity">
@@ -467,7 +491,8 @@ export function ClaudeUsagePage({ user, onClose }) {
                     {deployments.list && (
                       <>
                         <ProjectDayChart series={deploySeries} colors={colors} colorOf={colorOf} noun="deployment" dense={range > 90} openDay={openDay} onDay={setOpenDay} />
-                        <p className={styles.note}>Production deployments on Vercel, so each merged change counts once and previews are left out. Click a day to see them. Refreshes every minute.</p>
+                        <p className={styles.note}>Production deployments on Vercel, so each merged change counts once and previews are left out. Click a day to see them. Refreshes every minute.
+                          {range > DEPLOYS_KEPT_DAYS && ` Vercel deletes most deployments after about ${DEPLOYS_KEPT_DAYS} days, so earlier days are incomplete and the trend line leaves them out.`}</p>
                         {openDay && <DayDeployments list={deployments.list} day={openDay} today={today} project={project} colorOf={colorOf} onDay={setOpenDay} />}
                       </>
                     )}
