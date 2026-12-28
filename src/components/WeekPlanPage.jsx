@@ -20,7 +20,7 @@ import { subscribeWorkouts, writeWorkoutsMirror } from '../utils/workoutsSync';
 import { typesInRotation, normalizeTypePaused } from '../utils/workoutTypeRotation';
 import { MAIN_MEALS, mealStatsForDay, mealStatsForDays, mealsTrackedGoalOf } from '../utils/mealsTracked';
 import { produceForDay, produceAveragePerDay } from '../utils/produceServings';
-import { mappableEvents, normalizeSeenWeeks, withSeenWeek, MAP_MEAL_SLOTS } from '../utils/weekEventMapping';
+import { mappableEvents, shouldOfferMap, normalizeSeenWeeks, withSeenWeek, MAP_MEAL_SLOTS } from '../utils/weekEventMapping';
 import styles from './WeekPlanPage.module.css';
 
 const SLOTS = [
@@ -770,7 +770,8 @@ function loadDailyLog() {
 
 // This browser's copy of the weeks the quick-map popup has opened for (the
 // user doc's `weekEventMapSeen` is the shared one).
-const SEEN_MAP_KEY = 'sunday-week-event-map-seen';
+// Not 'sunday-week-event-map-seen': that one also held weeks seen on the phone.
+const SEEN_MAP_KEY = 'sunday-week-event-map-seen-web';
 
 /** 'YYYY-MM-DD' → local midnight (new Date('YYYY-MM-DD') would be UTC). */
 function parseDate(s) {
@@ -1595,33 +1596,39 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
 
   // ── Quick map ── the first time a week with trips or meals out in its events
   // is shown, a popup lists just those events with one-tap "travel day" and
-  // "eating out" marks. Same rules and same `weekEventMapSeen` field as the
-  // PrepDay app, so a week mapped on one isn't offered again on the other.
+  // "eating out" marks. Same event rules as the PrepDay app. First visits are
+  // counted for the website on its own, so having opened the week on the phone
+  // doesn't stop it here (see shouldOfferMap).
   const dayMarksRef = useRef(null);
   const [mapOpen, setMapOpen] = useState(false);
-  // null until read: this browser's copy merged with the user doc's.
+  // null until read. `here`: weeks this popup has opened for on the website (in
+  // any browser). `anywhere`: the list shared with the phone.
   const [seenWeeks, setSeenWeeks] = useState(null);
   useEffect(() => {
     let cancelled = false;
     let cached = [];
     try { cached = normalizeSeenWeeks(JSON.parse(localStorage.getItem(SEEN_MAP_KEY))); } catch { /* none */ }
-    if (!user?.uid) { setSeenWeeks(cached); return undefined; }
-    loadField(user.uid, 'weekEventMapSeen')
-      .then(remote => { if (!cancelled) setSeenWeeks(normalizeSeenWeeks([...cached, ...normalizeSeenWeeks(remote)])); })
-      .catch(() => { if (!cancelled) setSeenWeeks(cached); });
+    if (!user?.uid) { setSeenWeeks({ here: cached, anywhere: cached }); return undefined; }
+    Promise.all([loadField(user.uid, 'weekEventMapSeenWeb'), loadField(user.uid, 'weekEventMapSeen')])
+      .then(([web, shared]) => {
+        if (cancelled) return;
+        const here = normalizeSeenWeeks([...cached, ...normalizeSeenWeeks(web)]);
+        setSeenWeeks({ here, anywhere: normalizeSeenWeeks([...here, ...normalizeSeenWeeks(shared)]) });
+      })
+      .catch(() => { if (!cancelled) setSeenWeeks({ here: cached, anywhere: cached }); });
     return () => { cancelled = true; };
   }, [user?.uid]);
 
   const markWeekSeen = useCallback((weekKey) => {
-    setSeenWeeks(prev => {
-      const next = withSeenWeek(prev || [], weekKey);
-      if (next !== prev) {
-        try { localStorage.setItem(SEEN_MAP_KEY, JSON.stringify(next)); } catch { /* ignore */ }
-        if (user?.uid) saveField(user.uid, 'weekEventMapSeen', next).catch(err => console.warn('Failed to save weekEventMapSeen', err));
-      }
-      return next;
-    });
-  }, [user?.uid]);
+    const here = withSeenWeek(seenWeeks?.here || [], weekKey);
+    const anywhere = withSeenWeek(seenWeeks?.anywhere || [], weekKey);
+    setSeenWeeks({ here, anywhere });
+    try { localStorage.setItem(SEEN_MAP_KEY, JSON.stringify(here)); } catch { /* ignore */ }
+    if (!user?.uid) return;
+    const save = (field, value) => saveField(user.uid, field, value).catch(err => console.warn(`Failed to save ${field}`, err));
+    save('weekEventMapSeenWeb', here);
+    if (anywhere !== seenWeeks?.anywhere) save('weekEventMapSeen', anywhere);
+  }, [seenWeeks, user?.uid]);
 
   // Every source's events for the visible week, in the shape the helper reads.
   const mapEvents = useMemo(() => {
@@ -1643,11 +1650,11 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
   // so a calendar load that starts just behind them isn't missed). Marked seen
   // as it opens, so navigating away without closing it doesn't nag next time.
   useEffect(() => {
-    if (!eventsSettled || seenWeeks == null || mapEvents.length === 0) return undefined;
-    if (seenWeeks.includes(weekKey) || mapOpen || calModalOpen) return undefined;
+    if (!eventsSettled || seenWeeks == null || mapOpen || calModalOpen) return undefined;
+    if (!shouldOfferMap({ weekKey, events: mapEvents, seenHere: seenWeeks.here, seenAnywhere: seenWeeks.anywhere, dailyLog })) return undefined;
     const t = setTimeout(() => { markWeekSeen(weekKey); setMapOpen(true); }, 600);
     return () => clearTimeout(t);
-  }, [eventsSettled, seenWeeks, mapEvents.length, weekKey, mapOpen, calModalOpen, markWeekSeen]);
+  }, [eventsSettled, seenWeeks, mapEvents, dailyLog, weekKey, mapOpen, calModalOpen, markWeekSeen]);
 
   useEffect(() => {
     if (!mapOpen) return undefined;
