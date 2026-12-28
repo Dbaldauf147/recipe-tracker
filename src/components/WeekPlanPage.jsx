@@ -1771,8 +1771,11 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
     const start = isoDate(addDays(weekStart, -1));
     const end = isoDate(addDays(weekStart, 6));
     try {
-      const res = await fetch(`/api/rally-events?start=${start}&end=${end}`);
-      const data = await res.json();
+      // The feed is the owner's alone, so it asks who's signed in.
+      const token = await user?.getIdToken?.();
+      const data = token
+        ? await (await fetch(`/api/rally-events?start=${start}&end=${end}`, { headers: { Authorization: `Bearer ${token}` } })).json()
+        : {};
       setRallyByDate(data.eventsByDay || {});
       setHolidaysByDate(data.holidaysByDay || {});
     } catch {
@@ -1780,7 +1783,7 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
       setHolidaysByDate({});
     }
     setRallyWeek(isoDate(weekStart));
-  }, [weekStart]);
+  }, [weekStart, user]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { fetchRallyEvents(); }, [fetchRallyEvents]);
