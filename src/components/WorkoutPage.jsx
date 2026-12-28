@@ -6,7 +6,8 @@ import { createPortal, flushSync } from 'react-dom';
 import { ComposedChart, Area, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, BarChart, Bar, ReferenceLine } from 'recharts';
 import { doc, collection, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
-import { saveField, loadField, saveWorkoutDraft, clearWorkoutDraft, newWorkoutId, withDailyLogArchive } from '../utils/firestoreSync';
+import { saveField, loadField, saveWorkoutDraft, clearWorkoutDraft, loadPhoneWorkoutDraft, markPhoneDraftSavedOnWeb, newWorkoutId, withDailyLogArchive } from '../utils/firestoreSync';
+import { rowsFromPhone, pickPhoneWorkout, withPhoneSessionSaved } from '../utils/phoneWorkout';
 import { exportWorkoutHistoryToCSV } from '../utils/exportData';
 import { parseSetValue, formatSeconds, computeSetStats } from '../utils/setValue';
 import { ExerciseLibrary, effectiveMuscleGroup, videoSourceLabel } from './ExerciseLibrary';
@@ -3757,6 +3758,11 @@ export function WorkoutPage({ onBack, user }) {
   const [logImageProcessing, setLogImageProcessing] = useState(false);
   const [logImageError, setLogImageError] = useState('');
   const [logImageInfo, setLogImageInfo] = useState('');
+  const [phoneLoading, setPhoneLoading] = useState(false);
+  // Set while the table holds a session loaded from the phone:
+  //   workoutId   the saved workout it came from (null = unfinished on the phone)
+  //   lastEditAt  the phone's edit stamp, to tell it once this is saved here
+  const phoneSessionRef = useRef(null);
   const logImageFileRef = useRef(null);
 
   const [colWidths, setColWidths] = useState(loadColWidths);
@@ -3859,6 +3865,49 @@ export function WorkoutPage({ onBack, user }) {
         {renderHistoryColResizer(id)}
       </th>
     );
+  }
+
+  // Fill the table with the workout on the phone: the unfinished one if there
+  // is one, else the newest already saved for this date.
+  async function handleLoadFromPhone() {
+    if (!user?.uid || phoneLoading) return;
+    setLogImageError('');
+    setLogImageInfo('');
+    setPhoneLoading(true);
+    try {
+      const draft = await loadPhoneWorkoutDraft(user.uid);
+      const found = pickPhoneWorkout({ draft, workouts, date: selectedDate, isStretch: isStretchLog });
+      if (found.kind === 'none') {
+        setLogImageError(`No workout from your phone for ${formatDate(selectedDate)}.`);
+        return;
+      }
+      if (found.kind === 'otherDate') {
+        setLogImageError(`The workout on your phone is for ${formatDate(found.date)}. Change the date above to load it.`);
+        return;
+      }
+      if (entries.some(e => e.exercise)
+        && !window.confirm('Replace the exercises in the table with the workout from your phone?')) return;
+      const { session } = found;
+      const rows = rowsFromPhone(session.entries);
+      phoneSessionRef.current = found.kind === 'draft'
+        ? { workoutId: null, lastEditAt: session.lastEditAt }
+        : { workoutId: session.id };
+      if (session.gym) setGym(session.gym);
+      setWorkoutType(session.workoutType || '');
+      setSauna(!!session.sauna);
+      setDeloadChoice(!!session.deload);
+      preDeloadEntriesRef.current = null;
+      setEntries(padToMin(rows));
+      const count = `${rows.length} exercise${rows.length === 1 ? '' : 's'}`;
+      setLogImageInfo(found.kind === 'draft'
+        ? `Loaded ${count} from your phone — review then click Save Workout.`
+        : `Loaded ${count} already saved for ${formatDate(selectedDate)}. Saving updates that workout.`);
+    } catch (err) {
+      console.error('[phoneWorkout] load failed', err);
+      setLogImageError(`Couldn't load the workout from your phone: ${err?.message || err}`);
+    } finally {
+      setPhoneLoading(false);
+    }
   }
 
   async function handleLogImage(blob) {
@@ -4039,6 +4088,7 @@ export function WorkoutPage({ onBack, user }) {
   // to edit — and treating one as "the workout for this date" would make Save
   // reuse its id and overwrite the poses.
   useEffect(() => {
+    phoneSessionRef.current = null;
     const existing = workouts.find(w => w.date === selectedDate && !isStretchLog(w));
     if (existing) {
       setGym(existing.gym || null);
@@ -4461,7 +4511,11 @@ export function WorkoutPage({ onBack, user }) {
     // type keeps suggesting them next time (until the user removes the row).
     // Fallback: if NOTHING is green this session, log everything as before —
     // the green feature isn't in use, so don't silently drop the workout.
-    const hasGreen = e => Array.isArray(e.setDone) && e.setDone.some(Boolean);
+    // In a session from the phone a yellow (started) set counts too, as it does
+    // when the phone saves: a set you began is a set you did.
+    const phoneSession = phoneSessionRef.current;
+    const hasGreen = e => (Array.isArray(e.setDone) && e.setDone.some(Boolean))
+      || (!!phoneSession && Array.isArray(e.setStarted) && e.setStarted.some(Boolean));
     const anyGreen = validEntries.some(hasGreen);
     const loggedEntries = anyGreen ? validEntries.filter(hasGreen) : validEntries;
 
@@ -4477,7 +4531,9 @@ export function WorkoutPage({ onBack, user }) {
     // as a brand-new workout + orphaning the old one.
     const existingForDate = workouts.find(w => w.date === selectedDate && !isStretchLog(w));
     const workout = {
-      id: existingForDate?.id || newWorkoutId(),
+      // A session from the phone is its own workout, not an edit of whatever
+      // else was logged that day.
+      id: (phoneSession ? phoneSession.workoutId : existingForDate?.id) || newWorkoutId(),
       date: selectedDate,
       gym,
       workoutType,
@@ -4498,9 +4554,19 @@ export function WorkoutPage({ onBack, user }) {
         return rest;
       });
     }
-    const next = [workout, ...workouts.filter(w => w.date !== selectedDate || isStretchLog(w))].sort((a, b) => b.date.localeCompare(a.date));
+    const next = phoneSession
+      ? withPhoneSessionSaved(workouts, workout)
+      : [workout, ...workouts.filter(w => w.date !== selectedDate || isStretchLog(w))].sort((a, b) => b.date.localeCompare(a.date));
     setWorkouts(next);
     saveWorkouts(next, user?.uid);
+    if (phoneSession) {
+      // Saving again edits this same workout.
+      phoneSessionRef.current = { workoutId: workout.id };
+      if (user?.uid && phoneSession.lastEditAt) {
+        markPhoneDraftSavedOnWeb(user.uid, { date: selectedDate, lastEditAt: phoneSession.lastEditAt })
+          .catch(err => console.warn('[phoneWorkout] could not tell the phone it was saved', err));
+      }
+    }
     // Clear the in-progress draft so mobile stops showing the unsaved version.
     if (user?.uid) clearWorkoutDraft(user.uid).catch(() => {});
     // After a save, allow auto-refresh to pull the date back to today on the
@@ -5231,9 +5297,17 @@ export function WorkoutPage({ onBack, user }) {
     else if (workoutType && lastSourceForType(workoutType)) fillFromLast(workoutType, false);
   }
 
+  // The table is being refilled from history, so it no longer holds the phone's
+  // rows: saving it must not tell the phone its session was saved. The rest of
+  // phoneSessionRef stays, so the save still leaves the day's others alone.
+  function forgetPhoneRows() {
+    if (phoneSessionRef.current) phoneSessionRef.current = { workoutId: phoneSessionRef.current.workoutId };
+  }
+
   function handleTypeClick(t) {
     if (workoutType === t) return;
     setWorkoutType(t);
+    forgetPhoneRows();
     preDeloadEntriesRef.current = null;
     // The table reflects the selected type: refill from that type's
     // last workout, or clear to a blank slate if it's never been done.
@@ -5761,7 +5835,7 @@ export function WorkoutPage({ onBack, user }) {
               return (
                 <button
                   className={styles.workoutTypeRefill}
-                  onClick={() => fillFromLast(workoutType)}
+                  onClick={() => { forgetPhoneRows(); fillFromLast(workoutType); }}
                   type="button"
                   title={elsewhere
                     ? `No ${workoutType} logged at ${gym || 'this location'} yet — this refills from ${formatDate(src.date)}${src.gym ? ` at ${src.gym}` : ''}, so the weights and machine notes may not match here.`
@@ -5800,6 +5874,17 @@ export function WorkoutPage({ onBack, user }) {
             >
               🧖 Sauna{sauna ? '  ✓' : ''}
             </button>
+            {user?.uid && (
+              <button
+                type="button"
+                className={styles.phoneLoadBtn}
+                onClick={handleLoadFromPhone}
+                disabled={phoneLoading}
+                title="Fill the table with the workout you logged on your phone for this date"
+              >
+                {phoneLoading ? 'Loading…' : '📱 Load from phone'}
+              </button>
+            )}
           </div>
 
           <input
