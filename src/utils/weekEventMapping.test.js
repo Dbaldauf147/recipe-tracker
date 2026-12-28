@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  mappableEvents, slotFromTime, slotFromTitle, normalizeSeenWeeks, withSeenWeek, SEEN_WEEKS_KEPT,
+  mappableEvents, isEventMapped, shouldOfferMap, slotFromTime, slotFromTitle, normalizeSeenWeeks, withSeenWeek, SEEN_WEEKS_KEPT,
 } from './weekEventMapping.js';
 
 // Sun 6 – Sat 12 Dec 2026; "today" is Tue 8th.
@@ -80,4 +80,24 @@ test('the seen-weeks list stays clean and bounded', () => {
   const many = Array.from({ length: 40 }, (_, i) => `2026-01-${String(i % 28 + 1).padStart(2, '0')}`);
   assert.ok(normalizeSeenWeeks([...many, '2027-01-03']).length <= SEEN_WEEKS_KEPT);
   assert.equal(normalizeSeenWeeks([...many, '2027-01-03']).at(-1), '2027-01-03');
+});
+
+test('the popup opens once per week here; after the phone, only for what is still unmapped', () => {
+  const weekKey = '2026-12-27';
+  const dinner = { dates: ['2026-12-29'], kind: 'meal', slot: 'dinner' };
+  const trip = { dates: ['2026-12-30', '2026-12-31'], kind: 'travel', slot: null };
+  const offer = over => shouldOfferMap({ weekKey, events: [dinner, trip], seenHere: [], seenAnywhere: [], dailyLog: {}, ...over });
+  const mapped = {
+    '2026-12-29': { eatingOutMeals: ['dinner'] },
+    '2026-12-30': { travelDay: true, daySkipped: true },
+    '2026-12-31': { travelDay: true, daySkipped: true },
+  };
+  assert.equal(offer(), true);
+  assert.equal(offer({ events: [] }), false);
+  assert.equal(offer({ seenHere: [weekKey] }), false);
+  assert.equal(offer({ seenAnywhere: [weekKey] }), true);
+  assert.equal(offer({ seenAnywhere: [weekKey], dailyLog: mapped }), false);
+  // Half a trip, or another meal that day, is not mapped.
+  assert.equal(isEventMapped(trip, { '2026-12-30': { daySkipped: true } }), false);
+  assert.equal(isEventMapped(dinner, { '2026-12-29': { eatingOutMeals: ['lunch'] } }), false);
 });

@@ -2,9 +2,11 @@
 // list just the events in it that look like a trip or a meal out, so each can
 // be turned into a travel day or an eating-out meal in one tap.
 //
-// MIRRORED by the PrepDay app's src/utils/weekEventMapping.ts — same rules,
-// same `weekEventMapSeen` user-doc field — so a week mapped on one isn't
-// offered again on the other. Pure: runs under `npm test`.
+// MIRRORED by the PrepDay app's src/utils/weekEventMapping.ts — same rules for
+// which events are listed, same `weekEventMapSeen` user-doc field. The website
+// also keeps `weekEventMapSeenWeb`, its own first visits: a week opened on the
+// phone still gets its popup here while something in it is unmapped (see
+// shouldOfferMap). Pure: runs under `npm test`.
 
 export const MAP_MEAL_SLOTS = ['breakfast', 'lunch', 'dinner'];
 
@@ -95,6 +97,25 @@ export function mappableEvents(byDate, days, todayKey) {
   return out.sort((a, b) => (a.dates[0] === b.dates[0]
     ? (a.allDay === b.allDay ? a.sortAt - b.sortAt : a.allDay ? -1 : 1)
     : a.dates[0] < b.dates[0] ? -1 : 1));
+}
+
+/** Has this event been dealt with already: its trip marked, or its meal out? */
+export function isEventMapped(ev, dailyLog) {
+  const log = dailyLog || {};
+  if (ev.dates.every(d => log[d]?.daySkipped)) return true;
+  if (ev.dates.length !== 1) return false;
+  const out = log[ev.dates[0]]?.eatingOutMeals;
+  if (!Array.isArray(out)) return false;
+  return ev.kind === 'meal' ? out.includes(ev.slot) : out.length > 0;
+}
+
+/**
+ * Should the popup open by itself for this week? Once per week on the website.
+ * If the phone already showed the week, only when that left something unmapped.
+ */
+export function shouldOfferMap({ weekKey, events, seenHere, seenAnywhere, dailyLog }) {
+  if (events.length === 0 || seenHere.includes(weekKey)) return false;
+  return !seenAnywhere.includes(weekKey) || events.some(ev => !isEventMapped(ev, dailyLog));
 }
 
 /** How many weeks of "already shown" are remembered. */
