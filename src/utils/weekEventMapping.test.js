@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  mappableEvents, isEventMapped, shouldOfferMap, slotFromTime, slotFromTitle, normalizeSeenWeeks, withSeenWeek, SEEN_WEEKS_KEPT,
+  mappableEvents, HOLIDAY_SOURCE, isEventMapped, shouldOfferMap, slotFromTime, slotFromTitle, normalizeSeenWeeks, withSeenWeek, SEEN_WEEKS_KEPT,
 } from './weekEventMapping.js';
 
 // Sun 6 – Sat 12 Dec 2026; "today" is Tue 8th.
@@ -71,6 +71,19 @@ test('past days, election dates and the Prep Day workout calendar are left out',
   assert.deepEqual(mappableEvents(byDate, DAYS, TODAY), []);
 });
 
+test('holidays from Rally are always listed, once, with no best guess', () => {
+  const byDate = {
+    '2026-12-07': [allDay('Pearl Harbor Day', HOLIDAY_SOURCE)], // already past
+    '2026-12-09': [allDay('Holiday Dinner Day', HOLIDAY_SOURCE), allDay('holiday dinner day ', 'Holidays in United States')],
+    '2026-12-10': [timed('2026-12-10', 'Sushi', 19), allDay('Hanukkah', HOLIDAY_SOURCE)],
+  };
+  assert.deepEqual(mappableEvents(byDate, DAYS, TODAY).map(e => [e.title, e.kind, e.slot, e.dates]), [
+    ['Holiday Dinner Day', 'holiday', null, ['2026-12-09']],
+    ['Hanukkah', 'holiday', null, ['2026-12-10']],
+    ['Sushi', 'meal', 'dinner', ['2026-12-10']],
+  ]);
+});
+
 test('the seen-weeks list stays clean and bounded', () => {
   assert.deepEqual(normalizeSeenWeeks(null), []);
   assert.deepEqual(normalizeSeenWeeks(['2026-12-06', 'x', 4, '2026-11-29', '2026-12-06']), ['2026-11-29', '2026-12-06']);
@@ -94,6 +107,9 @@ test('the popup opens once per week here; after the phone, only for what is stil
   };
   assert.equal(offer(), true);
   assert.equal(offer({ events: [] }), false);
+  const holiday = { dates: ['2027-01-01'], kind: 'holiday', slot: null };
+  assert.equal(offer({ events: [holiday] }), true);
+  assert.equal(offer({ events: [holiday], seenAnywhere: [weekKey] }), false);
   assert.equal(offer({ seenHere: [weekKey] }), false);
   assert.equal(offer({ seenAnywhere: [weekKey] }), true);
   assert.equal(offer({ seenAnywhere: [weekKey], dailyLog: mapped }), false);

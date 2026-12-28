@@ -20,7 +20,7 @@ import { subscribeWorkouts, writeWorkoutsMirror } from '../utils/workoutsSync';
 import { typesInRotation, normalizeTypePaused } from '../utils/workoutTypeRotation';
 import { MAIN_MEALS, mealStatsForDay, mealStatsForDays, mealsTrackedGoalOf } from '../utils/mealsTracked';
 import { produceForDay, produceAveragePerDay } from '../utils/produceServings';
-import { mappableEvents, shouldOfferMap, normalizeSeenWeeks, withSeenWeek, MAP_MEAL_SLOTS } from '../utils/weekEventMapping';
+import { mappableEvents, shouldOfferMap, HOLIDAY_SOURCE, normalizeSeenWeeks, withSeenWeek, MAP_MEAL_SLOTS } from '../utils/weekEventMapping';
 import styles from './WeekPlanPage.module.css';
 
 const SLOTS = [
@@ -1635,13 +1635,14 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
     const byDate = {};
     for (const d of days) {
       byDate[d] = [
+        ...(holidaysByDate[d] || []).map(name => ({ key: `holiday-${name}`, title: name, allDay: true, sortAt: 0, source: HOLIDAY_SOURCE })),
         ...(rallyByDate[d] || []).map((e, i) => ({ key: `rally-${e.id ?? i}`, title: e.title, allDay: true, sortAt: 0, source: 'Rally' })),
         ...(votingByDate[d] || []).map((e, i) => ({ key: `vote-${e.id ?? i}`, title: e.title, allDay: true, sortAt: 0, source: 'Vote' })),
         ...(eventsByDate[d] || []).map(e => ({ key: e._key, title: e.title, allDay: !!e.allDay, sortAt: e.rawStart, source: e.calendar })),
       ];
     }
     return mappableEvents(byDate, days, todayKey);
-  }, [days, rallyByDate, votingByDate, eventsByDate, todayKey]);
+  }, [days, holidaysByDate, rallyByDate, votingByDate, eventsByDate, todayKey]);
 
   const weekKey = days[0];
   const eventsSettled = rallyWeek === weekKey && votingWeek === weekKey && !calLoading;
@@ -2027,7 +2028,7 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
                 <button className={styles.modalClose} onClick={() => setMapOpen(false)} aria-label="Close">×</button>
               </div>
               <p className={styles.mapHint}>
-                Events this week that look like a trip or a meal out. Mark a travel day and that day
+                Holidays, and events this week that look like a trip or a meal out. Mark a travel day and that day
                 isn’t tracked; mark a meal as eating out and it counts as accounted for. The dashed
                 button is the best guess.
               </p>
@@ -2044,7 +2045,7 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
                   : `${fmt(ev.dates[0])} – ${fmt(ev.dates[ev.dates.length - 1])}`;
                 return (
                   <div key={ev.key} className={styles.mapRow} data-testid="map-row">
-                    <div className={styles.mapTitle}>{ev.title}</div>
+                    <div className={styles.mapTitle}>{ev.kind === 'holiday' ? '🎉 ' : ''}{ev.title}</div>
                     <div className={styles.mapWhen}>{when}{ev.source ? ` · ${ev.source}` : ''}</div>
                     <div className={styles.mapBtns}>
                       <button
