@@ -9,7 +9,7 @@ import { HABIT_FIELDS, seedHabits, makeHabitId } from '../data/habitsSeed';
 import { CALENDAR_DAYS, calendarCounts, habitCalendar } from '../utils/habitCalendar';
 import { AUTO_PROMOTE_DAYS, AUTO_PROMOTE_PCT, autoPromoteNumbers, autoPromoteEta, autoPromoteAnswerExpired } from '../utils/habitAutoPromote';
 import { yesterdayDate, yesterdayDayKey, yesterdayUnloggedHabits, isBadHabit, habitMonthEvery, monthlyDueIn, habitPeriodKey, habitDueNow, habitWeekEvery, weeklyDueIn, weekKeyStart } from '../utils/habitOutstanding';
-import { normalizePtoRanges, ptoCellsToStamp, activePtoRange, ptoNotifyCandidates, effectivePtoRanges, ptoDayKeys, ptoSkipCells, pressPtoDay, ptoLeftoverCells, normalizePtoIgnored, ptoRangeDays, setPtoRangeIgnored } from '../utils/habitPto';
+import { normalizePtoRanges, ptoCellsToStamp, activePtoRange, ptoNotifyCandidates, effectivePtoRanges, ptoSkipCells, pressPtoDay, ptoLeftoverCells, normalizePtoIgnored, ptoRangeDays, setPtoRangeIgnored } from '../utils/habitPto';
 import { PtoCalendar } from './PtoCalendar';
 import { isWeeklyMealsRule, weeklyMealsMissMark } from '../utils/weeklyMealsMiss';
 import { nextMarkInCycle } from '../utils/habitMarkCycle';
@@ -2055,9 +2055,8 @@ export function HabitsPage({ onBack, user }) {
   // What the editor lists: Rally ranges whole, so an ignored one can come back.
   const listedPto = useMemo(() => effectivePtoRanges(ptoRanges, ptoRally), [ptoRanges, ptoRally]);
   const activePto = useMemo(() => activePtoRange(allPto), [allPto]);
-  // PTO days so far, and the cells that go back to Skip when blanked. Both let
-  // the grid put a real mark over a PTO Skip with a plain click.
-  const ptoDays = useMemo(() => new Set(ptoDayKeys(allPto)), [allPto]);
+  // The cells that go back to Skip when blanked, so the grid can put a real
+  // mark over a PTO Skip with a plain click.
   const ptoSkips = useMemo(() => ptoSkipCells(habits, automations, allPto), [habits, automations, allPto]);
   // Habits that can be linked to the PTO-day notification: not bad, not parked.
   const ptoCandidates = useMemo(() => ptoNotifyCandidates(habits), [habits]);
@@ -2744,7 +2743,7 @@ export function HabitsPage({ onBack, user }) {
       )}
 
       {tab === 'kpi' && <KpiView habits={goodHabits} habitLog={habitLog} streaks={streaks} onOpen={setOpenHabitId} />}
-      {tab === 'routines' && <RoutinesView habits={goodHabits} habitLog={habitLog} habitLogAuto={habitLogAuto} streaks={streaks} autoTrackedIds={autoTrackedIds} autoStatusFor={autoStatusFor} nextLogMap={habitNextLog} onSetNextLog={setNextLogDate} onUpdate={updateHabit} openMenu={(habitId, key, label) => setDayMenu({ habitId, key, label })} onCycleMark={setMarkForKey} onMove={setMoveHabitId} onReorder={reorderHabits} routineOrder={routineOrder} onReorderRoutines={reorderRoutines} onMoveToRoutine={moveHabitToRoutine} onRenameRoutine={renameRoutine} onDeleteRoutine={setDeleteRoutineName} onBulkMark={setMarksForCells} ptoDays={ptoDays} ptoSkips={ptoSkips} onOpen={setOpenHabitId} onMakeAutomatic={id => resolveAutoPromotes([id], true)} />}
+      {tab === 'routines' && <RoutinesView habits={goodHabits} habitLog={habitLog} habitLogAuto={habitLogAuto} streaks={streaks} autoTrackedIds={autoTrackedIds} autoStatusFor={autoStatusFor} nextLogMap={habitNextLog} onSetNextLog={setNextLogDate} onUpdate={updateHabit} openMenu={(habitId, key, label) => setDayMenu({ habitId, key, label })} onCycleMark={setMarkForKey} onMove={setMoveHabitId} onReorder={reorderHabits} routineOrder={routineOrder} onReorderRoutines={reorderRoutines} onMoveToRoutine={moveHabitToRoutine} onRenameRoutine={renameRoutine} onDeleteRoutine={setDeleteRoutineName} onBulkMark={setMarksForCells} ptoSkips={ptoSkips} onOpen={setOpenHabitId} onMakeAutomatic={id => resolveAutoPromotes([id], true)} />}
       {tab === 'current' && <CurrentView habits={goodHabits} habitLog={habitLog} onUpdate={updateHabit} onCycleMark={setMarkForKey} onOpen={setOpenHabitId} onMakeAutomatic={id => resolveAutoPromotes([id], true)} />}
       {tab === 'automatic' && <AutomaticView habits={goodHabits} automations={automations} habitLog={habitLog} habitLogAuto={habitLogAuto} onChange={persistAutomations} />}
       {REVIEW_KINDS.some(k => k.id === tab) && (
@@ -3480,7 +3479,7 @@ function Kpi({ label, value, hint, title }) {
 const NAME_COL_KEY = 'habitRoutinesNameColW';
 const NAME_COL_DEFAULT = 380;
 
-function RoutinesView({ habits, habitLog, habitLogAuto, streaks, autoTrackedIds = new Set(), autoStatusFor = () => '', nextLogMap, onSetNextLog, onUpdate, openMenu, onCycleMark, onMove, onReorder, routineOrder = {}, onReorderRoutines, onMoveToRoutine, onRenameRoutine, onDeleteRoutine, onBulkMark, ptoDays, ptoSkips, onOpen, onMakeAutomatic }) {
+function RoutinesView({ habits, habitLog, habitLogAuto, streaks, autoTrackedIds = new Set(), autoStatusFor = () => '', nextLogMap, onSetNextLog, onUpdate, openMenu, onCycleMark, onMove, onReorder, routineOrder = {}, onReorderRoutines, onMoveToRoutine, onRenameRoutine, onDeleteRoutine, onBulkMark, ptoSkips, onOpen, onMakeAutomatic }) {
   // Habits parked on `status:'Automatically'` are established — tracked for you,
   // never yours to log — so they're hidden from the routine groups by default
   // and revealed by the toggle below. Mirrors the mobile Routines tab.
@@ -3770,7 +3769,7 @@ function RoutinesView({ habits, habitLog, habitLogAuto, streaks, autoTrackedIds 
       ) : (
         <div ref={sectionsRef} style={{ display: 'flex', flexDirection: 'column', gap: '1.4rem' }}>
           {visibleGroups.map(([cadenceName, list]) => (
-            <RoutineSection key={cadenceName} cadenceName={cadenceName} list={list} habitLog={habitLog} habitLogAuto={habitLogAuto} streaks={streaks} autoTrackedIds={autoTrackedIds} autoStatusFor={autoStatusFor} nextLogOverride={(nextLogMap || {})[cadenceName] || ''} onSetNextLog={onSetNextLog} onUpdate={onUpdate} openMenu={openMenu} onCycleMark={onCycleMark} nameColW={nameColW} onNameColW={setNameColW} onReorder={onReorder} routineOrder={routineOrder[cadenceName]} onReorderRoutines={onReorderRoutines} onMoveToRoutine={onMoveToRoutine} onBulkMark={onBulkMark} ptoDays={ptoDays} ptoSkips={ptoSkips} onOpen={onOpen} onMakeAutomatic={onMakeAutomatic} showAutoStatus={showAutoStatus} />
+            <RoutineSection key={cadenceName} cadenceName={cadenceName} list={list} habitLog={habitLog} habitLogAuto={habitLogAuto} streaks={streaks} autoTrackedIds={autoTrackedIds} autoStatusFor={autoStatusFor} nextLogOverride={(nextLogMap || {})[cadenceName] || ''} onSetNextLog={onSetNextLog} onUpdate={onUpdate} openMenu={openMenu} onCycleMark={onCycleMark} nameColW={nameColW} onNameColW={setNameColW} onReorder={onReorder} routineOrder={routineOrder[cadenceName]} onReorderRoutines={onReorderRoutines} onMoveToRoutine={onMoveToRoutine} onBulkMark={onBulkMark} ptoSkips={ptoSkips} onOpen={onOpen} onMakeAutomatic={onMakeAutomatic} showAutoStatus={showAutoStatus} />
           ))}
         </div>
       )}
@@ -4224,7 +4223,7 @@ function AutoProgressModal({ habit, habitLog, autoTracked, onMakeAutomatic, onCl
 // One cadence section (Daily / Weekly / …). Inside it, habits are split into
 // their named routine (or "No routine"), and can be dragged to reorder within
 // a routine. Grab the ⠿ handle to drag; each row has a routine dropdown.
-function RoutineSection({ cadenceName, list, habitLog, habitLogAuto, streaks, autoTrackedIds = new Set(), autoStatusFor = () => '', nextLogOverride, onSetNextLog, onUpdate, openMenu, onCycleMark, nameColW = NAME_COL_DEFAULT, onNameColW, onReorder, routineOrder, onReorderRoutines, onMoveToRoutine, onBulkMark, ptoDays = new Set(), ptoSkips = new Set(), onOpen, onMakeAutomatic, showAutoStatus = false }) {
+function RoutineSection({ cadenceName, list, habitLog, habitLogAuto, streaks, autoTrackedIds = new Set(), autoStatusFor = () => '', nextLogOverride, onSetNextLog, onUpdate, openMenu, onCycleMark, nameColW = NAME_COL_DEFAULT, onNameColW, onReorder, routineOrder, onReorderRoutines, onMoveToRoutine, onBulkMark, ptoSkips = new Set(), onOpen, onMakeAutomatic, showAutoStatus = false }) {
   const linkedDone = useContext(LinkedDoneContext);
   // What's being dragged: a habit row { id, groupKey }, or a whole routine
   // group { routine } (grabbed by its heading).
@@ -4602,8 +4601,9 @@ function RoutineSection({ cadenceName, list, habitLog, habitLogAuto, streaks, au
           const mark = habitLog[w.key] ? habitLog[w.key][h.id] : undefined;
           const auto = isAutoMark(habitLogAuto, w.key, h.id, mark);
           const sel = selected.has(cellId(h.id, w.key));
-          // A Daily habit limited to certain weekdays: dim + disable its off-days
-          // (mirrors the old day-strip) so untracked days read as inactive.
+          // A Daily habit limited to certain weekdays: its off-days are dimmed so
+          // they read as inactive, but still clickable — you might do it anyway,
+          // and there has to be somewhere to say so.
           const dailyOff = !!(w.date && cadenceCanon(h.cadence) === 'Daily' && !tracksDate(h, w.date));
           // A Monthly habit's in-between months (repeats every N) are off too,
           // but stay CLICKABLE: a mark logged before N changed must remain
@@ -4612,15 +4612,11 @@ function RoutineSection({ cadenceName, list, habitLog, habitLogAuto, streaks, au
           const weekOff = cadenceCanon(h.cadence) === 'Weekly' && !weeklyDueIn(h, w.key);
           const monthOff = (cadenceCanon(h.cadence) === 'Monthly' && !monthlyDueIn(h, w.key)) || weekOff;
           const off = dailyOff || monthOff;
-          // On PTO an off-day opens up too: a day off is when you might do it
-          // anyway, and there has to be somewhere to say so.
-          const ptoOff = dailyOff && ptoDays.has(w.key);
-          const disabled = dailyOff && !ptoOff;
           // Off cells without a mark show a derived Skip (⏭) — not stored.
           const shown = mark || (off ? 'skipped' : undefined);
           // Render dimmed/greyed only when showing the derived skip; a real mark
-          // in an off month renders normally.
-          const offLook = (dailyOff && !(ptoOff && mark)) || (monthOff && !mark);
+          // on an off day or month renders normally.
+          const offLook = off && !mark;
           // Auto-tracked habits: explain on hover why this cell was / wasn't
           // auto-recorded, appended to the normal date/action tooltip.
           const autoTip = offLook ? '' : autoStatusFor(h.id, w.key, mark);
@@ -4628,7 +4624,7 @@ function RoutineSection({ cadenceName, list, habitLog, habitLogAuto, streaks, au
             : (bulkMode ? 'Click to select' : `${w.fullLabel} — click to cycle, hold for the menu`);
           // Automatic rows are muted but NOT read-only: the engine's guess is
           // yours to correct, and a mark you set here is never overwritten by it.
-          const baseTip = dailyOff ? `Off day — counts as a skip${ptoOff ? ` — ${actionTip}` : ''}`
+          const baseTip = dailyOff ? `Off day — ${mark ? '' : 'counts as a skip — '}${actionTip}`
             : weekOff ? `Off week — due every ${habitWeekEvery(h)} weeks — ${actionTip}`
             : monthOff ? `Off month — due every ${habitMonthEvery(h)} months — ${actionTip}`
             : actionTip;
@@ -4642,20 +4638,19 @@ function RoutineSection({ cadenceName, list, habitLog, habitLogAuto, streaks, au
             autoTip,
           ].filter(Boolean).join(' — ') || undefined;
           return (
-            <td key={w.key} title={disabled ? cellTitle : undefined} style={{ ...tdBase, padding: 2, borderLeft: `1px ${w.isNext ? 'dashed' : 'solid'} ${borderCol}`, textAlign: 'center', background: offLook ? '#f8fafc' : ((w.isCurrent && !mark) ? ACCENT + '08' : undefined) }}>
+            <td key={w.key} style={{ ...tdBase, padding: 2, borderLeft: `1px ${w.isNext ? 'dashed' : 'solid'} ${borderCol}`, textAlign: 'center', background: offLook ? '#f8fafc' : ((w.isCurrent && !mark) ? ACCENT + '08' : undefined) }}>
               <HoldButton
-                disabled={disabled}
                 // Bulk mode keeps its old meaning — a click is a selection, and
                 // holding is not a second gesture on top of that.
-                onClick={disabled ? undefined : () => ((bulkMode && !muted)
+                onClick={() => ((bulkMode && !muted)
                   ? toggleCell(h.id, w.key)
-                  : onCycleMark(h.id, w.key, nextMarkInCycle(mark, ptoSkips.has(`${w.key}|${h.id}`))))}
-                onHold={disabled || (bulkMode && !muted) ? undefined
+                  : onCycleMark(h.id, w.key, nextMarkInCycle(mark, dailyOff || ptoSkips.has(`${w.key}|${h.id}`))))}
+                onHold={(bulkMode && !muted) ? undefined
                   : () => openMenu(h.id, w.key, `${h.name || 'Habit'} · ${w.fullLabel}${w.isNext ? ' · upcoming' : ''}`)}
                 title={cellTitle}
                 style={{
                   width: '100%', minWidth: 34, height: 26, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                  cursor: disabled ? 'default' : 'pointer', borderRadius: 5,
+                  cursor: 'pointer', borderRadius: 5,
                   // A logged mark's colour (green for "Did it") always wins over the
                   // current-period blue tint, so a completed cell reads as green.
                   border: sel ? `2px solid ${ACCENT}` : (shown ? `1px solid ${MARK_META[shown].color}66` : (waiting ? `1px dashed ${NEEDS_LOG_COLOR}` : '1px solid transparent')),

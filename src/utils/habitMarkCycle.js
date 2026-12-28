@@ -20,13 +20,14 @@ export const PTO_CYCLE_ORDER = ['skipped', 'done', 'exceeded', 'missed'];
 /**
  * The mark a cell should take when clicked.
  * @param {string|null|undefined} current the mark stored on the cell now
- * @param {boolean} [ptoSkip] true when PTO fills this cell with Skip once blank
+ * @param {boolean} [ptoSkip] true when this cell reads Skip once blank:
+ *   PTO fills it, or it's an untracked day
  * @returns {string|null} the next mark, or null to erase
  */
 export function nextMarkInCycle(current, ptoSkip = false) {
   if (ptoSkip) {
     const at = PTO_CYCLE_ORDER.indexOf(current || 'skipped');
-    // Past the end → erase, which PTO turns back into Skip.
+    // Past the end → erase, which reads as Skip again.
     return at === PTO_CYCLE_ORDER.length - 1 ? null : PTO_CYCLE_ORDER[Math.max(at, 0) + 1];
   }
   const i = CYCLE_ORDER.indexOf(current || '');
