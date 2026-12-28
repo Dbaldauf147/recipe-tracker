@@ -244,6 +244,7 @@
 .tooltipRow { display: flex; align-items: center; gap: 0.4rem; }
 .tooltipVal { margin-left: auto; padding-left: 0.8rem; font-variant-numeric: tabular-nums; }
 
+.trendSwatch { display: inline-block; width: 14px; height: 2px; background: var(--color-text); flex: none; }
 .swatch {
   display: inline-block;
   width: 10px;

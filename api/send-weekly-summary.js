@@ -14,6 +14,7 @@
 // sends this automatically) or `?secret=`. The POST path takes a user's ID
 // token in the same header instead.
 
+/* global process */
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
@@ -25,8 +26,9 @@ import {
   lastCompleteWeek, previousWeek, summarizeWeek, isEmptyWeek, renderWeeklySummary, shiftKey,
   TREND_WEEKS,
   trendMonthWeeks,
-  claudeAsksForWeek,
+  claudeAsksForWeek, deploymentsForWeek, deploymentsFrom,
 } from '../lib/weeklySummary.js';
+import { listDeployments, VERCEL_TEAM } from '../lib/vercelDeployments.js';
 import { summarizeUsageWeek } from '../lib/screenTime.js';
 import { WINDOW_DAYS } from '../src/utils/exerciseProgress.js';
 import { summarizeUserGrowth, monthYear, activeUserListIn, newUsersIn } from '../lib/adminGrowth.js';
@@ -245,6 +247,25 @@ async function loadClaudeAsks(uid, week, prior, today) {
 }
 
 /**
+ * The owner's Vercel deployments for the week. Null (no section) until
+ * DEPLOYMENTS_TOKEN is set; a failed read says so in the section.
+ */
+async function loadDeployments(week, prior) {
+  const token = process.env.DEPLOYMENTS_TOKEN;
+  if (!token) return null;
+  try {
+    // A day early in UTC; deploymentsForWeek counts by New York day.
+    const since = Date.parse(`${deploymentsFrom(prior)}T00:00:00Z`);
+    const list = await listDeployments({ token, team: VERCEL_TEAM, since });
+    const dayOf = at => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York' }).format(at);
+    return deploymentsForWeek(list.map(d => ({ day: dayOf(d.at), repo: d.repo })), week, prior);
+  } catch (err) {
+    console.error('[send-weekly-summary] deployments read failed', err);
+    return { error: true };
+  }
+}
+
+/**
  * The week's Instagram time against the 90 days before it, from the account's
  * own tracking. Null (no section) when it was never tracked or the read failed.
  */
@@ -334,6 +355,7 @@ async function buildEmail(uid, userData, todayKey, { force = false } = {}) {
     adminNewUsers: growth?.newUsers ?? null,
     recipeStages: isOwner ? await loadRecipeStages(uid, userData, recipes) : null,
     claudeAsks: isOwner ? await loadClaudeAsks(uid, week, prior, todayKey) : null,
+    deployments: isOwner ? await loadDeployments(week, prior) : null,
     instagram: await loadInstagramWeek(uid, week),
     adjustmentsDue: adjustmentsDueFrom(recipes, data.dailyLog, week),
   });
