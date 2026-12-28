@@ -48,9 +48,10 @@ function askText(content) {
 }
 
 function projectName(cwd, folder) {
-  const parts = String(cwd || '').split(/[\\/]+/).filter(Boolean);
+  // A git worktree (PrepDay/.claude/worktrees/some-name) counts as its repo.
+  const parts = String(cwd || '').replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, '').split(/[\\/]+/).filter(Boolean);
   if (parts.length) return parts[parts.length - 1];
-  return String(folder || '').split('-').filter(Boolean).pop() || 'unknown';
+  return String(folder || '').replace(/--claude-worktrees-.*$/, '').split('-').filter(Boolean).pop() || 'unknown';
 }
 
 /** The asks in one transcript → [{ id, at, project }]. */

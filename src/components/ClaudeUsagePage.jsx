@@ -1,17 +1,22 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from 'recharts';
 import { db } from '../firebase';
 import {
   FAMILIES, FAMILY_LABELS, parseTranscript, aggregateRecords, mergeRows, sanitizeRows,
   totals, groupBy, costByFamily, lastNDays, dailySeries, monthlySeries, budgetPlan, usageInsights,
   parseAsks, aggregateAsks, mergeAsks, sanitizeAsks, askSeries, askTotals, combineAsks, loggedAsks, loggedThrough,
+  asksByProject, withProjects,
   localDay, addDays, modelFamily, money, pct, compactTokens,
 } from '../utils/claudeUsage';
 import styles from './ClaudeUsagePage.module.css';
 
 // Fixed family → hue mapping (categorical slots, never re-assigned by rank).
 const FAMILY_COLORS = { fable: '#f2a600', opus: '#257de0', sonnet: '#f47230', haiku: '#00b894', other: '#9aa5b1' };
+// Projects take these in order of all-time asks, so changing the range or the
+// project filter never repaints them. Any beyond these share the "Other" grey.
+const PROJECT_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2'];
+const OTHER_COLOR = '#9aa5b1';
 const SOURCE_KEY = 'claude-usage-source';
 const RANGES = [
   { key: 30, label: '30 days' },
@@ -37,6 +42,10 @@ function writeSourceName(v) {
 }
 
 const shortDay = d => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const heardAt = (at, today) => {
+  const day = localDay(at);
+  return day === today ? `today, ${new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}` : shortDay(day);
+};
 const shortMonth = m => {
   const d = new Date(`${m}-15T12:00:00`);
   return `${d.toLocaleDateString('en-US', { month: 'short' })} ’${String(d.getFullYear()).slice(2)}`;
@@ -60,12 +69,19 @@ function CostTooltip({ active, payload, label, labelFormat }) {
   );
 }
 
-function AskTooltip({ active, payload }) {
+function AskTooltip({ active, payload, colorOf }) {
   const d = active && payload?.[0]?.payload;
   if (!d || d.asks === null) return null;
   return (
     <div className={styles.tooltip}>
       <div className={styles.tooltipTitle}>{shortDay(d.day)} · {d.asks} ask{d.asks === 1 ? '' : 's'}</div>
+      {d.projects.map(p => (
+        <div key={p.project} className={styles.tooltipRow}>
+          <span className={styles.swatch} style={{ background: colorOf(p.project) }} />
+          <span>{p.project}</span>
+          <span className={styles.tooltipVal}>{p.count}</span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -85,28 +101,35 @@ export function ClaudeUsagePage({ user, onClose }) {
   const fileInput = useRef(null);
   const today = localDay(new Date().toISOString());
 
+  // Both listeners stay open, so an ask logged or an import made anywhere shows
+  // up here without a reload.
   useEffect(() => {
     if (!user?.uid) return;
-    let cancelled = false;
-    getDoc(usageDoc(user.uid)).then(snap => {
-      if (cancelled) return;
+    let budget = null;
+    return onSnapshot(usageDoc(user.uid), snap => {
       const d = snap.exists() ? snap.data() : {};
       const next = { rows: sanitizeRows(d.rows || []), asks: sanitizeAsks(d.asks), asksThrough: d.asksThrough || {}, sources: d.sources || {}, budget: Number(d.budget) || 50 };
       setData(next);
-      setBudgetDraft(String(next.budget));
-    }).catch(err => {
-      if (!cancelled) { setLoadError(err.message || 'Could not load usage.'); setData({ rows: [], asks: [], asksThrough: {}, sources: {}, budget: 50 }); }
+      // Only when it changed: an unrelated update must not undo what is being typed.
+      if (next.budget !== budget) setBudgetDraft(String(next.budget));
+      budget = next.budget;
+    }, err => {
+      setLoadError(err.message || 'Could not load usage.');
+      setData(d => d || { rows: [], asks: [], asksThrough: {}, sources: {}, budget: 50 });
     });
-    return () => { cancelled = true; };
   }, [user?.uid]);
 
   useEffect(() => {
     if (!user?.uid) return;
-    let cancelled = false;
-    Promise.all([getDoc(askLogDoc(user.uid)), getDocs(collection(db, 'users', user.uid, 'claudeAsks'))]).then(([meta, months]) => {
-      if (!cancelled) setLog({ ...(meta.exists() ? meta.data() : {}), asks: loggedAsks(months.docs.map(d => d.data())) });
-    }).catch(err => { if (!cancelled) setLoadError(err.message || 'Could not load logged asks.'); });
-    return () => { cancelled = true; };
+    let meta = null;
+    let asks = null;
+    const show = () => { if (meta && asks) setLog({ ...meta, asks }); };
+    const fail = err => setLoadError(err.message || 'Could not load logged asks.');
+    const stops = [
+      onSnapshot(askLogDoc(user.uid), snap => { meta = snap.exists() ? snap.data() : {}; show(); }, fail),
+      onSnapshot(collection(db, 'users', user.uid, 'claudeAsks'), snap => { asks = loggedAsks(snap.docs.map(d => d.data())); show(); }, fail),
+    ];
+    return () => stops.forEach(stop => stop());
   }, [user?.uid]);
 
   async function createKey() {
@@ -219,9 +242,17 @@ export function ClaudeUsagePage({ user, onClose }) {
     const mine = list => (project === 'all' ? list : list.filter(x => x.project === project));
     const days = dailySeries([], addDays(today, -(range - 1)), today).map(d => d.day);
     const through = [...Object.values(data?.asksThrough || {}), loggedThrough(log?.lastAt, today)].filter(Boolean).sort().pop() || null;
-    const asks = combineAsks(data?.asks, log?.asks);
-    const series = askSeries({ asks: mine(asks), rows: mine(allRows), through }, days);
-    return { series, through, ...askTotals(series) };
+    const all = combineAsks(data?.asks, log?.asks);
+    const asks = mine(all);
+    const series = withProjects(askSeries({ asks, rows: mine(allRows), through }, days), asks);
+    const colors = new Map(asksByProject(all).slice(0, PROJECT_COLORS.length).map((p, i) => [p.project, PROJECT_COLORS[i]]));
+    const byProject = asksByProject(asks.filter(a => a.day >= days[0] && a.day <= today));
+    const named = [...colors.keys()].filter(p => byProject.some(b => b.project === p));
+    const rest = byProject.filter(b => !colors.has(b.project)).map(b => b.project);
+    const countIn = (d, names) => (d.asks === null ? null : d.projects.reduce((s, p) => s + (names.includes(p.project) ? p.count : 0), 0));
+    const stacks = named.map(p => ({ name: p, color: colors.get(p), value: d => countIn(d, [p]) }));
+    if (rest.length) stacks.push({ name: rest.length === 1 ? rest[0] : `Other (${rest.length})`, color: OTHER_COLOR, value: d => countIn(d, rest) });
+    return { series, through, stacks, byProject, colorOf: p => colors.get(p) || OTHER_COLOR, ...askTotals(series) };
   }, [data, log, allRows, project, range, today]);
 
   const view = useMemo(() => {
@@ -247,6 +278,18 @@ export function ClaudeUsagePage({ user, onClose }) {
     };
   }, [rows, range, today, data?.budget]);
 
+  // The project table lists every project with usage or asks in the range: ones
+  // known only from the ask log have no imported cost yet.
+  const projectGroups = useMemo(() => {
+    const asks = new Map(askView.byProject.map(p => [p.project, p.count]));
+    const known = new Set(view.byProject.map(g => g.key));
+    return [
+      ...view.byProject.map(g => ({ ...g, asks: asks.get(g.key) || 0 })),
+      ...askView.byProject.filter(p => !known.has(p.project)).map(p => ({ key: p.project, asks: p.count, noUsage: true })),
+    ];
+  }, [askView, view]);
+
+  const lastImport = Object.values(data?.sources || {}).sort().pop();
   const budget = data?.budget || 50;
   const empty = data && allRows.length === 0 && !log?.asks?.length;
 
@@ -347,10 +390,13 @@ export function ClaudeUsagePage({ user, onClose }) {
                   <div className={styles.tileSub}>{money(view.t.costPerMsg)} each · {compactTokens(view.t.output)} output tokens</div>
                 </div>
               </div>
+              <p className={styles.note}>
+                Asks update live, as Claude finishes each turn. Cost, cache and messages only change when you import{lastImport ? `, last on ${shortDay(localDay(lastImport))}` : ''}.
+              </p>
 
               <section className={styles.card}>
-                <h2 className={styles.cardTitle}>Asks per day {askView.days > 0 && (
-                  <span className={styles.cardHint}>{askView.total.toLocaleString()} asks · {askView.perDay.toFixed(1)} a day</span>
+                <h2 className={styles.cardTitle}>Asks per day by project {askView.days > 0 && (
+                  <span className={styles.cardHint}>{askView.total.toLocaleString()} ask{askView.total === 1 ? '' : 's'} · {askView.perDay.toFixed(1)} a day</span>
                 )}</h2>
                 {askView.days > 0 ? (
                   <div className={styles.chart}>
@@ -359,10 +405,17 @@ export function ClaudeUsagePage({ user, onClose }) {
                         <CartesianGrid vertical={false} stroke="var(--color-border-light)" />
                         <XAxis dataKey="day" tickFormatter={shortDay} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} minTickGap={24} />
                         <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} width={44} />
-                        <Tooltip cursor={{ fill: 'var(--color-surface-alt)' }} content={<AskTooltip />} />
-                        <Bar dataKey="asks" fill="#257de0" isAnimationActive={false} />
+                        <Tooltip cursor={{ fill: 'var(--color-surface-alt)' }} content={<AskTooltip colorOf={askView.colorOf} />} />
+                        {askView.stacks.map(s => (
+                          <Bar key={s.name} name={s.name} dataKey={s.value} stackId="a" fill={s.color} isAnimationActive={false} />
+                        ))}
                       </BarChart>
                     </ResponsiveContainer>
+                    <ul className={styles.legend}>
+                      {askView.stacks.map(s => (
+                        <li key={s.name}><span className={styles.swatch} style={{ background: s.color }} />{s.name}</li>
+                      ))}
+                    </ul>
                   </div>
                 ) : <p className={styles.note}>No asks counted in this range yet. Set up automatic logging above, or import your transcripts again — earlier imports only kept token counts.</p>}
                 <p className={styles.note}>
@@ -449,7 +502,7 @@ export function ClaudeUsagePage({ user, onClose }) {
               <div className={styles.twoCol}>
                 <section className={styles.card}>
                   <h2 className={styles.cardTitle}>By project</h2>
-                  <UsageTable groups={view.byProject} total={view.t.cost} />
+                  <UsageTable groups={projectGroups} total={view.t.cost} swatch={g => askView.colorOf(g.key)} showAsks />
                 </section>
                 <section className={styles.card}>
                   <h2 className={styles.cardTitle}>By model</h2>
@@ -495,12 +548,13 @@ function CopyRow({ label, text }) {
 function AskLogger({ log, onCreateKey }) {
   if (!log) return null;
   const sources = Object.entries(log.sources || {}).sort();
+  const today = localDay(new Date().toISOString());
   return (
     <section className={styles.card}>
       <h2 className={styles.cardTitle}>Automatic ask logging</h2>
       {sources.length > 0 ? (
         <p className={styles.note}>
-          On. Last heard from {sources.map(([name, at]) => `${name} (${shortDay(localDay(at))})`).join(', ')}.
+          On. Last heard from {sources.map(([name, at]) => `${name} (${heardAt(at, today)})`).join(', ')}.
         </p>
       ) : (
         <p className={styles.note}>Counts each ask as you make it, on your computers and in cloud sessions, so there is nothing to import. It sends the time and project name, never what you typed.</p>
@@ -523,12 +577,12 @@ function AskLogger({ log, onCreateKey }) {
   );
 }
 
-function UsageTable({ groups, total, swatch }) {
+function UsageTable({ groups, total, swatch, showAsks }) {
   if (!groups.length) return <p className={styles.note}>No usage in this range.</p>;
   return (
     <table className={styles.table}>
       <thead>
-        <tr><th>Name</th><th>Cost</th><th>Share</th><th>Msgs</th><th>Cache</th></tr>
+        <tr><th>Name</th>{showAsks && <th>Asks</th>}<th>Cost</th><th>Share</th><th>Msgs</th><th>Cache</th></tr>
       </thead>
       <tbody>
         {groups.map(g => (
@@ -537,10 +591,11 @@ function UsageTable({ groups, total, swatch }) {
               {swatch && <span className={styles.swatch} style={{ background: swatch(g) }} />}
               {g.key}
             </td>
-            <td>{money(g.cost)}</td>
-            <td>{pct(total ? g.cost / total : 0)}</td>
-            <td>{g.msgs.toLocaleString()}</td>
-            <td>{pct(g.cacheHitRate)}</td>
+            {showAsks && <td>{g.asks.toLocaleString()}</td>}
+            <td>{g.noUsage ? '–' : money(g.cost)}</td>
+            <td>{g.noUsage ? '–' : pct(total ? g.cost / total : 0)}</td>
+            <td>{g.noUsage ? '–' : g.msgs.toLocaleString()}</td>
+            <td>{g.noUsage ? '–' : pct(g.cacheHitRate)}</td>
           </tr>
         ))}
       </tbody>
