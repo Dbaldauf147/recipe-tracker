@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { saveField, loadUserData, saveDailyLogToFirestore, saveRecipesToFirestore, listDailyLogRecoveryPoints, previewDailyLogMerge, mergeRestoreDailyLog, normalizeDailyLog, previewDailyLogMergeMap, mergeRestoreDailyLogMap } from '../utils/firestoreSync';
 import { loadHabitLog, saveHabitLog, loadHabitLogAuto, saveHabitLogAuto } from '../utils/habitLogYears';
+import { ScreenTimeCard } from './ScreenTimeCard';
 import styles from './AccountSettings.module.css';
 
 // User-doc fields included in a full backup / restore (the big blobs —
@@ -464,6 +465,13 @@ export function AccountSettings({ user, onClose }) {
           </div>
         </div>
       </div>
+
+      {user?.uid && (
+        <div className={styles.section}>
+          <h3 className={styles.sectionTitle}>Instagram Usage</h3>
+          <ScreenTimeCard uid={user.uid} />
+        </div>
+      )}
 
       <div className={styles.section}>
         <h3 className={styles.sectionTitle}>Account</h3>
