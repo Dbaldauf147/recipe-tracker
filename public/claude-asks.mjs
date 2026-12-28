@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Logs how many asks you make to Claude Code, for Prep Day's Claude Usage page
+ * Logs the asks you make to Claude Code and the tokens they use, for Prep Day's Claude Usage page
  * and weekly email.
  *
  *   node claude-asks.mjs install           on a computer (asks for your logging key)
@@ -10,21 +10,22 @@
  *
  * `install` copies this file into ~/.claude and adds a hook that runs it when
  * Claude finishes a turn. What it sends for each ask: a one-way fingerprint
- * (so nothing is counted twice), the time, and the project folder's name; plus
- * this machine's name. Never what you typed.
+ * (so nothing is counted twice), the time, and the project folder's name. For
+ * each reply: the same, plus the model, effort level and token counts. And this
+ * machine's name. Never what you typed or what Claude wrote.
  *
  * In a cloud environment no key is stored here: the environment's network
  * secret for www.prep-day.com adds it to the request.
  *
  * Served as a static file and run on its own, so it can't import from src/.
- * readAsks must agree with parseAsks in src/utils/claudeUsage.js — a test holds
- * them together.
+ * readAsks and readUsage must agree with parseAsks and parseTranscript in
+ * src/utils/claudeUsage.js — a test holds them together.
  */
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -32,10 +33,12 @@ const URL_ = process.env.PREP_DAY_ASKS_URL || 'https://www.prep-day.com/api/clau
 const DIR = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
 const SCRIPT = join(DIR, 'prep-day-asks.mjs');
 const KEY_FILE = join(DIR, 'prep-day-asks.json');
+const SENT_DIR = join(DIR, 'prep-day-sent'); // per session, how far its usage has been sent
 const SETTINGS = join(DIR, 'settings.json');
 const EVENTS = ['Stop', 'SessionEnd'];
 const HOOK_DAYS = 7; // a turn re-sends the last week, which covers time offline
 const BATCH = 500;
+const OVERLAP = 10 * 60000; // re-send a little, for subagent lines written late
 
 const NOT_AN_ASK = /^\s*(<(command-name|local-command-[a-z]+|bash-(input|stdout|stderr)|task-notification|system-reminder|cross-session-message|teammate-message)\b|\[Request interrupted)/;
 
@@ -80,14 +83,43 @@ export function readAsks(text, { folder = '', seen = new Set() } = {}) {
   return out;
 }
 
+/** The API messages in one transcript, one entry each however many lines they span. */
+export function readUsage(text, { folder = '', seen = new Set() } = {}) {
+  const out = [];
+  for (const line of String(text).split('\n')) {
+    if (!line || !line.includes('"usage"')) continue;
+    let d;
+    try { d = JSON.parse(line); } catch { continue; }
+    const msg = d?.message;
+    const u = msg?.usage;
+    if (d?.type !== 'assistant' || !u || !msg.model || msg.model === '<synthetic>') continue;
+    const key = `${msg.id || d.uuid}|${d.requestId || ''}`;
+    if (seen.has(key) || Number.isNaN(Date.parse(d.timestamp))) continue;
+    seen.add(key);
+    const w = u.cache_creation;
+    out.push({
+      id: createHash('sha256').update(key).digest('hex').slice(0, 16),
+      at: d.timestamp,
+      project: projectName(d.cwd, folder),
+      model: msg.model,
+      effort: d.effort || '',
+      sub: !!d.isSidechain,
+      fast: u.speed === 'fast',
+      tokens: [u.input_tokens || 0, u.output_tokens || 0, u.cache_read_input_tokens || 0,
+        w ? w.ephemeral_5m_input_tokens || 0 : u.cache_creation_input_tokens || 0, w?.ephemeral_1h_input_tokens || 0],
+    });
+  }
+  return out;
+}
+
 const isCloud = () => process.env.CLAUDE_CODE_REMOTE === 'true';
 
 function savedKey() {
   try { return JSON.parse(readFileSync(KEY_FILE, 'utf8')).key || ''; } catch { return ''; }
 }
 
-async function post(asks, key) {
-  const body = JSON.stringify({ source: isCloud() ? 'Cloud' : hostname(), asks });
+async function post(asks, usage, key) {
+  const body = JSON.stringify({ source: isCloud() ? 'Cloud' : hostname(), asks, usage });
   if (process.env.HTTPS_PROXY || process.env.https_proxy) {
     // Node's fetch ignores the proxy variables; curl honours them. Everything
     // goes in on stdin so the key never shows in the process list.
@@ -108,6 +140,13 @@ async function post(asks, key) {
   if (!res.ok) throw new Error(`Prep Day answered ${res.status}`);
 }
 
+/** Sends everything in batches. An empty send still checks the key. */
+async function postAll(asks, usage, key) {
+  for (let i = 0; i === 0 || i < Math.max(asks.length, usage.length); i += BATCH) {
+    await post(asks.slice(i, i + BATCH), usage.slice(i, i + BATCH), key);
+  }
+}
+
 function* transcripts(dir) {
   if (!existsSync(dir)) return;
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -121,11 +160,14 @@ async function sync(key) {
   const root = join(DIR, 'projects');
   const seen = new Set();
   const asks = [];
+  const usage = [];
   for (const f of transcripts(root)) {
-    asks.push(...readAsks(readFileSync(f, 'utf8'), { folder: relative(root, f).split(sep)[0], seen }));
+    const text = readFileSync(f, 'utf8');
+    const folder = relative(root, f).split(sep)[0];
+    asks.push(...readAsks(text, { folder, seen }));
+    usage.push(...readUsage(text, { folder, seen }));
   }
-  // An empty send still checks the key.
-  for (let i = 0; i === 0 || i < asks.length; i += BATCH) await post(asks.slice(i, i + BATCH), key);
+  await postAll(asks, usage, key);
   return asks.length;
 }
 
@@ -189,7 +231,7 @@ async function install(cloud) {
   const self = realpathSync(fileURLToPath(import.meta.url));
   if (!existsSync(SCRIPT) || realpathSync(SCRIPT) !== self) copyFileSync(self, SCRIPT);
   editSettings(s => withHook(s, hookCommand()));
-  console.log('Installed. New Claude Code sessions log their asks to Prep Day.');
+  console.log('Installed. New Claude Code sessions log their asks and token use to Prep Day.');
 }
 
 async function hook() {
@@ -198,9 +240,28 @@ async function hook() {
   const { transcript_path: path } = JSON.parse(raw);
   if (!path || !existsSync(path)) return;
   const since = Date.now() - HOOK_DAYS * 86400000;
-  const asks = readAsks(readFileSync(path, 'utf8'), { folder: dirname(path).split(/[\\/]/).pop() })
-    .filter(a => Date.parse(a.at) >= since).slice(-BATCH);
-  if (asks.length) await post(asks, savedKey());
+  const folder = basename(dirname(path));
+  const text = readFileSync(path, 'utf8');
+  const asks = readAsks(text, { folder }).filter(a => Date.parse(a.at) >= since).slice(-BATCH);
+
+  // A long session holds thousands of replies, so only those since the last
+  // successful send go out. Prep Day skips any it has already counted.
+  const mark = join(SENT_DIR, basename(path));
+  let sent = 0;
+  try { sent = Number(readFileSync(mark, 'utf8')) || 0; } catch { /* first send of this session */ }
+  const seen = new Set();
+  const usage = [text, ...[...transcripts(join(path.replace(/\.jsonl$/, ''), 'subagents'))].map(f => readFileSync(f, 'utf8'))]
+    .flatMap(t => readUsage(t, { folder, seen }))
+    .filter(u => Date.parse(u.at) >= Math.max(since, sent - OVERLAP));
+  if (!asks.length && !usage.length) return;
+  await postAll(asks, usage, savedKey());
+
+  mkdirSync(SENT_DIR, { recursive: true });
+  writeFileSync(mark, String(usage.reduce((max, u) => Math.max(max, Date.parse(u.at)), sent)));
+  for (const f of readdirSync(SENT_DIR)) {
+    const p = join(SENT_DIR, f);
+    if (statSync(p).mtimeMs < since - 30 * 86400000) rmSync(p, { force: true });
+  }
 }
 
 async function main([cmd, flag]) {
@@ -214,7 +275,7 @@ async function main([cmd, flag]) {
     else if (cmd === 'sync') console.log(`Sent ${await sync(savedKey())} asks.`);
     else if (cmd === 'uninstall') {
       if (existsSync(SETTINGS)) editSettings(withoutHook);
-      for (const f of [KEY_FILE, SCRIPT]) rmSync(f, { force: true });
+      for (const f of [KEY_FILE, SCRIPT, SENT_DIR]) rmSync(f, { force: true, recursive: true });
       console.log('Removed.');
     } else console.log('Usage: node claude-asks.mjs install [--cloud] | sync | uninstall');
   } catch (err) {

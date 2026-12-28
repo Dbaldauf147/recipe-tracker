@@ -29,6 +29,7 @@ const PRICES = [
   ['claude-fable-5', 10, 50],
   ['claude-mythos-5', 10, 50],
   ['claude-mythos', 10, 50],
+  ['claude-opus-5-6', 4, 20, 0.2],
   ['claude-opus-5-5', 4, 20, 0.2],
   ['claude-opus-5', 5, 25],
   ['claude-opus-4-8', 5, 25],
@@ -37,6 +38,7 @@ const PRICES = [
   ['claude-opus-4-5', 5, 25],
   ['claude-opus-4', 15, 75],
   ['claude-3-opus', 15, 75],
+  ['claude-sonnet-5-6', 2, 10, 0.1],
   ['claude-sonnet-5-5', 2, 10, 0.1],
   ['claude-sonnet-5', 2, 10],
   ['claude-sonnet-4', 3, 15],
@@ -208,6 +210,37 @@ export function mergeRows(existing, incoming) {
   const covered = new Set(incoming.map(r => `${r.source}|${r.day}`));
   const kept = (existing || []).filter(r => !covered.has(`${r.source}|${r.day}`));
   return [...kept, ...incoming].sort((a, b) => a.day.localeCompare(b.day) || rowKey(a).localeCompare(rowKey(b)));
+}
+
+/** Rows added together where `keyOf` matches, effort counts included. */
+export function sumRows(rows, keyOf = rowKey) {
+  const out = new Map();
+  for (const r of rows || []) {
+    const e = out.get(keyOf(r));
+    if (!e) { out.set(keyOf(r), { ...r, effort: { ...r.effort } }); continue; }
+    addInto(e, r);
+    e.cost = round6(e.cost);
+    for (const [k, n] of Object.entries(r.effort || {})) e.effort[k] = (e.effort[k] || 0) + n;
+  }
+  return [...out.values()];
+}
+
+/** Stored month docs of the automatic log ({ rows: "<JSON>" }) → usage rows. */
+export function loggedRows(docs) {
+  return (docs || []).flatMap(d => {
+    try { return sanitizeRows(JSON.parse(d?.rows || '[]')); } catch { return []; }
+  });
+}
+
+/**
+ * Imported and automatically logged usage as one list. Both can hold the same
+ * messages, so a day, project and model takes the fuller of the two, never the sum.
+ */
+export function combineRows(imported, logged) {
+  const key = r => `${r.day}|${r.project}|${r.model}`;
+  const out = new Map(sumRows(imported, key).map(r => [key(r), r]));
+  for (const r of sumRows(logged, key)) if (!(out.get(key(r))?.msgs > r.msgs)) out.set(key(r), r);
+  return [...out.values()];
 }
 
 /** Validate rows coming from an exported JSON file. */

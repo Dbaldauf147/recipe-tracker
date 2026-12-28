@@ -6,7 +6,7 @@ import {
   FAMILIES, FAMILY_LABELS, parseTranscript, aggregateRecords, mergeRows, sanitizeRows,
   totals, groupBy, costByFamily, lastNDays, dailySeries, monthlySeries, budgetPlan, usageInsights,
   parseAsks, aggregateAsks, mergeAsks, sanitizeAsks, askSeries, askTotals, combineAsks, loggedAsks, loggedThrough,
-  asksByProject, withProjects,
+  asksByProject, withProjects, combineRows, loggedRows,
   localDay, addDays, modelFamily, money, pct, compactTokens,
 } from '../utils/claudeUsage';
 import styles from './ClaudeUsagePage.module.css';
@@ -88,7 +88,7 @@ function AskTooltip({ active, payload, colorOf }) {
 
 export function ClaudeUsagePage({ user, onClose }) {
   const [data, setData] = useState(null); // { rows, asks, asksThrough, sources, budget }
-  const [log, setLog] = useState(null); // { key, lastAt, sources, asks } — the automatic log
+  const [log, setLog] = useState(null); // { key, lastAt, sources, usageSources, asks, rows } — the automatic log
   const [loadError, setLoadError] = useState('');
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
@@ -101,7 +101,7 @@ export function ClaudeUsagePage({ user, onClose }) {
   const fileInput = useRef(null);
   const today = localDay(new Date().toISOString());
 
-  // Both listeners stay open, so an ask logged or an import made anywhere shows
+  // These listeners stay open, so an ask logged or an import made anywhere shows
   // up here without a reload.
   useEffect(() => {
     if (!user?.uid) return;
@@ -123,11 +123,13 @@ export function ClaudeUsagePage({ user, onClose }) {
     if (!user?.uid) return;
     let meta = null;
     let asks = null;
-    const show = () => { if (meta && asks) setLog({ ...meta, asks }); };
+    let rows = null;
+    const show = () => { if (meta && asks && rows) setLog({ ...meta, asks, rows }); };
     const fail = err => setLoadError(err.message || 'Could not load logged asks.');
     const stops = [
       onSnapshot(askLogDoc(user.uid), snap => { meta = snap.exists() ? snap.data() : {}; show(); }, fail),
       onSnapshot(collection(db, 'users', user.uid, 'claudeAsks'), snap => { asks = loggedAsks(snap.docs.map(d => d.data())); show(); }, fail),
+      onSnapshot(collection(db, 'users', user.uid, 'claudeUsageLog'), snap => { rows = loggedRows(snap.docs.map(d => d.data())); show(); }, fail),
     ];
     return () => stops.forEach(stop => stop());
   }, [user?.uid]);
@@ -234,7 +236,7 @@ export function ClaudeUsagePage({ user, onClose }) {
     });
   }
 
-  const allRows = useMemo(() => data?.rows || [], [data]);
+  const allRows = useMemo(() => combineRows(data?.rows, log?.rows), [data, log]);
   const projects = useMemo(() => [...new Set([...groupBy(allRows, r => r.project).map(g => g.key), ...(log?.asks || []).map(a => a.project)])], [allRows, log]);
   const rows = useMemo(() => (project === 'all' ? allRows : allRows.filter(r => r.project === project)), [allRows, project]);
 
@@ -244,7 +246,7 @@ export function ClaudeUsagePage({ user, onClose }) {
     const through = [...Object.values(data?.asksThrough || {}), loggedThrough(log?.lastAt, today)].filter(Boolean).sort().pop() || null;
     const all = combineAsks(data?.asks, log?.asks);
     const asks = mine(all);
-    const series = withProjects(askSeries({ asks, rows: mine(allRows), through }, days), asks);
+    const series = withProjects(askSeries({ asks, rows: mine(data?.rows || []), through }, days), asks);
     const colors = new Map(asksByProject(all).slice(0, PROJECT_COLORS.length).map((p, i) => [p.project, PROJECT_COLORS[i]]));
     const byProject = asksByProject(asks.filter(a => a.day >= days[0] && a.day <= today));
     const named = [...colors.keys()].filter(p => byProject.some(b => b.project === p));
@@ -253,7 +255,7 @@ export function ClaudeUsagePage({ user, onClose }) {
     const stacks = named.map(p => ({ name: p, color: colors.get(p), value: d => countIn(d, [p]) }));
     if (rest.length) stacks.push({ name: rest.length === 1 ? rest[0] : `Other (${rest.length})`, color: OTHER_COLOR, value: d => countIn(d, rest) });
     return { series, through, stacks, byProject, colorOf: p => colors.get(p) || OTHER_COLOR, ...askTotals(series) };
-  }, [data, log, allRows, project, range, today]);
+  }, [data, log, project, range, today]);
 
   const view = useMemo(() => {
     const from = addDays(today, -(range - 1));
@@ -279,7 +281,7 @@ export function ClaudeUsagePage({ user, onClose }) {
   }, [rows, range, today, data?.budget]);
 
   // The project table lists every project with usage or asks in the range: ones
-  // known only from the ask log have no imported cost yet.
+  // known only from the ask log have no cost recorded yet.
   const projectGroups = useMemo(() => {
     const asks = new Map(askView.byProject.map(p => [p.project, p.count]));
     const known = new Set(view.byProject.map(g => g.key));
@@ -391,7 +393,9 @@ export function ClaudeUsagePage({ user, onClose }) {
                 </div>
               </div>
               <p className={styles.note}>
-                Asks update live, as Claude finishes each turn. Cost, cache and messages only change when you import{lastImport ? `, last on ${shortDay(localDay(lastImport))}` : ''}.
+                {Object.keys(log?.usageSources || {}).length > 0
+                  ? 'Updates live, as Claude finishes each turn on a computer or cloud environment with logging set up.'
+                  : `Asks update live, as Claude finishes each turn. Cost, cache and messages only change when you import${lastImport ? `, last on ${shortDay(localDay(lastImport))}` : ''}. To make them live too, run the install command above again.`}
               </p>
 
               <section className={styles.card}>
@@ -549,15 +553,21 @@ function AskLogger({ log, onCreateKey }) {
   if (!log) return null;
   const sources = Object.entries(log.sources || {}).sort();
   const today = localDay(new Date().toISOString());
+  const asksOnly = sources.map(([name]) => name).filter(name => !log.usageSources?.[name]);
   return (
     <section className={styles.card}>
-      <h2 className={styles.cardTitle}>Automatic ask logging</h2>
+      <h2 className={styles.cardTitle}>Automatic logging</h2>
       {sources.length > 0 ? (
         <p className={styles.note}>
           On. Last heard from {sources.map(([name, at]) => `${name} (${heardAt(at, today)})`).join(', ')}.
         </p>
       ) : (
-        <p className={styles.note}>Counts each ask as you make it, on your computers and in cloud sessions, so there is nothing to import. It sends the time and project name, never what you typed.</p>
+        <p className={styles.note}>Counts asks, tokens and cost as you work, on your computers and in cloud sessions, so there is nothing to import. It sends times, project names, models and token counts, never what you typed or what Claude wrote.</p>
+      )}
+      {asksOnly.length > 0 && (
+        <p className={styles.note}>
+          <strong>{asksOnly.join(', ')}</strong> {asksOnly.length === 1 ? 'sends' : 'send'} asks but not cost yet. Run the install command below there again to add it; your key is remembered.
+        </p>
       )}
       {!log.key ? (
         <button className={styles.primaryBtn} onClick={onCreateKey}>Create logging key</button>
@@ -565,7 +575,7 @@ function AskLogger({ log, onCreateKey }) {
         <details className={styles.help} open={sources.length === 0}>
           <summary>Set up a computer or cloud environment</summary>
           <CopyRow label="Your logging key — keep it private" text={log.key} />
-          <p><strong>On a computer</strong> (needs Node.js): run this in a terminal and paste the key when asked. It also sends the asks still on that computer, about the last 30 days.</p>
+          <p><strong>On a computer</strong> (needs Node.js): run this in a terminal and paste the key when asked. It also sends the history still on that computer, about the last 30 days.</p>
           <CopyRow label="Mac or Linux" text={INSTALL} />
           <CopyRow label="Windows PowerShell" text={INSTALL_WIN} />
           <p><strong>For cloud sessions</strong>, in each environment's settings: allow the host <code>www.prep-day.com</code>, add the key as a network secret for it (header <code>Authorization</code>, prefix <code>Bearer</code>), and add this to the setup script. Sessions started after that are counted.</p>
