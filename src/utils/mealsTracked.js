@@ -14,6 +14,20 @@ export const MAIN_MEALS = ['breakfast', 'lunch', 'dinner'];
 /** Default when the user has never set a target. */
 export const DEFAULT_MEALS_TRACKED_PCT = 50;
 
+/** The main meals accounted for on ONE day, in meal order. */
+export function accountedMeals(day) {
+  // A day marked "not tracked" counts as fully accounted for — you decided
+  // about it, which is what the metric measures.
+  if (day?.daySkipped) return [...MAIN_MEALS];
+  const has = new Set();
+  for (const e of Array.isArray(day?.entries) ? day.entries : []) has.add(e?.mealSlot);
+  for (const s of Array.isArray(day?.skippedMeals) ? day.skippedMeals : []) has.add(s);
+  // Deciding a meal is "eating out" accounts for that slot (like a skip), so it
+  // doesn't count against the tracked %.
+  for (const s of Array.isArray(day?.eatingOutMeals) ? day.eatingOutMeals : []) has.add(s);
+  return MAIN_MEALS.filter(s => has.has(s));
+}
+
 /**
  * Main-meal slots accounted for on ONE day, plus meals eaten out that day.
  * @param {object|null|undefined} day a dailyLog day entry
@@ -26,17 +40,7 @@ export function mealStatsForDay(day) {
   // Ate out = logged eating-out entries + planned "eating out" grid marks.
   for (const e of entries) if (e?.eatingOut) ateOut += 1;
   for (const s of eatOutMarks) if (MAIN_MEALS.includes(s)) ateOut += 1;
-  // A day marked "not tracked" counts as fully accounted for — you decided
-  // about it, which is what the metric measures.
-  if (day?.daySkipped) return { tracked: MAIN_MEALS.length, ateOut };
-  const skipped = Array.isArray(day?.skippedMeals) ? day.skippedMeals : [];
-  const accounted = new Set();
-  for (const e of entries) if (MAIN_MEALS.includes(e.mealSlot)) accounted.add(e.mealSlot);
-  for (const s of skipped) if (MAIN_MEALS.includes(s)) accounted.add(s);
-  // Deciding a meal is "eating out" accounts for that slot (like a skip), so it
-  // doesn't count against the tracked %.
-  for (const s of eatOutMarks) if (MAIN_MEALS.includes(s)) accounted.add(s);
-  return { tracked: accounted.size, ateOut };
+  return { tracked: accountedMeals(day).length, ateOut };
 }
 
 /**

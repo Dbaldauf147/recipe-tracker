@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { weeklyMealsCells, weeklyMealsMissMark, mealsPlannedGoal, plannedWindow } from './weeklyMealsMiss.js';
+import { weeklyMealsCells, weeklyMealsMissMark, mealsPlannedGoal, plannedWindow, plannedWeekView } from './weeklyMealsMiss.js';
 import { diffCells, applyCells } from './habitLogKeys.js';
 import { weekKeyOfDate } from '../../api/_data/habitPeriods.js';
 
@@ -98,4 +98,26 @@ test('the percentage and the miss mark can be changed', () => {
   assert.equal(weeklyMealsMissMark({}), 'missed');
   assert.deepEqual(run({ ...both(), rule: { ...rule, elseMark: 'skipped' } }), [[LAST, 'skipped']]);
   assert.deepEqual(run({ ...both(), rule: { ...rule, elseMark: '' } }), []);
+});
+
+test('the popup view: which days count, their meals, and what is still needed', () => {
+  const view = (over = {}) => plannedWeekView({ rule, habit, dailyLog: {}, todayKey: DUE, weekKeyOf: weekKeyOfDate, ...over });
+  const v = view({ dailyLog: { ...plan('2026-12-21', 5), '2026-12-23': { daySkipped: true }, '2026-12-24': { eatingOutMeals: ['dinner'], skippedMeals: ['lunch'] } } });
+  assert.equal(v.cells.length, 14);
+  assert.deepEqual(v.cells.filter(c => c.inWindow).map(c => c.date), v.days);
+  assert.deepEqual(v.cells.filter(c => c.isDue).map(c => c.date), [DUE]);
+  assert.deepEqual(v.cells.slice(1, 5).map(c => c.meals.length), [3, 2, 3, 2]);
+  assert.deepEqual([v.filled, v.total, v.pct, v.needed, v.possible], [10, 21, 48, 1, true]);
+  // Meals on days gone by are shown, but don't earn it.
+  const late = view({ todayKey: '2026-12-25', dailyLog: plan('2026-12-21', 15) });
+  assert.deepEqual([late.pct, late.countedPct, late.possible], [71, 14, false]);
+  // Stepping back skips the off weeks of an every-other-week habit.
+  assert.equal(view({ back: 1 }).days[0], '2026-12-14');
+  assert.equal(view({ back: 1, habit: { ...habit, weekEvery: 2, weekAnchor: weekKeyOfDate(DUE) } }).days[0], '2026-12-07');
+  // `needed` is exactly what the engine wants.
+  for (const n of [0, 5, 10]) {
+    const { needed } = view({ dailyLog: plan('2026-12-21', n) });
+    assert.deepEqual(run({ dailyLog: plan('2026-12-21', n + needed) }), [[THIS, 'done']]);
+    assert.deepEqual(run({ dailyLog: plan('2026-12-21', n + needed - 1) }), []);
+  }
 });

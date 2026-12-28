@@ -11,6 +11,7 @@ import { AUTO_PROMOTE_DAYS, AUTO_PROMOTE_PCT, autoPromoteNumbers, autoPromoteEta
 import { yesterdayDate, yesterdayDayKey, yesterdayUnloggedHabits, isBadHabit, habitMonthEvery, monthlyDueIn, habitPeriodKey, habitDueNow, habitWeekEvery, weeklyDueIn, weekKeyStart } from '../utils/habitOutstanding';
 import { normalizePtoRanges, ptoCellsToStamp, activePtoRange, ptoNotifyCandidates, effectivePtoRanges, ptoSkipCells, pressPtoDay, ptoLeftoverCells, normalizePtoIgnored, ptoRangeDays, setPtoRangeIgnored } from '../utils/habitPto';
 import { PtoCalendar } from './PtoCalendar';
+import { WeekPlanHabitCalendar } from './WeekPlanHabitCalendar';
 import { isWeeklyMealsRule, weeklyMealsMissMark } from '../utils/weeklyMealsMiss';
 import { nextMarkInCycle } from '../utils/habitMarkCycle';
 import { cueFields, cuesOf } from '../utils/habitCues';
@@ -444,6 +445,7 @@ function cadenceCanon(c) {
   return 'Daily';
 }
 
+const weekKeyOfDay = dateKey => weekKey(new Date(`${dateKey}T12:00:00`));
 function periodKey(cadence, date = new Date()) {
   switch (cadenceCanon(cadence)) {
     case 'Weekly': return weekKey(date);
@@ -2862,6 +2864,8 @@ export function HabitsPage({ onBack, user }) {
           onToggleAutoSkip={(on) => setWorkoutAutoSkip(openHabit.id, on)}
           isNew={openHabit.id === newHabitId}
           routineOptions={routineNamesFrom(habits)}
+          mealsRule={(automations || []).find(r => r?.enabled && r.habitId === openHabit.id && isWeeklyMealsRule(r, openHabit))}
+          uid={user?.uid}
         />
       )}
 
@@ -8228,7 +8232,7 @@ function CueRow({ text, index, onCommit, onRemove }) {
   );
 }
 
-function HabitDetailModal({ habit, streak: streakProp, habitLog = {}, autoTracked = false, onMakeAutomatic, onUpdate, checklistPeriod, currentMark, onSetMark, allHabits = [], onSetMarkFor, onDelete, onClose, autoSkipOn = false, onToggleAutoSkip, isNew = false, routineOptions = [] }) {
+function HabitDetailModal({ habit, streak: streakProp, habitLog = {}, autoTracked = false, onMakeAutomatic, onUpdate, checklistPeriod, currentMark, onSetMark, allHabits = [], onSetMarkFor, onDelete, onClose, autoSkipOn = false, onToggleAutoSkip, isNew = false, routineOptions = [], mealsRule = null, uid }) {
   const h = habit;
   const cadence = (h.cadence || '').trim();
   const streak = streakProp || EMPTY_STREAK;
@@ -8284,6 +8288,8 @@ function HabitDetailModal({ habit, streak: streakProp, habitLog = {}, autoTracke
         {checklistPeriod && (
           <HabitChecklistSection key={h.id} habit={h} period={checklistPeriod} currentMark={currentMark} onUpdate={onUpdate} onSetMark={onSetMark} allHabits={allHabits} habitLog={habitLog} onSetMarkFor={onSetMarkFor} />
         )}
+
+        {mealsRule && <WeekPlanHabitCalendar key={`meals-${h.id}`} habit={h} rule={mealsRule} uid={uid} habitLog={habitLog} weekKeyOf={weekKeyOfDay} />}
 
         {/* All-time record — completions + streaks, read straight from the log */}
         {streak.firstKey && (
