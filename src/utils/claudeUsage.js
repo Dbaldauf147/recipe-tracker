@@ -364,6 +364,15 @@ export function askList(doc) {
     .sort((a, b) => a.at.localeCompare(b.at));
 }
 
+/**
+ * Rows or asks with folder names swapped for repo names. Imports can only see
+ * the folder a session ran in; the logger, which can look at its git settings,
+ * sends { folder: repo }. Without this the two would count the same work twice.
+ */
+export function withRepoNames(list, names) {
+  return (list || []).map(x => (names && Object.hasOwn(names, x.project) ? { ...x, project: names[x.project] } : x));
+}
+
 /** Total asks per project, most first → [{ project, count }]; projects without any are left out. */
 export function asksByProject(asks) {
   const out = new Map();

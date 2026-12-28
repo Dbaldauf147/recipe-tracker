@@ -10,10 +10,11 @@
  *
  * `install` copies this file into ~/.claude and adds a hook that runs it when
  * Claude finishes a turn. What it sends for each ask: a one-way fingerprint
- * (so nothing is counted twice), the time, the project folder's name, and the
+ * (so nothing is counted twice), the time, the repo's name, and the
  * first 1,000 characters of what you typed, with anything that looks like an API
  * key taken out. For each reply: a fingerprint, time and project, plus the
- * model, effort level and token counts. And this machine's name. Never what
+ * model, effort level and token counts. And this machine's name, and which
+ * folder name goes with which repo, for matching imported history. Never what
  * Claude wrote.
  *
  * In a cloud environment no key is stored here: the environment's network
@@ -27,7 +28,7 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -71,6 +72,49 @@ function projectName(cwd, folder) {
   return String(folder || '').replace(/--claude-worktrees-.*$/, '').split('-').filter(Boolean).pop() || 'unknown';
 }
 
+/** The repo a folder belongs to, from its git "origin" address; '' if it has none. */
+export function repoName(cwd) {
+  try {
+    if (!cwd || !existsSync(cwd)) return '';
+    let dir = cwd;
+    while (!existsSync(join(dir, '.git'))) {
+      if (dirname(dir) === dir) return '';
+      dir = dirname(dir);
+    }
+    let git = join(dir, '.git');
+    if (statSync(git).isFile()) { // a worktree or submodule points at the real one
+      git = resolve(dir, readFileSync(git, 'utf8').match(/^gitdir:\s*(.+?)\s*$/m)[1]);
+      const common = join(git, 'commondir');
+      if (existsSync(common)) git = resolve(git, readFileSync(common, 'utf8').trim());
+    }
+    const origin = readFileSync(join(git, 'config'), 'utf8').split(/^\s*(?=\[)/m).find(s => s.startsWith('[remote "origin"]'));
+    const url = origin?.match(/^\s*url\s*=\s*(.+?)\s*$/m)?.[1] || '';
+    return url.replace(/[\\/]+$/, '').replace(/\.git$/, '').split(/[\\/:]/).pop();
+  } catch { return ''; }
+}
+
+const WORKTREE = /[\\/]\.claude[\\/]worktrees[\\/]([^\\/]+).*$/;
+const repos = new Map(); // cwd → repo name
+const folders = new Map(); // folder name → the repo names it was seen with
+
+/** Repo name where the folder has one, else the folder's own name. */
+function projectOf(cwd, folder) {
+  const name = projectName(cwd, folder);
+  const home = String(cwd || '').replace(WORKTREE, '');
+  if (!repos.has(home)) repos.set(home, repoName(home));
+  const project = repos.get(home) || name;
+  for (const n of [name, String(cwd || '').match(WORKTREE)?.[1]]) {
+    if (n) folders.set(n, (folders.get(n) || new Set()).add(project));
+  }
+  return project;
+}
+
+/** { folder: repo } where they differ, leaving out any name that could mean two things. */
+export function folderNames(seen = folders) {
+  const used = new Set([...seen.values()].flatMap(s => [...s]));
+  return Object.fromEntries([...seen].filter(([n, s]) => s.size === 1 && !used.has(n)).map(([n, s]) => [n, [...s][0]]));
+}
+
 /** The asks in one transcript → [{ id, at, project, text }]. */
 export function readAsks(text, { folder = '', seen = new Set() } = {}) {
   const out = [];
@@ -92,7 +136,7 @@ export function readAsks(text, { folder = '', seen = new Set() } = {}) {
     const keys = [id, queued ? queued.source_uuid : d.uuid].filter(Boolean);
     const dup = keys.some(k => seen.has(k));
     keys.forEach(k => seen.add(k));
-    if (!dup) out.push({ id, at: d.timestamp, project: projectName(d.cwd, folder), text: askLabel(body) });
+    if (!dup) out.push({ id, at: d.timestamp, project: projectOf(d.cwd, folder), text: askLabel(body) });
   }
   return out;
 }
@@ -114,7 +158,7 @@ export function readUsage(text, { folder = '', seen = new Set() } = {}) {
     out.push({
       id: createHash('sha256').update(key).digest('hex').slice(0, 16),
       at: d.timestamp,
-      project: projectName(d.cwd, folder),
+      project: projectOf(d.cwd, folder),
       model: msg.model,
       effort: d.effort || '',
       sub: !!d.isSidechain,
@@ -133,7 +177,7 @@ function savedKey() {
 }
 
 async function post(asks, usage, key) {
-  const body = JSON.stringify({ source: isCloud() ? 'Cloud' : hostname(), asks, usage });
+  const body = JSON.stringify({ source: isCloud() ? 'Cloud' : hostname(), asks, usage, names: folderNames() });
   if (process.env.HTTPS_PROXY || process.env.https_proxy) {
     // Node's fetch ignores the proxy variables; curl honours them. Everything
     // goes in on stdin so the key never shows in the process list.

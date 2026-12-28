@@ -3,6 +3,7 @@
  *
  *   POST /api/claude-asks   Authorization: Bearer <logging key>
  *   { source: "Laptop", asks: [{ id, at, project, text }],
+ *     names: { folder: repo },
  *     usage: [{ id, at, project, model, effort, sub, fast,
  *               tokens: [input, output, cacheRead, cacheWrite5m, cacheWrite1h] }] }
  *
@@ -14,7 +15,7 @@
 /* global process */
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { readKey, sameKey, cleanSource, asksByMonth, askTextByDay, usageByDay, addUsage } from '../lib/claudeAskLog.js';
+import { readKey, sameKey, cleanSource, asksByMonth, askTextByDay, cleanNames, usageByDay, addUsage } from '../lib/claudeAskLog.js';
 
 if (getApps().length === 0) {
   const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT
@@ -65,6 +66,7 @@ export default async function handler(req, res) {
     await saveUsage(auth.uid, usageByDay(req.body?.usage));
     const now = new Date().toISOString();
     const source = cleanSource(req.body?.source);
+    const repoNames = cleanNames(req.body?.names);
     const batch = db.batch();
     let count = 0;
     for (const [month, asks] of Object.entries(months)) {
@@ -79,6 +81,7 @@ export default async function handler(req, res) {
       sources: { [source]: now },
       // Sent, even empty, by loggers that report tokens; older ones leave it out.
       ...(Array.isArray(req.body?.usage) ? { usageSources: { [source]: now } } : {}),
+      ...(Object.keys(repoNames).length ? { repoNames } : {}),
     }, { merge: true });
     await batch.commit();
     return res.status(200).json({ ok: true, count });
