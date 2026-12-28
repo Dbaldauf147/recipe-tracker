@@ -1,12 +1,12 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from 'recharts';
+import { BarChart, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from 'recharts';
 import { db } from '../firebase';
 import {
   FAMILIES, FAMILY_LABELS, parseTranscript, aggregateRecords, mergeRows, sanitizeRows,
   totals, groupBy, costByFamily, lastNDays, dailySeries, monthlySeries, budgetPlan, usageInsights,
   parseAsks, aggregateAsks, mergeAsks, sanitizeAsks, askSeries, askTotals, combineAsks, loggedAsks, loggedThrough,
-  asksByProject, withProjects, combineRows, loggedRows,
+  asksByProject, withProjects, combineRows, loggedRows, askList,
   localDay, addDays, modelFamily, money, pct, compactTokens,
 } from '../utils/claudeUsage';
 import styles from './ClaudeUsagePage.module.css';
@@ -96,6 +96,7 @@ export function ClaudeUsagePage({ user, onClose }) {
   const [range, setRange] = useState(90);
   const [project, setProject] = useState('all');
   const [budgetDraft, setBudgetDraft] = useState('50');
+  const [openDay, setOpenDay] = useState(null); // the day whose asks are listed under the chart
   const [dragOver, setDragOver] = useState(false);
   const folderInput = useRef(null);
   const fileInput = useRef(null);
@@ -405,13 +406,15 @@ export function ClaudeUsagePage({ user, onClose }) {
                 {askView.days > 0 ? (
                   <div className={styles.chart}>
                     <ResponsiveContainer width="100%" height={220}>
-                      <BarChart data={askView.series} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap={range > 90 ? 0 : 1}>
+                      <BarChart data={askView.series} className={styles.clickable} onClick={e => { if (e?.activeLabel) setOpenDay(d => (d === e.activeLabel ? null : e.activeLabel)); }} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap={range > 90 ? 0 : 1}>
                         <CartesianGrid vertical={false} stroke="var(--color-border-light)" />
                         <XAxis dataKey="day" tickFormatter={shortDay} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} minTickGap={24} />
                         <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} width={44} />
                         <Tooltip cursor={{ fill: 'var(--color-surface-alt)' }} content={<AskTooltip colorOf={askView.colorOf} />} />
                         {askView.stacks.map(s => (
-                          <Bar key={s.name} name={s.name} dataKey={s.value} stackId="a" fill={s.color} isAnimationActive={false} />
+                          <Bar key={s.name} name={s.name} dataKey={s.value} stackId="a" fill={s.color} isAnimationActive={false}>
+                            {openDay && askView.series.map(d => <Cell key={d.day} fillOpacity={d.day === openDay ? 1 : 0.35} />)}
+                          </Bar>
                         ))}
                       </BarChart>
                     </ResponsiveContainer>
@@ -423,9 +426,13 @@ export function ClaudeUsagePage({ user, onClose }) {
                   </div>
                 ) : <p className={styles.note}>No asks counted in this range yet. Set up automatic logging above, or import your transcripts again — earlier imports only kept token counts.</p>}
                 <p className={styles.note}>
-                  An ask is a prompt you sent; Claude's replies, tool calls and subagents don't count.
+                  An ask is a prompt you sent; Claude's replies, tool calls and subagents don't count. Click a day to see what you asked.
                   {askView.through && askView.through < today && ` Counted through ${shortDay(askView.through)} — days after that are blank, here and in the weekly email.`}
                 </p>
+                {openDay && (
+                  <DayAsks key={openDay} uid={user.uid} day={openDay} today={today} project={project} colorOf={askView.colorOf}
+                    count={askView.series.find(d => d.day === openDay)?.asks ?? null} onDay={setOpenDay} />
+                )}
               </section>
 
               <section className={styles.card}>
@@ -562,7 +569,7 @@ function AskLogger({ log, onCreateKey }) {
           On. Last heard from {sources.map(([name, at]) => `${name} (${heardAt(at, today)})`).join(', ')}.
         </p>
       ) : (
-        <p className={styles.note}>Counts asks, tokens and cost as you work, on your computers and in cloud sessions, so there is nothing to import. It sends times, project names, models and token counts, never what you typed or what Claude wrote.</p>
+        <p className={styles.note}>Counts asks, tokens and cost as you work, on your computers and in cloud sessions, so there is nothing to import. It sends what you asked (the first 1,000 characters, with anything that looks like an API key removed), times, project names, models and token counts, never what Claude wrote. Only your account can read it.</p>
       )}
       {asksOnly.length > 0 && (
         <p className={styles.note}>
@@ -584,6 +591,54 @@ function AskLogger({ log, onCreateKey }) {
         </details>
       )}
     </section>
+  );
+}
+
+function DayAsks({ uid, day, today, project, colorOf, count, onDay }) {
+  const [asks, setAsks] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => onSnapshot(doc(db, 'users', uid, 'claudeAskText', day),
+    snap => setAsks(askList(snap.data())),
+    err => setError(err.message || 'Could not load the asks.')), [uid, day]);
+
+  const shown = (asks || []).filter(a => project === 'all' || a.project === project);
+  const missing = Math.max(0, (count || 0) - shown.length);
+  return (
+    <div className={styles.dayAsks}>
+      <div className={styles.dayHead}>
+        <h3 className={styles.dayTitle}>
+          {new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+          {project !== 'all' && ` · ${project}`}
+        </h3>
+        <button className={styles.dayBtn} aria-label="Previous day" onClick={() => onDay(addDays(day, -1))}>‹</button>
+        <button className={styles.dayBtn} aria-label="Next day" disabled={day >= today} onClick={() => onDay(addDays(day, 1))}>›</button>
+        <button className={styles.dayBtn} aria-label="Close" onClick={() => onDay(null)}>×</button>
+      </div>
+      {error && <p className={styles.note}>{error}</p>}
+      {!asks && !error && <p className={styles.note}>Loading…</p>}
+      {shown.length > 0 && (
+        <table className={`${styles.table} ${styles.askTable}`}>
+          <thead><tr><th>Time</th><th>Repo</th><th>Question</th></tr></thead>
+          <tbody>
+            {shown.map(a => (
+              <tr key={a.id}>
+                <td>{new Date(a.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</td>
+                <td><span className={styles.repo}><span className={styles.swatch} style={{ background: colorOf(a.project) }} />{a.project}</span></td>
+                <td>{a.text}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {asks && missing > 0 && (
+        <p className={styles.note}>
+          {missing} {shown.length ? 'more ' : ''}ask{missing === 1 ? ' was' : 's were'} counted without the question. {day >= addDays(today, -30)
+            ? 'Running the install command above again fills in any still on that computer.'
+            : 'Claude Code keeps about 30 days of history, so it is probably gone.'}
+        </p>
+      )}
+      {asks && !shown.length && !missing && <p className={styles.note}>No asks recorded this day.</p>}
+    </div>
   );
 }
 

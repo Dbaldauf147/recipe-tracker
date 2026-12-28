@@ -2,7 +2,7 @@
  * Records asks made to Claude Code and the tokens they used, sent by the hook in public/claude-asks.mjs.
  *
  *   POST /api/claude-asks   Authorization: Bearer <logging key>
- *   { source: "Laptop", asks: [{ id, at, project }],
+ *   { source: "Laptop", asks: [{ id, at, project, text }],
  *     usage: [{ id, at, project, model, effort, sub, fast,
  *               tokens: [input, output, cacheRead, cacheWrite5m, cacheWrite1h] }] }
  *
@@ -14,7 +14,7 @@
 /* global process */
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { readKey, sameKey, cleanSource, asksByMonth, usageByDay, addUsage } from '../lib/claudeAskLog.js';
+import { readKey, sameKey, cleanSource, asksByMonth, askTextByDay, usageByDay, addUsage } from '../lib/claudeAskLog.js';
 
 if (getApps().length === 0) {
   const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT
@@ -70,6 +70,9 @@ export default async function handler(req, res) {
     for (const [month, asks] of Object.entries(months)) {
       count += Object.keys(asks).length;
       batch.set(db.doc(`users/${auth.uid}/claudeAsks/${month}`), { asks }, { merge: true });
+    }
+    for (const [day, asks] of Object.entries(askTextByDay(req.body?.asks))) {
+      batch.set(db.doc(`users/${auth.uid}/claudeAskText/${day}`), { asks }, { merge: true });
     }
     batch.set(logRef, {
       lastAt: now,
