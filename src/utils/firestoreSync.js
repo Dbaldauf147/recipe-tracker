@@ -794,6 +794,32 @@ export async function loadWorkoutDraft(uid) {
   }
 }
 
+/**
+ * The phone's unfinished workout, or null when there isn't one. Unlike
+ * loadWorkoutDraft this throws when the read fails, so the "Load from phone"
+ * button can say so instead of claiming there was nothing to load.
+ */
+export async function loadPhoneWorkoutDraft(uid) {
+  const snap = await getDoc(doc(db, 'users', uid, 'data', 'phoneWorkoutDraft'));
+  const data = snap.exists() ? snap.data() : null;
+  return data && !data.cleared ? data : null;
+}
+
+/**
+ * Tell the phone its session was saved here, so it drops its own copy instead
+ * of auto-saving the same workout again an hour later. Skipped when the phone
+ * has moved on since the load: those edits are not in what was saved.
+ */
+export async function markPhoneDraftSavedOnWeb(uid, { date, lastEditAt }) {
+  const current = await loadPhoneWorkoutDraft(uid);
+  if (!current || current.date !== date || current.lastEditAt !== lastEditAt) return;
+  await setDoc(doc(db, 'users', uid, 'data', 'phoneWorkoutDraft'), {
+    cleared: true,
+    savedOnWeb: { date, lastEditAt },
+    updatedAt: new Date().toISOString(),
+  }, { merge: false });
+}
+
 /** Subscribe to the draft for real-time updates from other devices. */
 export function subscribeToWorkoutDraft(uid, onChange) {
   const ref = doc(db, 'users', uid, 'data', 'workoutDraft');
