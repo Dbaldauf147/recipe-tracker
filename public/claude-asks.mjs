@@ -10,9 +10,11 @@
  *
  * `install` copies this file into ~/.claude and adds a hook that runs it when
  * Claude finishes a turn. What it sends for each ask: a one-way fingerprint
- * (so nothing is counted twice), the time, and the project folder's name. For
- * each reply: the same, plus the model, effort level and token counts. And this
- * machine's name. Never what you typed or what Claude wrote.
+ * (so nothing is counted twice), the time, the project folder's name, and the
+ * first 1,000 characters of what you typed, with anything that looks like an API
+ * key taken out. For each reply: a fingerprint, time and project, plus the
+ * model, effort level and token counts. And this machine's name. Never what
+ * Claude wrote.
  *
  * In a cloud environment no key is stored here: the environment's network
  * secret for www.prep-day.com adds it to the request.
@@ -38,6 +40,7 @@ const SETTINGS = join(DIR, 'settings.json');
 const EVENTS = ['Stop', 'SessionEnd'];
 const HOOK_DAYS = 7; // a turn re-sends the last week, which covers time offline
 const BATCH = 500;
+const TEXT_MAX = 1000;
 const OVERLAP = 10 * 60000; // re-send a little, for subagent lines written late
 
 const NOT_AN_ASK = /^\s*(<(command-name|local-command-[a-z]+|bash-(input|stdout|stderr)|task-notification|system-reminder|cross-session-message|teammate-message)\b|\[Request interrupted)/;
@@ -50,6 +53,17 @@ function askText(content) {
   return content.some(b => b?.type === 'image' || b?.type === 'document') ? '[attachment]' : null;
 }
 
+const SECRET = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)|\b(sk-[\w-]{16,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|(AKIA|ASIA)[A-Z0-9]{16}|xox[a-z]-[\w-]{10,}|AIza[\w-]{30,}|\w+\.[a-f0-9]{48})\b/g;
+
+/** What an ask is listed as: a skill run as "/name args", keys removed, cut to length. */
+function askLabel(body) {
+  const tag = name => body.match(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`))?.[1].trim() || '';
+  const text = /^\s*<command-message>/.test(body) && tag('command-name')
+    ? `${tag('command-name')} ${tag('command-args')}`
+    : body.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '');
+  return Array.from(text.replace(SECRET, '[key removed]').trim()).slice(0, TEXT_MAX).join('');
+}
+
 function projectName(cwd, folder) {
   // A git worktree (PrepDay/.claude/worktrees/some-name) counts as its repo.
   const parts = String(cwd || '').replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, '').split(/[\\/]+/).filter(Boolean);
@@ -57,7 +71,7 @@ function projectName(cwd, folder) {
   return String(folder || '').replace(/--claude-worktrees-.*$/, '').split('-').filter(Boolean).pop() || 'unknown';
 }
 
-/** The asks in one transcript → [{ id, at, project }]. */
+/** The asks in one transcript → [{ id, at, project, text }]. */
 export function readAsks(text, { folder = '', seen = new Set() } = {}) {
   const out = [];
   for (const line of String(text).split('\n')) {
@@ -78,7 +92,7 @@ export function readAsks(text, { folder = '', seen = new Set() } = {}) {
     const keys = [id, queued ? queued.source_uuid : d.uuid].filter(Boolean);
     const dup = keys.some(k => seen.has(k));
     keys.forEach(k => seen.add(k));
-    if (!dup) out.push({ id, at: d.timestamp, project: projectName(d.cwd, folder) });
+    if (!dup) out.push({ id, at: d.timestamp, project: projectName(d.cwd, folder), text: askLabel(body) });
   }
   return out;
 }

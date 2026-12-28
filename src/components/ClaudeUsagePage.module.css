@@ -286,6 +286,31 @@
 .table th:first-child, .table td:first-child { text-align: left; }
 .nameCell { display: flex; align-items: center; gap: 0.4rem; word-break: break-word; }
 
+.clickable { cursor: pointer; }
+.clickable :focus:not(:focus-visible) { outline: none; }
+
+.dayAsks { margin-top: 0.75rem; border-top: 1px solid var(--color-border-light); padding-top: 0.75rem; }
+.dayHead { display: flex; align-items: center; gap: 0.35rem; margin-bottom: 0.4rem; }
+.dayTitle { margin: 0 auto 0 0; font-size: 0.95rem; font-weight: 700; }
+.dayBtn {
+  min-width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.dayBtn:disabled { opacity: 0.4; cursor: default; }
+.askTable th, .askTable td { text-align: left; vertical-align: top; }
+.askTable td { white-space: nowrap; line-height: 1.45; }
+.askTable th:last-child, .askTable td:last-child { width: 100%; }
+.askTable td:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
+.repo { display: inline-flex; align-items: center; gap: 0.4rem; }
+
 .sources { list-style: none; margin: 0; padding: 0; font-size: 0.88rem; }
 .sources li { display: flex; justify-content: space-between; align-items: center; padding: 0.4rem 0; border-bottom: 1px solid var(--color-border-light); }
 .sources li:last-child { border-bottom: none; }
@@ -295,7 +320,14 @@
 @media (max-width: 600px) {
   .budgetField { margin-left: 0; }
   .twoCol { grid-template-columns: 1fr; }
-  .table th:last-child, .table td:last-child { display: none; }
+  .table:not(.askTable) th:last-child, .table:not(.askTable) td:last-child { display: none; }
+  /* The question goes on its own line, under its time and repo. */
+  .askTable, .askTable tbody { display: block; }
+  .askTable thead { display: none; }
+  .askTable tr { display: grid; grid-template-columns: auto 1fr; border-bottom: 1px solid var(--color-border-light); padding: 0.3rem 0; }
+  .askTable td { border-bottom: none; padding: 0.15rem 0.4rem 0.15rem 0; }
+  .askTable td:not(:last-child) { color: var(--color-text-secondary); font-size: 0.78rem; }
+  .askTable td:last-child { grid-column: 1 / -1; }
 }
 
 .copyRow { margin: 0.5rem 0; }

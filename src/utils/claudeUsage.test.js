@@ -4,10 +4,10 @@ import {
   parseTranscript, aggregateRecords, mergeRows, priceFor, normalizeModel, modelFamily,
   projectName, budgetPlan, dailySeries, monthlySeries, totals, sanitizeRows, tokenCost,
   parseAsks, aggregateAsks, mergeAsks, askSeries, askTotals,
-  combineAsks, loggedThrough, asksByProject, withProjects, combineRows, loggedRows,
+  combineAsks, loggedThrough, asksByProject, withProjects, combineRows, loggedRows, askList,
 } from './claudeUsage.js';
 import { readAsks, readUsage, withHook, withoutHook } from '../../public/claude-asks.mjs';
-import { asksByMonth, readKey, sameKey, usageByDay, addUsage } from '../../lib/claudeAskLog.js';
+import { asksByMonth, askTextByDay, readKey, sameKey, usageByDay, addUsage } from '../../lib/claudeAskLog.js';
 
 const line = (o) => JSON.stringify({
   type: 'assistant', requestId: 'req_1', sessionId: 's1', cwd: '/Users/dan/OneDrive/PrepDay',
@@ -162,7 +162,8 @@ test('parseAsks counts typed prompts, not the other user lines', () => {
   const sent = readAsks(text);
   assert.deepEqual(sent.map(a => a.project), asks.map(a => a.project));
   assert.equal(new Set(sent.map(a => a.id)).size, 5);
-  assert.deepEqual(Object.keys(sent[0]), ['id', 'at', 'project'], 'never the text');
+  assert.deepEqual(Object.keys(sent[0]), ['id', 'at', 'project', 'text']);
+  assert.deepEqual(sent.map(a => a.text), ['fix the chart', 'what is this?', '/verify', 'sent by phone', 'also do this']);
 });
 
 test('asks merge by day, and unknown days stay apart from zero days', () => {
@@ -192,6 +193,23 @@ test('logged asks: key, Eastern day, junk dropped', () => {
     { id: '__proto__', at: '2026-12-01T01:00:00Z' }, { id, at: 'x' }, { id, at: '2020-01-01T00:00:00Z' }, null,
   ], now);
   assert.deepEqual(months, { '2026-11': { [id]: { d: '2026-11-30', p: 'PrepDay' } } });
+});
+
+test('asked text: keys removed, cut to length, listed in order by Eastern day', () => {
+  const key = `uid1.${'ab'.repeat(24)}`;
+  const read = body => readAsks(ask(body))[0].text;
+  assert.equal(read(`use sk-ant-api03-${'x'.repeat(30)} and ${key} please`), 'use [key removed] and [key removed] please');
+  assert.equal(read('keep recipe-tracker.md and v1.2.3'), 'keep recipe-tracker.md and v1.2.3');
+  assert.equal(read('x'.repeat(5000)).length, 1000);
+  const now = Date.parse('2026-12-24T12:00:00Z');
+  const a = (n, at, text) => ({ id: String(n).repeat(16), at, project: 'PrepDay', text });
+  const days = askTextByDay([
+    a(1, '2026-12-01T01:00:00Z', 'later'), a(2, '2026-11-30T15:00:00Z', 'earlier'),
+    a(3, '2026-12-01T01:00:00Z'), a(4, 'x', 'bad time'), null,
+  ], now);
+  assert.deepEqual(Object.keys(days), ['2026-11-30']);
+  assert.deepEqual(askList({ asks: days['2026-11-30'] }).map(x => [x.text, x.project]), [['earlier', 'PrepDay'], ['later', 'PrepDay']]);
+  assert.deepEqual(askList(undefined), []);
 });
 
 test('imported and logged asks are not added together; a silent log stops vouching', () => {

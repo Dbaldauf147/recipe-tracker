@@ -357,6 +357,13 @@ export function askSeries({ asks = [], rows = [], through = null }, days) {
   });
 }
 
+/** A stored day of asked text ({ asks: { id: { at, p, t } } }) → [{ id, at, project, text }], in the order asked. */
+export function askList(doc) {
+  return Object.entries(doc?.asks || {}).filter(([, a]) => a?.t && a.at)
+    .map(([id, a]) => ({ id, at: a.at, project: a.p || 'unknown', text: a.t }))
+    .sort((a, b) => a.at.localeCompare(b.at));
+}
+
 /** Total asks per project, most first → [{ project, count }]; projects without any are left out. */
 export function asksByProject(asks) {
   const out = new Map();
