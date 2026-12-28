@@ -309,6 +309,7 @@
 .askTable td { white-space: nowrap; line-height: 1.45; }
 .askTable th:last-child, .askTable td:last-child { width: 100%; }
 .askTable td:last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
+.askTable .untold { color: var(--color-text-muted); font-style: italic; }
 .repo { display: inline-flex; align-items: center; gap: 0.4rem; }
 
 .sources { list-style: none; margin: 0; padding: 0; font-size: 0.88rem; }

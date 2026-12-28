@@ -431,7 +431,7 @@ export function ClaudeUsagePage({ user, onClose }) {
                 </p>
                 {openDay && (
                   <DayAsks key={openDay} uid={user.uid} day={openDay} today={today} project={project} colorOf={askView.colorOf}
-                    count={askView.series.find(d => d.day === openDay)?.asks ?? null} onDay={setOpenDay} />
+                    counted={askView.series.find(d => d.day === openDay)?.projects || []} onDay={setOpenDay} />
                 )}
               </section>
 
@@ -594,7 +594,7 @@ function AskLogger({ log, onCreateKey }) {
   );
 }
 
-function DayAsks({ uid, day, today, project, colorOf, count, onDay }) {
+function DayAsks({ uid, day, today, project, colorOf, counted, onDay }) {
   const [asks, setAsks] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => onSnapshot(doc(db, 'users', uid, 'claudeAskText', day),
@@ -602,7 +602,9 @@ function DayAsks({ uid, day, today, project, colorOf, count, onDay }) {
     err => setError(err.message || 'Could not load the asks.')), [uid, day]);
 
   const shown = (asks || []).filter(a => project === 'all' || a.project === project);
-  const missing = Math.max(0, (count || 0) - shown.length);
+  // Asks known only as a count still say which repo they were for.
+  const untold = counted.map(c => ({ ...c, count: c.count - shown.filter(a => a.project === c.project).length })).filter(c => c.count > 0);
+  const missing = untold.reduce((s, c) => s + c.count, 0);
   return (
     <div className={styles.dayAsks}>
       <div className={styles.dayHead}>
@@ -616,7 +618,7 @@ function DayAsks({ uid, day, today, project, colorOf, count, onDay }) {
       </div>
       {error && <p className={styles.note}>{error}</p>}
       {!asks && !error && <p className={styles.note}>Loading…</p>}
-      {shown.length > 0 && (
+      {asks && shown.length + missing > 0 && (
         <table className={`${styles.table} ${styles.askTable}`}>
           <thead><tr><th>Time</th><th>Repo</th><th>Question</th></tr></thead>
           <tbody>
@@ -627,14 +629,21 @@ function DayAsks({ uid, day, today, project, colorOf, count, onDay }) {
                 <td>{a.text}</td>
               </tr>
             ))}
+            {untold.map(c => (
+              <tr key={c.project}>
+                <td>–</td>
+                <td><span className={styles.repo}><span className={styles.swatch} style={{ background: colorOf(c.project) }} />{c.project}</span></td>
+                <td className={styles.untold}>{c.count === 1 ? 'Question not recorded' : `${c.count} questions not recorded`}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       )}
       {asks && missing > 0 && (
         <p className={styles.note}>
-          {missing} {shown.length ? 'more ' : ''}ask{missing === 1 ? ' was' : 's were'} counted without the question. {day >= addDays(today, -30)
-            ? 'Running the install command above again fills in any still on that computer.'
-            : 'Claude Code keeps about 30 days of history, so it is probably gone.'}
+          Questions are missing for asks sent before the logger recorded them. {day >= addDays(today, -30)
+            ? 'Running the install command above again fills in any still on that computer, and records new ones.'
+            : 'Claude Code keeps about 30 days of history, so these are probably gone.'}
         </p>
       )}
       {asks && !shown.length && !missing && <p className={styles.note}>No asks recorded this day.</p>}
