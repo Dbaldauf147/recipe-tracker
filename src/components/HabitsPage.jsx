@@ -1,4 +1,5 @@
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { auth } from '../firebase';
 import { loadField, loadHabitAutoStatus, subscribeToUserFields } from '../utils/firestoreSync';
 import { DAILY_ROUTINES, routineType, routineRank, groupByRoutine } from '../utils/habitRoutineRank';
 import {
@@ -3150,8 +3151,12 @@ function ReachOutGoal({ heading = true }) {
   const [data, setData] = useState(null);
   useEffect(() => {
     let alive = true;
-    fetch(`/api/reachout-today?date=${dayKey(new Date())}`)
-      .then(r => r.json())
+    // The feed is the owner's alone, so it asks who's signed in.
+    auth.authStateReady()
+      .then(() => auth.currentUser?.getIdToken())
+      .then(token => (token
+        ? fetch(`/api/reachout-today?date=${dayKey(new Date())}`, { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json())
+        : null))
       .then(d => { if (alive && d && typeof d.reachedTodayCount === 'number') setData(d); })
       .catch(() => { /* Rally unreachable — just hide the tile */ });
     return () => { alive = false; };

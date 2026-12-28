@@ -8,21 +8,13 @@
 // OWNER ONLY: these are one person's plans and where they'll be, so it wants a
 // Firebase ID token for OWNER_EMAIL. Anyone else signed in gets an empty
 // answer rather than an error — for them, having no Rally events is normal.
-import { initializeApp, cert, getApps } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
-import { whoIsAsking } from '../lib/ownerRequest.js';
-
-if (getApps().length === 0) {
-  const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT ? JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT) : null;
-  if (serviceAccount) initializeApp({ credential: cert(serviceAccount) });
-  else initializeApp({ projectId: process.env.FIREBASE_PROJECT_ID || 'sunday-routine' });
-}
+import { askOwner } from '../lib/ownerGate.js';
 
 const RALLY_BASE_URL = process.env.RALLY_BASE_URL || 'https://rally-seven-theta.vercel.app';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
-  const who = await whoIsAsking(req, t => getAuth().verifyIdToken(t));
+  const who = await askOwner(req);
   if (who === 'signed-out') return res.status(401).json({ error: 'Sign in first.', eventsByDay: {} });
   if (who !== 'owner') return res.status(200).json({ eventsByDay: {}, reason: 'Not available on this account' });
 
