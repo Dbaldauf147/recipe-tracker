@@ -4,10 +4,13 @@ import {
   parseTranscript, aggregateRecords, mergeRows, priceFor, normalizeModel, modelFamily,
   projectName, budgetPlan, dailySeries, monthlySeries, totals, sanitizeRows, tokenCost,
   parseAsks, aggregateAsks, mergeAsks, askSeries, askTotals,
-  combineAsks, loggedThrough, asksByProject, withProjects, combineRows, loggedRows, askList,
+  combineAsks, loggedThrough, asksByProject, withProjects, combineRows, loggedRows, askList, withRepoNames,
 } from './claudeUsage.js';
-import { readAsks, readUsage, withHook, withoutHook } from '../../public/claude-asks.mjs';
-import { asksByMonth, askTextByDay, readKey, sameKey, usageByDay, addUsage } from '../../lib/claudeAskLog.js';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readAsks, readUsage, repoName, folderNames, withHook, withoutHook } from '../../public/claude-asks.mjs';
+import { asksByMonth, askTextByDay, cleanNames, readKey, sameKey, usageByDay, addUsage } from '../../lib/claudeAskLog.js';
 
 const line = (o) => JSON.stringify({
   type: 'assistant', requestId: 'req_1', sessionId: 's1', cwd: '/Users/dan/OneDrive/PrepDay',
@@ -46,6 +49,48 @@ test('a worktree session counts as its repo, in the page and in the logging hook
   const folder = 'C--Users-dan-PrepDay--claude-worktrees-confident-rubin-79fa3a';
   assert.equal(projectName('', folder), 'PrepDay');
   assert.equal(readAsks(ask('hi', { cwd: '' }), { folder })[0].project, 'PrepDay');
+});
+
+test('the logging hook names a project after its git remote', () => {
+  const root = mkdtempSync(join(tmpdir(), 'asks-'));
+  const repo = (dir, url) => {
+    mkdirSync(join(root, dir, '.git'), { recursive: true });
+    writeFileSync(join(root, dir, '.git', 'config'), `[core]\n\tbare = false\n[remote "other"]\n\turl = https://x/no.git\n${url ? `[remote "origin"]\n\turl = ${url}\n\tfetch = +refs\n` : ''}`);
+  };
+  try {
+    repo('Sunday Website', 'https://github.com/Dbaldauf147/recipe-tracker.git');
+    repo('pd', 'git@github.com:Dbaldauf147/PrepDay.git');
+    repo('scratch', '');
+    mkdirSync(join(root, 'pd', 'src'));
+    mkdirSync(join(root, 'plain'));
+    // A worktree kept outside the repo: .git is a file pointing into it.
+    mkdirSync(join(root, 'pd', '.git', 'worktrees', 'wt'), { recursive: true });
+    writeFileSync(join(root, 'pd', '.git', 'worktrees', 'wt', 'commondir'), '../..\n');
+    mkdirSync(join(root, 'wt'));
+    writeFileSync(join(root, 'wt', '.git'), `gitdir: ${join(root, 'pd', '.git', 'worktrees', 'wt')}\n`);
+
+    const names = ['Sunday Website', 'pd', 'pd/src', 'wt', 'scratch', 'plain', 'gone'].map(d => repoName(join(root, d)));
+    assert.deepEqual(names, ['recipe-tracker', 'PrepDay', 'PrepDay', 'PrepDay', '', '', '']);
+
+    const cwds = ['Sunday Website', 'plain', 'pd/.claude/worktrees/calm-owl-1'].map(d => join(root, d));
+    const asks = readAsks(cwds.map((cwd, i) => ask(`q${i}`, { cwd })).join('\n'));
+    assert.deepEqual(asks.map(a => a.project), ['recipe-tracker', 'plain', 'PrepDay']);
+    const sent = folderNames();
+    assert.equal(sent['Sunday Website'], 'recipe-tracker');
+    assert.equal(sent['calm-owl-1'], 'PrepDay');
+    assert.ok(!('plain' in sent));
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('folder names map to repos only when unambiguous, and imports follow', () => {
+  const seen = new Map([['pd', new Set(['PrepDay'])], ['src', new Set(['PrepDay', 'rally'])], ['rally', new Set(['other'])], ['x', new Set(['rally'])]]);
+  assert.deepEqual(folderNames(seen), { pd: 'PrepDay', x: 'rally' });
+  assert.deepEqual(cleanNames({ pd: 'PrepDay', same: 'same', __x__: 'y', '': 'z', a: '' }), { pd: 'PrepDay' });
+  assert.deepEqual(cleanNames(null), {});
+  const a = project => ({ day: '2026-11-03', project, count: 3 });
+  const [imported, logged] = [[a('pd')], [a('PrepDay')]].map(l => withRepoNames(l, { pd: 'PrepDay' }));
+  assert.deepEqual(combineAsks(imported, logged), [a('PrepDay')], 'not counted twice');
+  assert.deepEqual(withRepoNames([a('toString')], {}), [a('toString')]);
 });
 
 test('asks split by project, per day and overall', () => {

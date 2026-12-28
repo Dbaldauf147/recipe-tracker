@@ -6,7 +6,7 @@ import {
   FAMILIES, FAMILY_LABELS, parseTranscript, aggregateRecords, mergeRows, sanitizeRows,
   totals, groupBy, costByFamily, lastNDays, dailySeries, monthlySeries, budgetPlan, usageInsights,
   parseAsks, aggregateAsks, mergeAsks, sanitizeAsks, askSeries, askTotals, combineAsks, loggedAsks, loggedThrough,
-  asksByProject, withProjects, combineRows, loggedRows, askList,
+  asksByProject, withProjects, combineRows, loggedRows, askList, withRepoNames,
   localDay, addDays, modelFamily, money, pct, compactTokens,
 } from '../utils/claudeUsage';
 import styles from './ClaudeUsagePage.module.css';
@@ -237,17 +237,22 @@ export function ClaudeUsagePage({ user, onClose }) {
     });
   }
 
-  const allRows = useMemo(() => combineRows(data?.rows, log?.rows), [data, log]);
-  const projects = useMemo(() => [...new Set([...groupBy(allRows, r => r.project).map(g => g.key), ...(log?.asks || []).map(a => a.project)])], [allRows, log]);
+  // Everything below shows repo names; what is stored keeps the names it came with.
+  const byRepo = useMemo(() => {
+    const fix = list => withRepoNames(list, log?.repoNames);
+    return { rows: fix(data?.rows), asks: fix(data?.asks), logRows: fix(log?.rows), logAsks: fix(log?.asks) };
+  }, [data, log]);
+  const allRows = useMemo(() => combineRows(byRepo.rows, byRepo.logRows), [byRepo]);
+  const projects = useMemo(() => [...new Set([...groupBy(allRows, r => r.project).map(g => g.key), ...[...byRepo.asks, ...byRepo.logAsks].map(a => a.project)])], [allRows, byRepo]);
   const rows = useMemo(() => (project === 'all' ? allRows : allRows.filter(r => r.project === project)), [allRows, project]);
 
   const askView = useMemo(() => {
     const mine = list => (project === 'all' ? list : list.filter(x => x.project === project));
     const days = dailySeries([], addDays(today, -(range - 1)), today).map(d => d.day);
     const through = [...Object.values(data?.asksThrough || {}), loggedThrough(log?.lastAt, today)].filter(Boolean).sort().pop() || null;
-    const all = combineAsks(data?.asks, log?.asks);
+    const all = combineAsks(byRepo.asks, byRepo.logAsks);
     const asks = mine(all);
-    const series = withProjects(askSeries({ asks, rows: mine(data?.rows || []), through }, days), asks);
+    const series = withProjects(askSeries({ asks, rows: mine(byRepo.rows), through }, days), asks);
     const colors = new Map(asksByProject(all).slice(0, PROJECT_COLORS.length).map((p, i) => [p.project, PROJECT_COLORS[i]]));
     const byProject = asksByProject(asks.filter(a => a.day >= days[0] && a.day <= today));
     const named = [...colors.keys()].filter(p => byProject.some(b => b.project === p));
@@ -256,7 +261,7 @@ export function ClaudeUsagePage({ user, onClose }) {
     const stacks = named.map(p => ({ name: p, color: colors.get(p), value: d => countIn(d, [p]) }));
     if (rest.length) stacks.push({ name: rest.length === 1 ? rest[0] : `Other (${rest.length})`, color: OTHER_COLOR, value: d => countIn(d, rest) });
     return { series, through, stacks, byProject, colorOf: p => colors.get(p) || OTHER_COLOR, ...askTotals(series) };
-  }, [data, log, project, range, today]);
+  }, [data, log, byRepo, project, range, today]);
 
   const view = useMemo(() => {
     const from = addDays(today, -(range - 1));
@@ -430,7 +435,7 @@ export function ClaudeUsagePage({ user, onClose }) {
                   {askView.through && askView.through < today && ` Counted through ${shortDay(askView.through)} — days after that are blank, here and in the weekly email.`}
                 </p>
                 {openDay && (
-                  <DayAsks key={openDay} uid={user.uid} day={openDay} today={today} project={project} colorOf={askView.colorOf}
+                  <DayAsks key={openDay} uid={user.uid} names={log?.repoNames} day={openDay} today={today} project={project} colorOf={askView.colorOf}
                     counted={askView.series.find(d => d.day === openDay)?.projects || []} onDay={setOpenDay} />
                 )}
               </section>
@@ -569,7 +574,7 @@ function AskLogger({ log, onCreateKey }) {
           On. Last heard from {sources.map(([name, at]) => `${name} (${heardAt(at, today)})`).join(', ')}.
         </p>
       ) : (
-        <p className={styles.note}>Counts asks, tokens and cost as you work, on your computers and in cloud sessions, so there is nothing to import. It sends what you asked (the first 1,000 characters, with anything that looks like an API key removed), times, project names, models and token counts, never what Claude wrote. Only your account can read it.</p>
+        <p className={styles.note}>Counts asks, tokens and cost as you work, on your computers and in cloud sessions, so there is nothing to import. It sends what you asked (the first 1,000 characters, with anything that looks like an API key removed), times, repo names, models and token counts, never what Claude wrote. Only your account can read it.</p>
       )}
       {asksOnly.length > 0 && (
         <p className={styles.note}>
@@ -594,14 +599,14 @@ function AskLogger({ log, onCreateKey }) {
   );
 }
 
-function DayAsks({ uid, day, today, project, colorOf, counted, onDay }) {
+function DayAsks({ uid, names, day, today, project, colorOf, counted, onDay }) {
   const [asks, setAsks] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => onSnapshot(doc(db, 'users', uid, 'claudeAskText', day),
     snap => setAsks(askList(snap.data())),
     err => setError(err.message || 'Could not load the asks.')), [uid, day]);
 
-  const shown = (asks || []).filter(a => project === 'all' || a.project === project);
+  const shown = withRepoNames(asks, names).filter(a => project === 'all' || a.project === project);
   // Asks known only as a count still say which repo they were for.
   const untold = counted.map(c => ({ ...c, count: c.count - shown.filter(a => a.project === c.project).length })).filter(c => c.count > 0);
   const missing = untold.reduce((s, c) => s + c.count, 0);

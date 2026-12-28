@@ -237,7 +237,7 @@ async function loadClaudeAsks(uid, week, prior, today) {
       `users/${uid}/data/claudeUsage`, `users/${uid}/data/claudeAskLog`,
       ...months.map(m => `users/${uid}/claudeAsks/${m}`),
     ].map(async path => (await db.doc(path).get()).data() || null));
-    return claudeAsksForWeek(usage, week, prior, { log: { lastAt: log?.lastAt, months: asks }, today });
+    return claudeAsksForWeek(usage, week, prior, { log: { lastAt: log?.lastAt, repoNames: log?.repoNames, months: asks }, today });
   } catch (err) {
     console.error('[send-weekly-summary] claude usage read failed', err);
     return null;
