@@ -19,6 +19,7 @@
     "api/backup-user-data.js": { "maxDuration": 60 },
     "api/collect-meal-vote.js": { "maxDuration": 60 },
     "api/year-review.js": { "maxDuration": 60 },
+    "api/deployments.js": { "maxDuration": 60 },
     "api/sync-oura.js": { "maxDuration": 60 },
     "api/oura/data.js": { "maxDuration": 60 },
     "api/oura/backfill.js": { "maxDuration": 60 }
