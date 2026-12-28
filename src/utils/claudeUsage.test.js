@@ -4,10 +4,10 @@ import {
   parseTranscript, aggregateRecords, mergeRows, priceFor, normalizeModel, modelFamily,
   projectName, budgetPlan, dailySeries, monthlySeries, totals, sanitizeRows, tokenCost,
   parseAsks, aggregateAsks, mergeAsks, askSeries, askTotals,
-  combineAsks, loggedThrough, asksByProject, withProjects,
+  combineAsks, loggedThrough, asksByProject, withProjects, combineRows, loggedRows,
 } from './claudeUsage.js';
-import { readAsks, withHook, withoutHook } from '../../public/claude-asks.mjs';
-import { asksByMonth, readKey, sameKey } from '../../lib/claudeAskLog.js';
+import { readAsks, readUsage, withHook, withoutHook } from '../../public/claude-asks.mjs';
+import { asksByMonth, readKey, sameKey, usageByDay, addUsage } from '../../lib/claudeAskLog.js';
 
 const line = (o) => JSON.stringify({
   type: 'assistant', requestId: 'req_1', sessionId: 's1', cwd: '/Users/dan/OneDrive/PrepDay',
@@ -26,6 +26,8 @@ test('model names normalise and price by longest prefix', () => {
   assert.equal(priceFor('claude-opus-5-5').cacheRead, 0.2);
   assert.ok(Math.abs(priceFor('claude-sonnet-4-6').cacheRead - 0.3) < 1e-12);
   assert.equal(priceFor('gpt-4'), null);
+  assert.deepEqual(priceFor('claude-opus-5-6'), priceFor('claude-opus-5-5'));
+  assert.deepEqual(priceFor('claude-sonnet-5-6'), priceFor('claude-sonnet-5-5'));
   assert.equal(modelFamily('claude-mythos-5-2'), 'fable');
 });
 
@@ -199,6 +201,39 @@ test('imported and logged asks are not added together; a silent log stops vouchi
   assert.equal(loggedThrough('2026-11-01T17:00:00Z', '2026-11-05'), '2026-11-05');
   assert.equal(loggedThrough('2026-10-01T17:00:00Z', '2026-11-05'), '2026-10-01');
   assert.equal(loggedThrough(undefined, '2026-11-05'), null);
+});
+
+test('logged usage matches an import of the same transcript, and is counted once', () => {
+  const text = [
+    line(), line(),
+    line({ message: { id: 'm2', model: 'claude-sonnet-5-6', usage: { input_tokens: 5, output_tokens: 7, cache_creation_input_tokens: 9, speed: 'fast' } }, isSidechain: true }),
+    line({ message: { id: 'm3', model: '<synthetic>', usage: {} } }),
+  ].join('\n');
+  const imported = aggregateRecords(parseTranscript(text), 'logged');
+  const sent = readUsage(text);
+  assert.equal(sent.length, 2);
+  assert.ok(!JSON.stringify(sent).includes('msg_1'), 'ids are fingerprints');
+  const now = Date.parse('2026-11-04T00:00:00Z');
+  const day = usageByDay(sent, now)['2026-11-03'];
+  const first = addUsage({}, { [sent[0].id]: day[sent[0].id] });
+  const both = addUsage(first, day);
+  assert.equal(addUsage(both, day), null, 'sending again changes nothing');
+  const rows = loggedRows([both]);
+  assert.deepEqual(rows.map(r => ({ ...r, sessions: 0 })), imported.map(r => ({ ...r, sessions: 0 })));
+  // An import of the same day is not added on top.
+  assert.equal(totals(combineRows(imported, rows)).cost, totals(imported).cost);
+  assert.equal(totals(combineRows([], rows)).msgs, 2);
+  assert.equal(totals(combineRows([{ ...imported[0], msgs: 9 }], rows)).msgs, 10, 'the fuller count wins per model');
+  assert.deepEqual(loggedRows([{ rows: '{bad' }, undefined]), []);
+});
+
+test('usage that is not well formed is dropped', () => {
+  const now = Date.parse('2026-12-24T12:00:00Z');
+  const ok = { id: '0123456789abcdef', at: '2026-12-01T01:00:00Z', project: 'p', model: 'claude-opus-5-6', tokens: [1, -5, 'x', 1e99] };
+  const days = usageByDay([{ ...ok, id: '__proto__' }, { ...ok, at: 'x' }, { ...ok, model: '<b>' }, { ...ok, tokens: 3 }, null, ok], now);
+  assert.deepEqual(Object.keys(days), ['2026-11-30']);
+  const r = days['2026-11-30'][ok.id];
+  assert.deepEqual([r.input, r.output, r.cacheRead, r.cacheW5m, r.cacheW1h], [1, 0, 0, 1e8, 0]);
 });
 
 test('installing the hook keeps other settings and hooks, and is repeatable', () => {
