@@ -227,6 +227,19 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
 }
 
+.legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.9rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+}
+
+.legend li { display: flex; align-items: center; gap: 0.35rem; }
+
 .tooltipTitle { font-weight: 700; margin-bottom: 0.3rem; }
 .tooltipRow { display: flex; align-items: center; gap: 0.4rem; }
 .tooltipVal { margin-left: auto; padding-left: 0.8rem; font-variant-numeric: tabular-nums; }
@@ -282,7 +295,7 @@
 @media (max-width: 600px) {
   .budgetField { margin-left: 0; }
   .twoCol { grid-template-columns: 1fr; }
-  .table th:nth-child(5), .table td:nth-child(5) { display: none; }
+  .table th:last-child, .table td:last-child { display: none; }
 }
 
 .copyRow { margin: 0.5rem 0; }

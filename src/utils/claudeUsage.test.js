@@ -4,7 +4,7 @@ import {
   parseTranscript, aggregateRecords, mergeRows, priceFor, normalizeModel, modelFamily,
   projectName, budgetPlan, dailySeries, monthlySeries, totals, sanitizeRows, tokenCost,
   parseAsks, aggregateAsks, mergeAsks, askSeries, askTotals,
-  combineAsks, loggedThrough,
+  combineAsks, loggedThrough, asksByProject, withProjects,
 } from './claudeUsage.js';
 import { readAsks, withHook, withoutHook } from '../../public/claude-asks.mjs';
 import { asksByMonth, readKey, sameKey } from '../../lib/claudeAskLog.js';
@@ -32,6 +32,26 @@ test('model names normalise and price by longest prefix', () => {
 test('project name comes from the cwd, folder name as fallback', () => {
   assert.equal(projectName('C:\\Users\\dan\\OneDrive\\recipe-tracker'), 'recipe-tracker');
   assert.equal(projectName('', '-home-user-PrepDay'), 'PrepDay');
+});
+
+test('a worktree session counts as its repo, in the page and in the logging hook', () => {
+  const win = 'C:\\Users\\dan\\PrepDay\\.claude\\worktrees\\confident-rubin-79fa3a';
+  const mac = '/Users/dan/PrepDay/.claude/worktrees/confident-rubin-79fa3a/src';
+  for (const cwd of [win, mac]) {
+    assert.equal(projectName(cwd), 'PrepDay');
+    assert.equal(readAsks(ask('hi', { cwd }))[0].project, 'PrepDay');
+  }
+  const folder = 'C--Users-dan-PrepDay--claude-worktrees-confident-rubin-79fa3a';
+  assert.equal(projectName('', folder), 'PrepDay');
+  assert.equal(readAsks(ask('hi', { cwd: '' }), { folder })[0].project, 'PrepDay');
+});
+
+test('asks split by project, per day and overall', () => {
+  const a = (day, project, count) => ({ day, project, count });
+  const asks = [a('2026-11-03', 'p', 1), a('2026-11-03', 'q', 4), a('2026-11-04', 'p', 5), a('2026-11-04', 'r', 0)];
+  assert.deepEqual(asksByProject(asks), [{ project: 'p', count: 6 }, { project: 'q', count: 4 }]);
+  const s = withProjects([{ day: '2026-11-02', asks: null }, { day: '2026-11-03', asks: 5 }], asks);
+  assert.deepEqual(s.map(d => d.projects), [[], [{ project: 'q', count: 4 }, { project: 'p', count: 1 }]]);
 });
 
 test('parseTranscript dedupes repeated content-block lines and prices tokens', () => {

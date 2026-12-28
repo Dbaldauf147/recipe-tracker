@@ -99,12 +99,16 @@ export function tokenCost(model, t, { fast = false } = {}) {
   return fast ? dollars * 2 : dollars;
 }
 
-/** Last path segment of a cwd, e.g. "C:\\Users\\dan\\OneDrive\\PrepDay" → "PrepDay". */
+/**
+ * Last path segment of a cwd, e.g. "C:\\Users\\dan\\OneDrive\\PrepDay" → "PrepDay".
+ * A session in a git worktree (PrepDay/.claude/worktrees/some-name) belongs to
+ * the repo it was made from, not to a project called "some-name".
+ */
 export function projectName(cwd, fallback = '') {
-  const parts = String(cwd || '').split(/[\\/]+/).filter(Boolean);
+  const parts = String(cwd || '').replace(/[\\/]\.claude[\\/]worktrees[\\/].*$/, '').split(/[\\/]+/).filter(Boolean);
   if (parts.length) return parts[parts.length - 1];
   // Claude Code's folder names are the cwd with separators turned into dashes.
-  const f = String(fallback || '').replace(/^-+/, '');
+  const f = String(fallback || '').replace(/--claude-worktrees-.*$/, '').replace(/^-+/, '');
   return f ? f.split('-').filter(Boolean).pop() : 'unknown';
 }
 
@@ -318,6 +322,21 @@ export function askSeries({ asks = [], rows = [], through = null }, days) {
     const unknown = !known.length || day < known[0] || day > last || read.has(day);
     return { day, asks: unknown ? null : 0 };
   });
+}
+
+/** Total asks per project, most first → [{ project, count }]; projects without any are left out. */
+export function asksByProject(asks) {
+  const out = new Map();
+  for (const a of asks || []) out.set(a.project, (out.get(a.project) || 0) + a.count);
+  return [...out.entries()].filter(([, count]) => count > 0).map(([project, count]) => ({ project, count }))
+    .sort((a, b) => b.count - a.count || a.project.localeCompare(b.project));
+}
+
+/** Adds to each day of an askSeries its split: `projects`, as asksByProject. */
+export function withProjects(series, asks) {
+  const byDay = new Map();
+  for (const a of asks || []) byDay.set(a.day, [...(byDay.get(a.day) || []), a]);
+  return series.map(d => ({ ...d, projects: asksByProject(byDay.get(d.day)) }));
 }
 
 /** Stored month docs of the automatic log ({ asks: { id: { d, p } } }) → asks per day/project. */
