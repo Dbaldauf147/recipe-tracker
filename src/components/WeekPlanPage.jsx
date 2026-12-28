@@ -1794,14 +1794,16 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
     const start = isoDate(addDays(weekStart, -1));
     const end = isoDate(addDays(weekStart, 6));
     try {
-      const res = await fetch(`/api/voting-events?start=${start}&end=${end}`);
-      const data = await res.json();
+      const token = await user?.getIdToken?.();
+      const data = token
+        ? await (await fetch(`/api/voting-events?start=${start}&end=${end}`, { headers: { Authorization: `Bearer ${token}` } })).json()
+        : {};
       setVotingByDate(data.eventsByDay || {});
     } catch {
       setVotingByDate({});
     }
     setVotingWeek(isoDate(weekStart));
-  }, [weekStart]);
+  }, [weekStart, user]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { fetchVotingEvents(); }, [fetchVotingEvents]);

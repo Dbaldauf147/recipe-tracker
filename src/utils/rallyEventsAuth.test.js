@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { whoIsAsking } from '../../lib/ownerRequest.js';
 import { OWNER_EMAIL } from './pageAccess.js';
 import rallyEvents from '../../api/rally-events.js';
+import votingEvents from '../../api/voting-events.js';
 import reachoutToday from '../../api/reachout-today.js';
 
 const asking = (authorization, email) =>
@@ -23,7 +24,7 @@ test('the Rally feeds send nothing, and never call Rally, without a sign-in', as
   globalThis.fetch = async () => { calls += 1; throw new Error('should not be called'); };
   process.env.RALLY_EXPORT_KEY = 'k';
   try {
-    for (const handler of [rallyEvents, reachoutToday]) for (const headers of [{}, { authorization: 'Bearer not-a-token' }]) {
+    for (const handler of [rallyEvents, votingEvents, reachoutToday]) for (const headers of [{}, { authorization: 'Bearer not-a-token' }]) {
       const res = { setHeader() {}, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
       await handler({ headers, query: { start: '2026-12-27', end: '2027-01-03' } }, res);
       assert.equal(res.code, 401);
