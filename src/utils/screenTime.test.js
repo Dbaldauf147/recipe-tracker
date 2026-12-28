@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyEvent, applyThreshold, minutesSinceMidnight, cleanApp, cleanTz, dateKeyIn, shiftDateKey, summarizeScreenTime, renderScreenTimeEmail,
+  applyEvent, applyThreshold, minutesSinceMidnight, cleanApp, cleanTz, dateKeyIn, shiftDateKey, summarizeScreenTime, summarizeUsageWeek, renderScreenTimeEmail,
   fmtMinutes, MAX_SESSION_SECONDS,
 } from '../../lib/screenTime.js';
 
@@ -142,4 +142,30 @@ test('threshold minutes must be a sane whole number', () => {
   for (const bad of [0, -5, 2.5, 'abc', undefined, 1441]) {
     assert.equal(applyThreshold(undefined, bad, now, ET), null, String(bad));
   }
+});
+
+const WEEK = Array.from({ length: 7 }, (_, i) => shiftDateKey('2026-12-20', -i)); // Sun Dec 20 – Sat Dec 26
+
+test('the week against the 90 days before it, weekday by weekday', () => {
+  const days = { '2026-12-21': { instagram: 3600 } };
+  // 100 days back: Sundays 70m, other days 10m; beyond 90 days, huge.
+  for (let i = 1; i <= 100; i++) {
+    days[shiftDateKey('2026-12-20', i)] = { instagram: i > 90 ? 60000 : i % 7 === 0 ? 4200 : 600 };
+  }
+  const u = summarizeUsageWeek(days, WEEK);
+  assert.deepEqual([u.byWeekday, u.historyDays, u.total], [true, 90, 60]);
+  assert.deepEqual(u.days.map(d => Math.round(d.usual)), [70, 10, 10, 10, 10, 10, 10]);
+  assert.deepEqual(u.days.map(d => d.minutes), [0, 60, 0, 0, 0, 0, 0]);
+});
+
+test('little or no history: a flat average so far, then no line at all', () => {
+  const some = summarizeUsageWeek({ '2026-12-17': { instagram: 1800 }, '2026-12-18': { instagram: 3600 } }, WEEK);
+  assert.deepEqual([some.byWeekday, some.historyDays, some.usualPerDay], [false, 3, 30]); // the 19th is a 0
+  assert.ok(some.days.every(d => d.usual === 30));
+  const first = summarizeUsageWeek({ '2026-12-22': { instagram: 1800 } }, WEEK);
+  assert.equal(first.usualPerDay, null);
+  assert.deepEqual(first.days.map(d => d.minutes), [null, null, 30, 0, 0, 0, 0]);
+  assert.equal(first.perDay, 6);
+  assert.equal(summarizeUsageWeek({}, WEEK), null);
+  assert.equal(summarizeUsageWeek({ '2026-12-27': { instagram: 60 } }, WEEK), null); // began after the week
 });

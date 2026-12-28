@@ -1349,3 +1349,25 @@ test('Claude asks: a dot per day, compared to the week before, gaps when not imp
   // Everyone but the owner.
   assert.doesNotMatch(renderWeeklySummary({ stats, priorStats: stats }).html, /Claude asks/);
 });
+
+test('the Instagram section shows only for someone who tracks it', async () => {
+  const { summarizeUsageWeek, shiftDateKey } = await import('../../lib/screenTime.js');
+  const wk = lastCompleteWeek('2026-12-28');
+  const stats = summarizeWeek({}, wk);
+  const none = renderWeeklySummary({ stats, priorStats: stats });
+  assert.ok(!/instagram/i.test(none.html + none.text));
+
+  const days = {};
+  for (let i = 1; i <= 90; i++) days[shiftDateKey(wk.start, i)] = { instagram: 3600 };
+  for (const d of wk.days) days[d] = { instagram: 2700 };
+  const svgs = [];
+  const out = renderWeeklySummary({
+    stats, priorStats: stats, instagram: summarizeUsageWeek(days, wk.days),
+    rasterize: svg => { svgs.push(svg); return Buffer.from('x'); },
+  });
+  assert.match(out.text, /45m a day · 15m less than your average over the 90 days before \(1h 00m\)/);
+  assert.match(out.html, /average for each weekday over the 90 days before this week/);
+  const chart = svgs.find(s => (s.match(/<path fill="#c96442"/g) || []).length === 7);
+  assert.ok(chart, 'seven bars');
+  assert.match(chart, /<polyline[^>]*stroke="#2563eb"/);
+});
