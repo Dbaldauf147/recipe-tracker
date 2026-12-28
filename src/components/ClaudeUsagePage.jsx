@@ -9,6 +9,7 @@ import {
   asksByProject, withProjects, combineRows, loggedRows, askList, withRepoNames,
   localDay, addDays, modelFamily, money, pct, compactTokens,
 } from '../utils/claudeUsage';
+import { useDeployments } from '../hooks/useDeployments';
 import styles from './ClaudeUsagePage.module.css';
 
 // Fixed family → hue mapping (categorical slots, never re-assigned by rank).
@@ -69,12 +70,14 @@ function CostTooltip({ active, payload, label, labelFormat }) {
   );
 }
 
-function AskTooltip({ active, payload, colorOf }) {
+const plural = (n, noun) => `${n.toLocaleString()} ${noun}${n === 1 ? '' : 's'}`;
+
+function DayTooltip({ active, payload, colorOf, noun }) {
   const d = active && payload?.[0]?.payload;
   if (!d || d.asks === null) return null;
   return (
     <div className={styles.tooltip}>
-      <div className={styles.tooltipTitle}>{shortDay(d.day)} · {d.asks} ask{d.asks === 1 ? '' : 's'}</div>
+      <div className={styles.tooltipTitle}>{shortDay(d.day)} · {plural(d.asks, noun)}</div>
       {d.projects.map(p => (
         <div key={p.project} className={styles.tooltipRow}>
           <span className={styles.swatch} style={{ background: colorOf(p.project) }} />
@@ -82,6 +85,38 @@ function AskTooltip({ active, payload, colorOf }) {
           <span className={styles.tooltipVal}>{p.count}</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Counts per day stacked by project; clicking a day opens or closes it. `series` is as withProjects. */
+function ProjectDayChart({ series, colors, colorOf, noun, dense, openDay, onDay }) {
+  const inRange = asksByProject(series.flatMap(d => d.projects)).map(p => p.project);
+  const named = [...colors.keys()].filter(p => inRange.includes(p));
+  const rest = inRange.filter(p => !colors.has(p));
+  const countIn = (d, names) => (d.asks === null ? null : d.projects.reduce((s, p) => s + (names.includes(p.project) ? p.count : 0), 0));
+  const stacks = named.map(p => ({ name: p, color: colors.get(p), value: d => countIn(d, [p]) }));
+  if (rest.length) stacks.push({ name: rest.length === 1 ? rest[0] : `Other (${rest.length})`, color: OTHER_COLOR, value: d => countIn(d, rest) });
+  return (
+    <div className={styles.chart}>
+      <ResponsiveContainer width="100%" height={220}>
+        <BarChart data={series} className={styles.clickable} onClick={e => { if (e?.activeLabel) onDay(d => (d === e.activeLabel ? null : e.activeLabel)); }} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap={dense ? 0 : 1}>
+          <CartesianGrid vertical={false} stroke="var(--color-border-light)" />
+          <XAxis dataKey="day" tickFormatter={shortDay} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} minTickGap={24} />
+          <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} width={44} />
+          <Tooltip cursor={{ fill: 'var(--color-surface-alt)' }} content={<DayTooltip colorOf={colorOf} noun={noun} />} />
+          {stacks.map(s => (
+            <Bar key={s.name} name={s.name} dataKey={s.value} stackId="a" fill={s.color} isAnimationActive={false}>
+              {openDay && series.map(d => <Cell key={d.day} fillOpacity={d.day === openDay ? 1 : 0.35} />)}
+            </Bar>
+          ))}
+        </BarChart>
+      </ResponsiveContainer>
+      <ul className={styles.legend}>
+        {stacks.map(s => (
+          <li key={s.name}><span className={styles.swatch} style={{ background: s.color }} />{s.name}</li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -96,7 +131,9 @@ export function ClaudeUsagePage({ user, onClose }) {
   const [range, setRange] = useState(90);
   const [project, setProject] = useState('all');
   const [budgetDraft, setBudgetDraft] = useState('50');
-  const [openDay, setOpenDay] = useState(null); // the day whose asks are listed under the chart
+  const [openDay, setOpenDay] = useState(null); // the day listed under the activity chart
+  const [activity, setActivity] = useState('deployments'); // or 'asks'
+  const deployments = useDeployments(user, range);
   const [dragOver, setDragOver] = useState(false);
   const folderInput = useRef(null);
   const fileInput = useRef(null);
@@ -243,8 +280,22 @@ export function ClaudeUsagePage({ user, onClose }) {
     return { rows: fix(data?.rows), asks: fix(data?.asks), logRows: fix(log?.rows), logAsks: fix(log?.asks) };
   }, [data, log]);
   const allRows = useMemo(() => combineRows(byRepo.rows, byRepo.logRows), [byRepo]);
-  const projects = useMemo(() => [...new Set([...groupBy(allRows, r => r.project).map(g => g.key), ...[...byRepo.asks, ...byRepo.logAsks].map(a => a.project)])], [allRows, byRepo]);
+  const projects = useMemo(() => [...new Set([...groupBy(allRows, r => r.project).map(g => g.key), ...[...byRepo.asks, ...byRepo.logAsks].map(a => a.project), ...(deployments.list || []).map(d => d.repo)])], [allRows, byRepo, deployments.list]);
   const rows = useMemo(() => (project === 'all' ? allRows : allRows.filter(r => r.project === project)), [allRows, project]);
+
+  const deployCounts = useMemo(() => (deployments.list || []).map(d => ({ day: localDay(d.at), project: d.repo, count: 1 })), [deployments.list]);
+
+  // One set of colours for both charts and the project table.
+  const colors = useMemo(() => new Map(asksByProject([...deployCounts, ...combineAsks(byRepo.asks, byRepo.logAsks)])
+    .slice(0, PROJECT_COLORS.length).map((p, i) => [p.project, PROJECT_COLORS[i]])), [deployCounts, byRepo]);
+  const colorOf = p => colors.get(p) || OTHER_COLOR;
+
+  const deploySeries = useMemo(() => {
+    const mine = deployCounts.filter(d => project === 'all' || d.project === project);
+    const days = dailySeries([], addDays(today, -(range - 1)), today).map(d => ({ day: d.day }));
+    return withProjects(days, mine).map(d => ({ ...d, asks: d.projects.reduce((s, p) => s + p.count, 0) }));
+  }, [deployCounts, project, range, today]);
+  const deployTotal = deploySeries.reduce((s, d) => s + d.asks, 0);
 
   const askView = useMemo(() => {
     const mine = list => (project === 'all' ? list : list.filter(x => x.project === project));
@@ -253,14 +304,8 @@ export function ClaudeUsagePage({ user, onClose }) {
     const all = combineAsks(byRepo.asks, byRepo.logAsks);
     const asks = mine(all);
     const series = withProjects(askSeries({ asks, rows: mine(byRepo.rows), through }, days), asks);
-    const colors = new Map(asksByProject(all).slice(0, PROJECT_COLORS.length).map((p, i) => [p.project, PROJECT_COLORS[i]]));
     const byProject = asksByProject(asks.filter(a => a.day >= days[0] && a.day <= today));
-    const named = [...colors.keys()].filter(p => byProject.some(b => b.project === p));
-    const rest = byProject.filter(b => !colors.has(b.project)).map(b => b.project);
-    const countIn = (d, names) => (d.asks === null ? null : d.projects.reduce((s, p) => s + (names.includes(p.project) ? p.count : 0), 0));
-    const stacks = named.map(p => ({ name: p, color: colors.get(p), value: d => countIn(d, [p]) }));
-    if (rest.length) stacks.push({ name: rest.length === 1 ? rest[0] : `Other (${rest.length})`, color: OTHER_COLOR, value: d => countIn(d, rest) });
-    return { series, through, stacks, byProject, colorOf: p => colors.get(p) || OTHER_COLOR, ...askTotals(series) };
+    return { series, through, byProject, ...askTotals(series) };
   }, [data, log, byRepo, project, range, today]);
 
   const view = useMemo(() => {
@@ -405,38 +450,42 @@ export function ClaudeUsagePage({ user, onClose }) {
               </p>
 
               <section className={styles.card}>
-                <h2 className={styles.cardTitle}>Asks per day by project {askView.days > 0 && (
-                  <span className={styles.cardHint}>{askView.total.toLocaleString()} ask{askView.total === 1 ? '' : 's'} · {askView.perDay.toFixed(1)} a day</span>
-                )}</h2>
-                {askView.days > 0 ? (
-                  <div className={styles.chart}>
-                    <ResponsiveContainer width="100%" height={220}>
-                      <BarChart data={askView.series} className={styles.clickable} onClick={e => { if (e?.activeLabel) setOpenDay(d => (d === e.activeLabel ? null : e.activeLabel)); }} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap={range > 90 ? 0 : 1}>
-                        <CartesianGrid vertical={false} stroke="var(--color-border-light)" />
-                        <XAxis dataKey="day" tickFormatter={shortDay} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} minTickGap={24} />
-                        <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: 'var(--color-text-muted)' }} axisLine={false} tickLine={false} width={44} />
-                        <Tooltip cursor={{ fill: 'var(--color-surface-alt)' }} content={<AskTooltip colorOf={askView.colorOf} />} />
-                        {askView.stacks.map(s => (
-                          <Bar key={s.name} name={s.name} dataKey={s.value} stackId="a" fill={s.color} isAnimationActive={false}>
-                            {openDay && askView.series.map(d => <Cell key={d.day} fillOpacity={d.day === openDay ? 1 : 0.35} />)}
-                          </Bar>
-                        ))}
-                      </BarChart>
-                    </ResponsiveContainer>
-                    <ul className={styles.legend}>
-                      {askView.stacks.map(s => (
-                        <li key={s.name}><span className={styles.swatch} style={{ background: s.color }} />{s.name}</li>
-                      ))}
-                    </ul>
+                <div className={styles.activityHead}>
+                  <h2 className={styles.cardTitle}>{activity === 'deployments' ? 'Vercel deployments per day' : 'Asks per day by project'}
+                    {activity === 'deployments' && deployments.list && <span className={styles.cardHint}>{plural(deployTotal, 'deployment')} · {(deployTotal / range).toFixed(1)} a day</span>}
+                    {activity === 'asks' && askView.days > 0 && <span className={styles.cardHint}>{plural(askView.total, 'ask')} · {askView.perDay.toFixed(1)} a day</span>}
+                  </h2>
+                  <div className={styles.segmented} role="tablist" aria-label="Activity">
+                    {[['deployments', 'Deployments'], ['asks', 'Asks']].map(([key, label]) => (
+                      <button key={key} role="tab" aria-selected={activity === key} className={activity === key ? styles.segOn : ''} onClick={() => setActivity(key)}>{label}</button>
+                    ))}
                   </div>
-                ) : <p className={styles.note}>No asks counted in this range yet. Set up automatic logging above, or import your transcripts again — earlier imports only kept token counts.</p>}
-                <p className={styles.note}>
-                  An ask is a prompt you sent; Claude's replies, tool calls and subagents don't count. Click a day to see what you asked.
-                  {askView.through && askView.through < today && ` Counted through ${shortDay(askView.through)} — days after that are blank, here and in the weekly email.`}
-                </p>
-                {openDay && (
-                  <DayAsks key={openDay} uid={user.uid} names={log?.repoNames} day={openDay} today={today} project={project} colorOf={askView.colorOf}
-                    counted={askView.series.find(d => d.day === openDay)?.projects || []} onDay={setOpenDay} />
+                </div>
+                {activity === 'deployments' ? (
+                  <>
+                    <DeploymentStatus state={deployments} />
+                    {deployments.list && (
+                      <>
+                        <ProjectDayChart series={deploySeries} colors={colors} colorOf={colorOf} noun="deployment" dense={range > 90} openDay={openDay} onDay={setOpenDay} />
+                        <p className={styles.note}>Production deployments on Vercel, so each merged change counts once and previews are left out. Click a day to see them. Refreshes every minute.</p>
+                        {openDay && <DayDeployments list={deployments.list} day={openDay} today={today} project={project} colorOf={colorOf} onDay={setOpenDay} />}
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {askView.days > 0
+                      ? <ProjectDayChart series={askView.series} colors={colors} colorOf={colorOf} noun="ask" dense={range > 90} openDay={openDay} onDay={setOpenDay} />
+                      : <p className={styles.note}>No asks counted in this range yet. Set up automatic logging above, or import your transcripts again — earlier imports only kept token counts.</p>}
+                    <p className={styles.note}>
+                      An ask is a prompt you sent; Claude's replies, tool calls and subagents don't count. Click a day to see what you asked.
+                      {askView.through && askView.through < today && ` Counted through ${shortDay(askView.through)} — days after that are blank, here and in the weekly email.`}
+                    </p>
+                    {openDay && (
+                      <DayAsks key={openDay} uid={user.uid} names={log?.repoNames} day={openDay} today={today} project={project} colorOf={colorOf}
+                        counted={askView.series.find(d => d.day === openDay)?.projects || []} onDay={setOpenDay} />
+                    )}
+                  </>
                 )}
               </section>
 
@@ -518,7 +567,7 @@ export function ClaudeUsagePage({ user, onClose }) {
               <div className={styles.twoCol}>
                 <section className={styles.card}>
                   <h2 className={styles.cardTitle}>By project</h2>
-                  <UsageTable groups={projectGroups} total={view.t.cost} swatch={g => askView.colorOf(g.key)} showAsks />
+                  <UsageTable groups={projectGroups} total={view.t.cost} swatch={g => colorOf(g.key)} showAsks />
                 </section>
                 <section className={styles.card}>
                   <h2 className={styles.cardTitle}>By model</h2>
@@ -599,6 +648,72 @@ function AskLogger({ log, onCreateKey }) {
   );
 }
 
+function DayHead({ day, today, project, onDay }) {
+  return (
+    <div className={styles.dayHead}>
+      <h3 className={styles.dayTitle}>
+        {new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
+        {project !== 'all' && ` · ${project}`}
+      </h3>
+      <button className={styles.dayBtn} aria-label="Previous day" onClick={() => onDay(addDays(day, -1))}>‹</button>
+      <button className={styles.dayBtn} aria-label="Next day" disabled={day >= today} onClick={() => onDay(addDays(day, 1))}>›</button>
+      <button className={styles.dayBtn} aria-label="Close" onClick={() => onDay(null)}>×</button>
+    </div>
+  );
+}
+
+const timeOf = at => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+function RepoName({ name, colorOf }) {
+  return <span className={styles.repo}><span className={styles.swatch} style={{ background: colorOf(name) }} />{name}</span>;
+}
+
+function DeploymentStatus({ state: { list, error, code } }) {
+  if (code === 'no-token' || code === 'bad-token') {
+    return (
+      <div className={styles.note}>
+        <p>{code === 'no-token' ? 'Prep Day needs a Vercel access token to read your deployments.' : 'Vercel refused the access token. It may have expired or been deleted.'}</p>
+        <ol className={styles.steps}>
+          <li>Create one at <a href="https://vercel.com/account/settings/tokens" target="_blank" rel="noreferrer">vercel.com/account/settings/tokens</a>, scoped to the team your projects are in.</li>
+          <li>In Vercel, open the recipe-tracker project → Settings → Environment Variables, and save it as <code>DEPLOYMENTS_TOKEN</code> for Production, marked Sensitive.</li>
+          <li>Redeploy recipe-tracker, then reload this page.</li>
+        </ol>
+      </div>
+    );
+  }
+  if (error) return <p className={styles.note}>{error}</p>;
+  return list ? null : <p className={styles.note}>Loading deployments…</p>;
+}
+
+const STATE_LABELS = { ERROR: 'Failed', CANCELED: 'Canceled', BLOCKED: 'Blocked', QUEUED: 'Queued', INITIALIZING: 'Building', BUILDING: 'Building' };
+
+function DayDeployments({ list, day, today, project, colorOf, onDay }) {
+  const shown = list.filter(d => localDay(d.at) === day && (project === 'all' || d.repo === project)).sort((a, b) => a.at - b.at);
+  return (
+    <div className={styles.dayAsks}>
+      <DayHead day={day} today={today} project={project} onDay={onDay} />
+      {shown.length > 0 ? (
+        <table className={`${styles.table} ${styles.askTable}`}>
+          <thead><tr><th>Time</th><th>Repo</th><th>Change</th></tr></thead>
+          <tbody>
+            {shown.map(d => (
+              <tr key={d.id}>
+                <td>{timeOf(d.at)}</td>
+                <td><RepoName name={d.repo} colorOf={colorOf} /></td>
+                <td>
+                  {STATE_LABELS[d.state] && <strong className={d.state === 'ERROR' ? styles.failed : ''}>{STATE_LABELS[d.state]}: </strong>}
+                  {d.url ? <a href={d.url} target="_blank" rel="noreferrer">{d.title || 'Deployment'}</a> : d.title || 'Deployment'}
+                  {d.prUrl && <> · <a href={d.prUrl} target="_blank" rel="noreferrer">PR #{d.pr}</a></>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <p className={styles.note}>No deployments this day.</p>}
+    </div>
+  );
+}
+
 function DayAsks({ uid, names, day, today, project, colorOf, counted, onDay }) {
   const [asks, setAsks] = useState(null);
   const [error, setError] = useState('');
@@ -612,15 +727,7 @@ function DayAsks({ uid, names, day, today, project, colorOf, counted, onDay }) {
   const missing = untold.reduce((s, c) => s + c.count, 0);
   return (
     <div className={styles.dayAsks}>
-      <div className={styles.dayHead}>
-        <h3 className={styles.dayTitle}>
-          {new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}
-          {project !== 'all' && ` · ${project}`}
-        </h3>
-        <button className={styles.dayBtn} aria-label="Previous day" onClick={() => onDay(addDays(day, -1))}>‹</button>
-        <button className={styles.dayBtn} aria-label="Next day" disabled={day >= today} onClick={() => onDay(addDays(day, 1))}>›</button>
-        <button className={styles.dayBtn} aria-label="Close" onClick={() => onDay(null)}>×</button>
-      </div>
+      <DayHead day={day} today={today} project={project} onDay={onDay} />
       {error && <p className={styles.note}>{error}</p>}
       {!asks && !error && <p className={styles.note}>Loading…</p>}
       {asks && shown.length + missing > 0 && (
@@ -629,15 +736,15 @@ function DayAsks({ uid, names, day, today, project, colorOf, counted, onDay }) {
           <tbody>
             {shown.map(a => (
               <tr key={a.id}>
-                <td>{new Date(a.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}</td>
-                <td><span className={styles.repo}><span className={styles.swatch} style={{ background: colorOf(a.project) }} />{a.project}</span></td>
+                <td>{timeOf(a.at)}</td>
+                <td><RepoName name={a.project} colorOf={colorOf} /></td>
                 <td>{a.text}</td>
               </tr>
             ))}
             {untold.map(c => (
               <tr key={c.project}>
                 <td>–</td>
-                <td><span className={styles.repo}><span className={styles.swatch} style={{ background: colorOf(c.project) }} />{c.project}</span></td>
+                <td><RepoName name={c.project} colorOf={colorOf} /></td>
                 <td className={styles.untold}>{c.count === 1 ? 'Question not recorded' : `${c.count} questions not recorded`}</td>
               </tr>
             ))}
