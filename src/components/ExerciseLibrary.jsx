@@ -476,10 +476,14 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    // Looking something up by name has to find it even if it's retired: a row
+    // left out here reads as "not in the list", while History still shows it.
+    // They come back greyed out (retiredRow), as they do under "Show retired".
+    const searching = !!q || COLUMNS.some(c => (colSearch[c.key] || '').trim());
     return library
       .map((e, originalIdx) => ({ e, originalIdx }))
       .filter(({ e }) => {
-        if (!showRetired && e.retired) return false;
+        if (!showRetired && !searching && e.retired) return false;
         if (topOnly && !e.top) return false;
         if (groupFilter && effectiveMuscleGroup(e) !== groupFilter) return false;
         // Same tests the banner counts with, so the two agree row for row.
@@ -641,7 +645,7 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
           <input type="checkbox" checked={topOnly} onChange={e => setTopOnly(e.target.checked)} />
           Top only
         </label>
-        <label className={styles.checkLabel}>
+        <label className={styles.checkLabel} title="Searching always includes retired exercises, greyed out">
           <input type="checkbox" checked={showRetired} onChange={e => setShowRetired(e.target.checked)} />
           Show retired
         </label>
