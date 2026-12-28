@@ -27,6 +27,7 @@ import {
   trendMonthWeeks,
   claudeAsksForWeek,
 } from '../lib/weeklySummary.js';
+import { summarizeUsageWeek } from '../lib/screenTime.js';
 import { WINDOW_DAYS } from '../src/utils/exerciseProgress.js';
 import { summarizeUserGrowth, monthYear, activeUserListIn, newUsersIn } from '../lib/adminGrowth.js';
 import { OWNER_EMAIL } from '../src/utils/pageAccess.js';
@@ -244,6 +245,20 @@ async function loadClaudeAsks(uid, week, prior, today) {
 }
 
 /**
+ * The week's Instagram time against the 90 days before it, from the account's
+ * own tracking. Null (no section) when it was never tracked or the read failed.
+ */
+async function loadInstagramWeek(uid, week) {
+  try {
+    const snap = await db.doc(`users/${uid}/data/screenTime`).get();
+    return summarizeUsageWeek(snap.data()?.days, week.days);
+  } catch (err) {
+    console.error('[send-weekly-summary] screen time read failed', err);
+    return null;
+  }
+}
+
+/**
  * SVG → PNG for the email's line charts, via resvg (a native module). Loaded
  * once and lazily; if it can't load on this platform the charts fall back to
  * the table-cell dots rather than taking the email down with them.
@@ -319,6 +334,7 @@ async function buildEmail(uid, userData, todayKey, { force = false } = {}) {
     adminNewUsers: growth?.newUsers ?? null,
     recipeStages: isOwner ? await loadRecipeStages(uid, userData, recipes) : null,
     claudeAsks: isOwner ? await loadClaudeAsks(uid, week, prior, todayKey) : null,
+    instagram: await loadInstagramWeek(uid, week),
     adjustmentsDue: adjustmentsDueFrom(recipes, data.dailyLog, week),
   });
   return { ...email, week };
