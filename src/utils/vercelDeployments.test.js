@@ -16,8 +16,8 @@ test('a deployment is named after the change it shipped', () => {
 
 test('compactDeployment prefers the repo to the Vercel project name', () => {
   const d = compactDeployment({ uid: 'd1', name: 'sunday', createdAt: 5, readyState: 'ERROR', inspectorUrl: 'https://vercel.com/x',
-    meta: { githubCommitRepo: 'recipe-tracker', githubCommitOrg: 'Dan', githubCommitMessage: 'Fix (#7)' } });
-  assert.deepEqual(d, { id: 'd1', at: 5, repo: 'recipe-tracker', state: 'ERROR', title: 'Fix', pr: 7, prUrl: 'https://github.com/Dan/recipe-tracker/pull/7', url: 'https://vercel.com/x' });
+    meta: { githubCommitRepo: 'recipe-tracker', githubCommitOrg: 'Dan', githubCommitSha: 'abc', githubCommitMessage: 'Fix (#7)' } });
+  assert.deepEqual(d, { id: 'd1', at: 5, repo: 'recipe-tracker', sha: 'abc', state: 'ERROR', title: 'Fix', pr: 7, prUrl: 'https://github.com/Dan/recipe-tracker/pull/7', url: 'https://vercel.com/x' });
   assert.equal(compactDeployment({ uid: 'd2', name: 'cli-project', created: 6 }).repo, 'cli-project');
 });
 

@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { collection, doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { collection, doc, onSnapshot, runTransaction, setDoc } from 'firebase/firestore';
 import { BarChart, ComposedChart, Line, Bar, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, Legend } from 'recharts';
 import { db } from '../firebase';
 import {
@@ -9,6 +9,7 @@ import {
   asksByProject, withProjects, combineRows, loggedRows, askList, withRepoNames,
   localDay, addDays, modelFamily, money, pct, compactTokens, sevenDayAverage,
 } from '../utils/claudeUsage';
+import { cleanDeployments, mergeDeployments, readMonth, addToMonths, byMonth, completeSince } from '../utils/deploymentHistory';
 import { useDeployments } from '../hooks/useDeployments';
 import styles from './ClaudeUsagePage.module.css';
 
@@ -34,6 +35,7 @@ fi`;
 
 const askLogDoc = uid => doc(db, 'users', uid, 'data', 'claudeAskLog');
 const usageDoc = uid => doc(db, 'users', uid, 'data', 'claudeUsage');
+const deploymentLogDoc = uid => doc(db, 'users', uid, 'data', 'deploymentLog');
 
 function readSourceName() {
   try { return localStorage.getItem(SOURCE_KEY) || ''; } catch { return ''; }
@@ -151,11 +153,14 @@ export function ClaudeUsagePage({ user, onClose }) {
   const [budgetDraft, setBudgetDraft] = useState('50');
   const [openDay, setOpenDay] = useState(null); // the day listed under the activity chart
   const [activity, setActivity] = useState('deployments'); // or 'asks'
-  const deployments = useDeployments(user, range);
+  const live = useDeployments(user, range);
+  const [saved, setSaved] = useState({ list: [], log: null }); // deployments kept after Vercel deletes them
+  const deployments = useMemo(() => ({ ...live, list: live.list && mergeDeployments(saved.list, live.list) }), [live, saved.list]);
   const [dragOver, setDragOver] = useState(false);
   const folderInput = useRef(null);
   const fileInput = useRef(null);
   const today = localDay(new Date().toISOString());
+  const keptFrom = addDays(today, -(DEPLOYS_KEPT_DAYS - 1));
 
   // These listeners stay open, so an ask logged or an import made anywhere shows
   // up here without a reload.
@@ -190,6 +195,39 @@ export function ClaudeUsagePage({ user, onClose }) {
     return () => stops.forEach(stop => stop());
   }, [user?.uid]);
 
+  useEffect(() => {
+    if (!user?.uid) return;
+    const fail = err => setLoadError(err.message || 'Could not load saved deployments.');
+    const stops = [
+      onSnapshot(collection(db, 'users', user.uid, 'deployments'), snap => {
+        const list = snap.docs.flatMap(d => { try { return readMonth(d.data()); } catch { return []; } });
+        setSaved(s => ({ ...s, list }));
+      }, fail),
+      onSnapshot(deploymentLogDoc(user.uid), snap => setSaved(s => ({ ...s, log: snap.exists() ? snap.data() : null })), fail),
+    ];
+    return () => stops.forEach(stop => stop());
+  }, [user?.uid]);
+
+  /** Saves a deployment history file. `file.savedTo` is the last day it covers. */
+  async function importDeployments(file) {
+    const list = cleanDeployments(file.deployments);
+    const months = Object.keys(byMonth(list));
+    const ref = m => doc(db, 'users', user.uid, 'deployments', m);
+    await runTransaction(db, async tx => {
+      const log = (await tx.get(deploymentLogDoc(user.uid))).data();
+      const docs = await Promise.all(months.map(m => tx.get(ref(m))));
+      const next = addToMonths(Object.fromEntries(docs.map((d, i) => [months[i], d.data()])), list);
+      for (const [m, d] of Object.entries(next)) tx.set(ref(m), d);
+      // The file must reach what is already on record, or a hole is left between.
+      const have = log?.completeFrom || keptFrom;
+      if (file.completeFrom < have && file.savedTo >= have) {
+        tx.set(deploymentLogDoc(user.uid), { completeFrom: file.completeFrom, savedTo: log?.savedTo || file.savedTo }, { merge: true });
+      }
+    });
+    setActivity('deployments');
+    return list.length;
+  }
+
   async function createKey() {
     if (log?.key && !window.confirm('Make a new key? Computers and cloud environments using the current one stop logging until you update them.')) return;
     const secret = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -223,6 +261,7 @@ export function ClaudeUsagePage({ user, onClose }) {
       // How far each computer's asks are known, for telling 0 from not-imported.
       const through = {};
       let transcripts = 0;
+      let deployed = 0;
       for (const f of files) {
         if (f.name.endsWith('.jsonl')) {
           transcripts += 1;
@@ -236,6 +275,7 @@ export function ClaudeUsagePage({ user, onClose }) {
         } else if (f.name.endsWith('.json')) {
           let parsed;
           try { parsed = JSON.parse(await f.text()); } catch { continue; }
+          if (parsed?.kind === 'deployment-history') deployed += await importDeployments(parsed);
           if (parsed?.kind === 'claude-usage') {
             exported = exported.concat(sanitizeRows(parsed.rows));
             const asks = sanitizeAsks(parsed.asks);
@@ -250,6 +290,10 @@ export function ClaudeUsagePage({ user, onClose }) {
       const localAsks = aggregateAsks(prompts, local, name);
       if (localAsks.length) through[name] = today;
       const incomingAsks = [...localAsks, ...exportedAsks];
+      if (!incoming.length && deployed) {
+        setStatus(`Imported ${plural(deployed, 'deployment')}.`);
+        return;
+      }
       if (!incoming.length) {
         setStatus(transcripts ? 'No Claude usage found in those transcripts.' : 'No transcripts (.jsonl) or exported usage files (.json) found.');
         return;
@@ -308,17 +352,18 @@ export function ClaudeUsagePage({ user, onClose }) {
     .slice(0, PROJECT_COLORS.length).map((p, i) => [p.project, PROJECT_COLORS[i]])), [deployCounts, byRepo]);
   const colorOf = p => colors.get(p) || OTHER_COLOR;
 
+  const deployFrom = completeSince(saved.log, keptFrom);
   const deploySeries = useMemo(() => {
     const mine = deployCounts.filter(d => project === 'all' || d.project === project);
     const days = dailySeries([], addDays(today, -(range - 1)), today).map(d => ({ day: d.day }));
     const series = withProjects(days, mine).map(d => ({ ...d, asks: d.projects.reduce((s, p) => s + p.count, 0) }));
     // Today is still filling up, so the trend stops at yesterday.
-    const complete = addDays(today, -(DEPLOYS_KEPT_DAYS - 1));
+    const complete = deployFrom;
     const trend = sevenDayAverage(series.map(d => (d.day >= complete && d.day < today ? d.asks : null)));
     return series.map((d, i) => ({ ...d, trend: trend[i] }));
-  }, [deployCounts, project, range, today]);
+  }, [deployCounts, project, range, today, deployFrom]);
   const deployTotal = deploySeries.reduce((s, d) => s + d.asks, 0);
-  const deployDays = Math.min(range, DEPLOYS_KEPT_DAYS);
+  const deployDays = deploySeries.filter(d => d.day >= deployFrom).length;
   const deployRate = deploySeries.slice(-deployDays).reduce((s, d) => s + d.asks, 0) / deployDays;
 
   const askView = useMemo(() => {
@@ -492,7 +537,8 @@ export function ClaudeUsagePage({ user, onClose }) {
                       <>
                         <ProjectDayChart series={deploySeries} colors={colors} colorOf={colorOf} noun="deployment" dense={range > 90} openDay={openDay} onDay={setOpenDay} />
                         <p className={styles.note}>Production deployments on Vercel, so each merged change counts once and previews are left out. Click a day to see them. Refreshes every minute.
-                          {range > DEPLOYS_KEPT_DAYS && ` Vercel deletes most deployments after about ${DEPLOYS_KEPT_DAYS} days, so earlier days are incomplete and the trend line leaves them out.`}</p>
+                          {range > deployDays && deployFrom < keptFrom && ` Your saved history starts on ${shortDay(deployFrom)}.`}
+                          {range > deployDays && deployFrom === keptFrom && ` Days before ${shortDay(deployFrom)} are incomplete, because Vercel deletes most deployments after about ${DEPLOYS_KEPT_DAYS} days, so the trend line leaves them out. Prep Day saves new ones every day.`}</p>
                         {openDay && <DayDeployments list={deployments.list} day={openDay} today={today} project={project} colorOf={colorOf} onDay={setOpenDay} />}
                       </>
                     )}
