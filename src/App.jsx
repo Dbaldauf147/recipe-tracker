@@ -947,7 +947,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
     { label: 'Shopping List', action: 'shopping', icon: 'shopping_cart' },
     { label: 'Eating Out', action: 'eating-out', icon: 'restaurant' },
     { label: 'Air Fryer', action: 'air-fryer', icon: 'local_fire_department' },
-    ...((user?.email === 'baldaufdan@gmail.com' || localStorage.getItem('sunday-workout-enabled') === 'true') ? [{ label: 'Workout', action: 'workout', icon: 'fitness_center' }] : []),
+    ...((user?.email === 'baldaufdan@gmail.com' || localStorage.getItem('sunday-workout-enabled') === 'true') ? [{ label: 'Training', action: 'workout', icon: 'fitness_center' }] : []),
     ...(user?.email === 'baldaufdan@gmail.com' ? [{ label: 'Habits', action: 'habits', icon: 'checklist' }] : []),
   ];
 

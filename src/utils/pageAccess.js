@@ -41,7 +41,7 @@ export const TOGGLEABLE_PAGES = [
   { key: 'shopping', label: 'Shopping List' },
   { key: 'eating-out', label: 'Eating Out' },
   { key: 'air-fryer', label: 'Air Fryer' },
-  { key: 'workout', label: 'Workout' },
+  { key: 'workout', label: 'Training' },
   { key: 'habits', label: 'Habits' },
   { key: 'nutrition-goals', label: 'Nutrition Goals' },
   { key: 'design-meal', label: 'Design a Meal' },

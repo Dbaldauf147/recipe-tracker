@@ -2304,7 +2304,7 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
                 </div>
                 <div className={styles.syncGearNote}>
                   Each workout uses its category’s time — a type counts as Weights, Cardio or Yoga based
-                  on how it’s categorized on the Workout page. Sauna is suggested on your planned workout
+                  on how it’s categorized on the Training page. Sauna is suggested on your planned workout
                   days, spread across the week until it hits your goal, with ones you’ve already logged
                   counting toward it; click a 🧖 chip on the grid to pin or remove a day. Cooking uses the
                   days you’re cooking on the Prepare grid. A kind chained to something that isn’t on that

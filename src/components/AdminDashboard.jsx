@@ -772,7 +772,7 @@ export function AdminDashboard({ onClose }) {
         saveField(target.uid, 'workoutEnabled', true),
       ]);
       setUsers(prev => prev.map(u => u.uid === target.uid ? { ...u, exerciseLibrary: myLibrary, workoutEnabled: true } : u));
-      setLibCopyMsg(`✓ Copied ${myLibrary.length} exercise${myLibrary.length === 1 ? '' : 's'} to ${targetName} and enabled their Workout tab.`);
+      setLibCopyMsg(`✓ Copied ${myLibrary.length} exercise${myLibrary.length === 1 ? '' : 's'} to ${targetName} and enabled their Training tab.`);
       setLibCopyEmail('');
     } catch (err) {
       setLibCopyMsg(`✗ ${err.message || 'Failed to copy'}`);
@@ -1472,7 +1472,7 @@ export function AdminDashboard({ onClose }) {
       <div className={styles.sourceSection}>
         <h3 className={styles.sourceHeading}>Copy Workout Library to User</h3>
         <p style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', marginBottom: '0.75rem' }}>
-          Replaces the target user&apos;s <code>exerciseLibrary</code> with a copy of yours and enables their Workout tab
+          Replaces the target user&apos;s <code>exerciseLibrary</code> with a copy of yours and enables their Training tab
           (<code>workoutEnabled: true</code>). Their workout log is not touched. They&apos;ll need to refresh / sign back in
           to see the tab.
         </p>
