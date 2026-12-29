@@ -49,7 +49,7 @@ const GRAIN_LABEL = {
 };
 
 export function UsersOverTimeChart({ snaps }) {
-  const { points, grain } = useMemo(() => summarizeUserGrowth(snaps, { maxPoints: 30 }), [snaps]);
+  const { points, grain } = useMemo(() => summarizeUserGrowth(snaps, { maxPoints: 60 }), [snaps]);
   const [hover, setHover] = useState(null); // index under the pointer
   const wrapRef = useRef(null);
 
@@ -72,11 +72,15 @@ export function UsersOverTimeChart({ snaps }) {
 
   // A gap in the data breaks the line rather than being bridged: a straight
   // segment across a day nothing was captured would be a reading nobody took.
-  const pathFor = key => points.reduce((d, p, i) => {
-    if (!Number.isFinite(p[key])) return d + ' ';
-    const cmd = (i === 0 || !Number.isFinite(points[i - 1]?.[key])) ? 'M' : 'L';
+  const pathFor = (key, from, to) => points.reduce((d, p, i) => {
+    if (i < from || i > to || !Number.isFinite(p[key])) return d + ' ';
+    const cmd = (i === from || !Number.isFinite(points[i - 1]?.[key])) ? 'M' : 'L';
     return `${d}${cmd}${xOf(i).toFixed(1)},${yOf(p[key]).toFixed(1)} `;
   }, '').trim();
+
+  // Points before the first snapshot are worked out from sign-up dates, not
+  // recorded, so that stretch is dashed. The two meet at the first snapshot.
+  const firstReal = Math.max(0, points.findIndex(p => !p.rebuilt));
 
   // Markers on every point crowd a long series, so they appear only when the
   // points are far enough apart to read; the latest one is always drawn,
@@ -125,6 +129,11 @@ export function UsersOverTimeChart({ snaps }) {
             {s.label}
           </span>
         ))}
+        {firstReal > 0 && (
+          <span style={{ fontSize: '0.74rem', color: 'var(--color-text-muted)', whiteSpace: 'nowrap' }}>
+            Dashed: from sign-up dates
+          </span>
+        )}
       </div>
 
       <div
@@ -148,8 +157,11 @@ export function UsersOverTimeChart({ snaps }) {
             <line x1={xOf(hover)} x2={xOf(hover)} y1={PAD.top} y2={PAD.top + plotH} stroke="var(--color-text-muted)" strokeWidth="1" strokeDasharray="3 3" opacity="0.6" />
           )}
 
+          {firstReal > 0 && (
+            <path d={pathFor('total', 0, firstReal)} fill="none" stroke={GROWTH_COLORS.total} strokeWidth="2" strokeDasharray="5 4" strokeLinejoin="round" />
+          )}
           {SERIES.map(s => (
-            <path key={s.key} d={pathFor(s.key)} fill="none" stroke={s.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            <path key={s.key} d={pathFor(s.key, firstReal, points.length - 1)} fill="none" stroke={s.color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           ))}
 
           {SERIES.map(s => points.map((p, i) => {
@@ -191,6 +203,8 @@ export function UsersOverTimeChart({ snaps }) {
             // Every other date once the series gets long, so the labels don't collide.
             const stride = Math.ceil(points.length / 8);
             if (i % stride !== 0 && i !== last) return null;
+            // The last date is always shown, so drop one that would sit under it.
+            if (i !== last && xOf(last) - xOf(i) < 48) return null;
             return (
               <text key={p.date} x={xOf(i)} y={H - 12} textAnchor="middle" fontSize="10" fill="var(--color-text-muted)">{tickLabel(p)}</text>
             );

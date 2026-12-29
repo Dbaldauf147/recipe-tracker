@@ -8,6 +8,7 @@ import { auth } from '../firebase';
 import { anonymousReason, accountEvidence, unidentifiedAccounts } from '../utils/duplicateAccounts';
 import { previewMerge, mergeRecipes } from '../utils/mergeAccounts';
 import { UsersOverTimeChart } from './UsersOverTimeChart';
+import { rebuildBeforeSnapshots } from '../../lib/adminGrowth.js';
 import { MealLogReports } from './MealLogReports';
 import styles from './AdminDashboard.module.css';
 
@@ -326,6 +327,26 @@ function AdminHistory({ users }) {
   }, []);
   useEffect(() => { load(); }, [load]);
 
+  // When accounts were created, for the stretch before the first snapshot.
+  const [signupDates, setSignupDates] = useState([]);
+  const [signupErr, setSignupErr] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const token = await auth.currentUser?.getIdToken();
+      const res = await fetch('/api/admin-signup-dates', { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const { dates } = await res.json();
+      if (!cancelled) setSignupDates(dates || []);
+    })().catch(() => {
+      if (!cancelled) setSignupErr('Could not load sign-up dates, so the chart starts at the first snapshot.');
+    });
+    return () => { cancelled = true; };
+  }, []);
+  const chartSnaps = useMemo(
+    () => [...rebuildBeforeSnapshots(signupDates, snaps), ...(snaps || [])],
+    [signupDates, snaps],
+  );
 
   async function snapshotNow() {
     setBusy(true);
@@ -370,15 +391,19 @@ function AdminHistory({ users }) {
       </div>
 
       <p style={{ fontSize: '0.74rem', color: 'var(--color-text-muted)', lineHeight: 1.5, margin: '0.4rem 0 0.8rem' }}>
-        Captured daily at 7:45am ET. These figures have no history of their own — a login
-        counter only ever shows its current value — so this can only know about days a
-        snapshot ran, and it starts from the first one. Every captured day is kept from
-        here on; after about thirteen months a day keeps its totals but drops its
-        per-user rows. Click a day for those rows while it still has them.
+        Captured daily at 7:45am ET. Before the first snapshot, total users is worked out
+        from the dates accounts were created (the dashed line), so accounts deleted before
+        then are missing. Active users can’t be worked out for that stretch. Every captured
+        day is kept; after about thirteen months a day keeps its totals but drops its
+        per-user rows. Click a day in the table for those rows while it still has them.
       </p>
 
       {err && (
         <p style={{ fontSize: '0.76rem', color: '#c0392b', margin: '0 0 0.6rem' }}>{err}</p>
+      )}
+
+      {signupErr && (
+        <p style={{ fontSize: '0.76rem', color: '#c0392b', margin: '0 0 0.6rem' }}>{signupErr}</p>
       )}
 
       {snaps != null && snaps.length === 0 && !err && (
@@ -388,7 +413,7 @@ function AdminHistory({ users }) {
         </p>
       )}
 
-      {snaps != null && snaps.length > 0 && <UsersOverTimeChart snaps={snaps} />}
+      {snaps != null && snaps.length > 0 && <UsersOverTimeChart snaps={chartSnaps} />}
 
       {rows.length > 0 && (
         <button
