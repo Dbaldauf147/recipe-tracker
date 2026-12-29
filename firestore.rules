@@ -8,11 +8,10 @@ rules_version = '2';
 // Two constraints shape everything below:
 //
 //  1. Firestore cannot restrict FIELDS on a read. A rule either returns the
-//     whole document or nothing. So wherever a friend legitimately needs one
-//     field off someone else's user doc (username, sharing flags, weeklyPlan,
-//     eatingOutVotes), they necessarily get the rest of that document too.
-//     Narrowing that further means moving those fields out, not writing a
-//     cleverer rule.
+//     whole document or nothing. A user document is private, so nobody
+//     but its owner and the admin may read one. What friends need off it (username, sharing flags,
+//     a shared weeklyPlan, votes) comes from the website's /api/friends, which
+//     picks the fields: see lib/friendView.js.
 //
 //  2. `get` and `list` are separate. Restricting `get` while leaving `list`
 //     open to any signed-in user would defeat the point, because a query
@@ -22,8 +21,6 @@ rules_version = '2';
 //
 // Cross-user access that is REQUIRED by existing features, and is therefore
 // deliberately allowed:
-//   • a friend reading a friend's user doc          (loadFriends, shopping list,
-//                                                    eating-out votes)
 //   • a friend reading users/{uid}/data/recipes     (granted via sharedAccess)
 //   • a friend reading AND WRITING users/{uid}/data/eatingOut and that list's
 //     users/{uid}/eatingOutImages/{spotId}          (granted via
@@ -89,15 +86,13 @@ service cloud.firestore {
 
     // ---- user documents -----------------------------------------------------
     match /users/{uid} {
-      // See constraint (1): a friend gets the whole document, not just the
-      // fields the friend features read.
+      // See constraint (1): friends go through /api/friends instead.
       // The blanket "any signed-in user may read the admin's document" grant is
       // gone: what clients actually needed off it — the shared ingredient DB,
       // the starter/discover recipes and their photos, the grid defaults — now
       // has a narrowly scoped rule of its own below.
       allow get: if isOwner(uid)
-                    || isAdmin()
-                    || isFriendOf(uid);
+                    || isAdmin();
       // See constraint (2): only the admin dashboard may enumerate users.
       allow list: if isAdmin();
       allow create, update: if isOwner(uid);

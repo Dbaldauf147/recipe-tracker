@@ -2291,6 +2291,30 @@ export async function removeFriend(uid, friendUid) {
   await updateDoc(doc(db, 'users', friendUid), { friends: arrayRemove(uid) });
 }
 
+// Friends as the server lets us see them. Another person's user document isn't
+// readable from here, because it holds far more than friends should see; see
+// lib/friendView.js. Throws when the request fails, so "couldn't load" is never
+// mistaken for "no friends".
+async function fetchFriendViews(friendUid) {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Sign in to see your friends');
+  const params = new URLSearchParams({ uid: user.uid });
+  if (friendUid) params.set('friend', friendUid);
+  const res = await fetch(`/api/friends?${params}`, {
+    headers: { Authorization: `Bearer ${await user.getIdToken()}` },
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !Array.isArray(json.friends)) throw new Error(json.error || 'Could not load friends');
+  return json.friends;
+}
+
+// One friend. Throws if they aren't one, or no longer are.
+async function fetchFriendView(friendUid) {
+  const [view] = await fetchFriendViews(friendUid);
+  if (!view) throw new Error('Not friends with this account');
+  return view;
+}
+
 /**
  * Load a user's friends list with username + displayName for each.
  */
@@ -2298,73 +2322,53 @@ export async function loadFriends(uid) {
   const userSnap = await getDoc(doc(db, 'users', uid));
   if (!userSnap.exists()) return [];
   const userData = userSnap.data();
-  const friendUids = userData.friends || [];
+  if (!(userData.friends || []).length) return [];
   const mySharedAccess = userData.sharedAccess || [];
   const mySharedShopping = userData.sharedShoppingWith || [];
   const mySharedEatingOut = userData.sharedEatingOutWith || [];
-  const friends = [];
-  for (const fid of friendUids) {
-    // A friends array can hold a uid whose user document no longer exists
-    // (deleted account, or a request that never completed). That read isn't a
-    // miss: the rule needs that document's own `friends` field to authorise us
-    // and can't read a document that isn't there, so Firestore denies and
-    // getDoc THROWS — `exists()` never gets a chance to skip it. Unguarded, one
-    // dead uid rejected loadFriends entirely and took every real friend with
-    // it, which is how a correctly-shared Eating Out list showed as nothing.
-    let fSnap;
-    try {
-      fSnap = await getDoc(doc(db, 'users', fid));
-    } catch {
-      continue;
-    }
-    if (fSnap.exists()) {
-      const data = fSnap.data();
-      friends.push({
-        uid: fid,
-        username: data.username || '',
-        displayName: data.displayName || '',
-        email: data.email || '',
-        hasGrantedAccess: (data.sharedAccess || []).includes(uid), // they shared with me
-        iGrantedAccess: mySharedAccess.includes(fid), // I shared with them
-        hasSharedShoppingWithMe: (data.sharedShoppingWith || []).includes(uid),
-        iSharedShopping: mySharedShopping.includes(fid),
-        hasSharedEatingOutWithMe: (data.sharedEatingOutWith || []).includes(uid),
-        iSharedEatingOut: mySharedEatingOut.includes(fid),
-        // How this friend has ranked MY restaurants — per-category top-3.
-        // Shape: { [category]: [r1, r2, r3] }. Legacy `[r1, r2, r3]` is
-        // bucketed under `__all` for backward compat.
-        votesOnMyEatingOutByCategory: (() => {
-          // Unified: a friend's ranking is a full ordered list per category in
-          // `eatingOutVotes` (legacy `eatingOutOrder` merged for back-compat).
-          // We surface the top 3 for the medal chips on my cards.
-          const merged = {};
-          const addFrom = (raw) => {
-            if (Array.isArray(raw)) {
-              const ids = raw.filter(x => typeof x === 'string');
-              if (ids.length && !merged.__all) merged.__all = ids;
-            } else if (raw && typeof raw === 'object') {
-              for (const [cat, arr] of Object.entries(raw)) {
-                if (Array.isArray(arr) && !merged[cat]) {
-                  const ids = arr.filter(x => typeof x === 'string');
-                  if (ids.length) merged[cat] = ids;
-                }
-              }
+  return (await fetchFriendViews()).map(view => ({
+    uid: view.uid,
+    username: view.username,
+    displayName: view.displayName,
+    email: view.email,
+    hasGrantedAccess: view.hasGrantedAccess, // they shared with me
+    iGrantedAccess: mySharedAccess.includes(view.uid), // I shared with them
+    hasSharedShoppingWithMe: view.hasSharedShoppingWithMe,
+    iSharedShopping: mySharedShopping.includes(view.uid),
+    hasSharedEatingOutWithMe: view.hasSharedEatingOutWithMe,
+    iSharedEatingOut: mySharedEatingOut.includes(view.uid),
+    // How this friend has ranked MY restaurants — per-category top-3.
+    // Shape: { [category]: [r1, r2, r3] }. Legacy `[r1, r2, r3]` is
+    // bucketed under `__all` for backward compat.
+    votesOnMyEatingOutByCategory: (() => {
+      // Unified: a friend's ranking is a full ordered list per category in
+      // `eatingOutVotes` (legacy `eatingOutOrder` merged for back-compat).
+      // We surface the top 3 for the medal chips on my cards.
+      const merged = {};
+      const addFrom = (raw) => {
+        if (Array.isArray(raw)) {
+          const ids = raw.filter(x => typeof x === 'string');
+          if (ids.length && !merged.__all) merged.__all = ids;
+        } else if (raw && typeof raw === 'object') {
+          for (const [cat, arr] of Object.entries(raw)) {
+            if (Array.isArray(arr) && !merged[cat]) {
+              const ids = arr.filter(x => typeof x === 'string');
+              if (ids.length) merged[cat] = ids;
             }
-          };
-          addFrom(data.eatingOutVotes?.[uid]); // votes win
-          addFrom(data.eatingOutOrder?.[uid]); // legacy order fills gaps
-          const out = {};
-          for (const [cat, ids] of Object.entries(merged)) {
-            const t = ids.slice(0, 3);
-            while (t.length < 3) t.push(null);
-            if (t.some(x => x != null)) out[cat] = t;
           }
-          return out;
-        })(),
-      });
-    }
-  }
-  return friends;
+        }
+      };
+      addFrom(view.votesOnMine); // votes win
+      addFrom(view.orderOnMine); // legacy order fills gaps
+      const out = {};
+      for (const [cat, ids] of Object.entries(merged)) {
+        const t = ids.slice(0, 3);
+        while (t.length < 3) t.push(null);
+        if (t.some(x => x != null)) out[cat] = t;
+      }
+      return out;
+    })(),
+  }));
 }
 
 // Legacy votes were stored as `{ [ownerUid]: [r1,r2,r3] }`. New shape is
@@ -2804,12 +2808,12 @@ export async function toggleEatingOutShare(uid, friendUid, grant) {
 export async function loadFriendEatingOut(friendUid) {
   try {
     // The list is in their data/eatingOut doc (readable when they've shared it
-    // with me); the username stays on the user doc.
+    // with me); the username comes with the friends list.
     const rows = await loadRestaurants(friendUid);
     let username = '';
     try {
-      const snap = await getDoc(doc(db, 'users', friendUid));
-      if (snap.exists()) username = snap.data().username || snap.data().displayName || '';
+      const view = await fetchFriendView(friendUid);
+      username = view.username || view.displayName;
     } catch { /* username is cosmetic */ }
     return { restaurants: Array.isArray(rows) ? rows : [], username };
   } catch {
@@ -2823,10 +2827,8 @@ export async function loadFriendEatingOut(friendUid) {
  * if the friend hasn't also shared their recipes, titles fall back to a placeholder.
  */
 export async function loadFriendShoppingList(friendUid) {
-  const snap = await getDoc(doc(db, 'users', friendUid));
-  if (!snap.exists()) return { meals: [], username: '' };
-  const data = snap.data();
-  const weeklyPlan = Array.isArray(data.weeklyPlan) ? data.weeklyPlan : [];
+  const data = await fetchFriendView(friendUid);
+  const weeklyPlan = data.weeklyPlan || []; // absent unless they share it
   const weeklyServings = data.weeklyServings || {};
   let recipes = [];
   try {
@@ -2868,14 +2870,12 @@ export async function loadFriendRecipeById(friendUid, recipeId) {
 /**
  * Load recipes from a friend who has granted access.
  * Reads from the recipes subcollection (where active recipes live after migration),
- * falling back to the legacy main-doc field for un-migrated users.
+ * falling back to the legacy main-doc field for un-migrated users. Throws when
+ * they aren't a friend, so callers keep what they had rather than an empty list.
  */
 export async function loadFriendRecipes(friendUid) {
-  const snap = await getDoc(doc(db, 'users', friendUid));
-  if (!snap.exists()) return { recipes: [], username: '' };
-  const data = snap.data();
-  const subRecipes = await loadRecipesFromFirestore(friendUid);
-  const recipes = subRecipes !== null ? subRecipes : (data.recipes || []);
+  const [data, subRecipes] = await Promise.all([fetchFriendView(friendUid), loadRecipesFromFirestore(friendUid)]);
+  const recipes = subRecipes !== null ? subRecipes : (data.legacyRecipes || []);
   return {
     recipes,
     username: data.username || data.displayName || '',
