@@ -17,6 +17,16 @@ export async function loadWhoopHistory(uid) {
   }
 }
 
+// The last `days` days straight from Whoop: { connected, cycles, recovery,
+// sleep, workouts, daily }. The endpoint allows up to 90.
+export async function fetchWhoopRecent(user, days) {
+  const params = new URLSearchParams({ uid: user.uid, t: await user.getIdToken(), days });
+  const res = await fetch(`/api/whoop/data?${params}`);
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+  return json;
+}
+
 // Drive api/whoop/backfill.js to exhaustion, reporting progress as it goes.
 // The endpoint is resumable by design (see its header) because a serverless
 // function can't sit there for the whole walk; this is the loop that resumes

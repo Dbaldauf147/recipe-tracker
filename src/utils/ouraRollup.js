@@ -46,6 +46,8 @@ export function rollupOuraDaily({ sleep, dailySleep, readiness, activity }) {
     };
     put(d, 'hrv', s.average_hrv);
     put(d, 'restingHeartRate', s.lowest_heart_rate);
+    put(d, 'sleepEfficiency', s.efficiency);
+    put(d, 'respiratoryRate', s.average_breath);
   }
   for (const r of dailySleep || []) {
     if (r?.day) put(on(r.day), 'sleepScore', r.score);
