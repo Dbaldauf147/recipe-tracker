@@ -5624,7 +5624,8 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
   // (chronological), drop each recipe's servings into empty slots starting on
   // that day and carrying into the following week if need be — breakfast
   // recipes fill breakfasts, lunch-dinner recipes fill lunches first, then
-  // dinners. Manually-added entries and skipped slots are never touched.
+  // dinners. On the cook day itself a lunch-dinner recipe takes whichever of
+  // the two is free. Manually-added entries and skipped slots are never touched.
   // Idempotent: stable IDs let us no-op when nothing meaningfully changed.
   const lastRebuildKeyRef = useRef('');
   useEffect(() => {
@@ -5731,14 +5732,16 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
         }
         const nutrition = perServing ? scaleNutrition(perServing, 1) : {};
 
-        // A single recipe instance is confined to ONE meal slot category —
-        // breakfast for breakfast recipes, OR lunch OR dinner for lunch-dinner
-        // recipes, never split across both. Prefer lunch; fall back to dinner
-        // only if lunch couldn't take any servings.
+        // Breakfast recipes only fill breakfasts. Lunch-dinner recipes take
+        // the cook day's free lunch, or its dinner when lunch is taken — you
+        // eat it the day you make it. The leftovers then go to lunches, and to
+        // dinners only if no lunch could take any. PrepDay's cookFill.ts has
+        // the same rule and must stay in step, entry ids included.
         const cookDaySkips = autoSkips[cookDay] || [];
-        const placeIntoSlot = (slot) => {
+        let placedTotal = 0;
+        const placeIntoSlot = (slot, from = startIdx, to = fillDays.length) => {
           let placedHere = 0;
-          for (let i = startIdx; i < fillDays.length && placedHere < servingsToPlace; i++) {
+          for (let i = from; i < to && placedTotal < servingsToPlace; i++) {
             const d = fillDays[i];
             if (!next[d]) next[d] = { entries: [] };
             const dayData = next[d];
@@ -5767,6 +5770,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
               cookDate: cookDay,
             }];
             placedHere++;
+            placedTotal++;
           }
           return placedHere;
         };
@@ -5774,8 +5778,13 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
         if (category === 'breakfast') {
           placeIntoSlot('breakfast');
         } else {
-          const intoLunch = placeIntoSlot('lunch');
-          if (intoLunch === 0) placeIntoSlot('dinner');
+          let intoLunch = placeIntoSlot('lunch', startIdx, startIdx + 1);
+          // A lunch the user cleared this recipe out of isn't "taken": don't
+          // answer the removal by putting the serving back at dinner.
+          const lunchCleared = cookDaySkips.some(s => s.recipeId === recipeId && s.date === cookDay && s.slot === 'lunch');
+          if (intoLunch === 0 && !lunchCleared) placeIntoSlot('dinner', startIdx, startIdx + 1);
+          intoLunch += placeIntoSlot('lunch', startIdx + 1);
+          if (intoLunch === 0) placeIntoSlot('dinner', startIdx + 1);
         }
       }
     }
