@@ -278,7 +278,7 @@ const ADMIN_COLUMNS = [
 // a prettified version of the id.
 const WEB_PAGE_LABELS = {
   list: 'Recipes', detail: 'Recipe Detail', shopping: 'Shopping List', 'eating-out': 'Eating Out',
-  'next-spots': 'Next Spots', workout: 'Workouts', 'weight-tracker': 'Weight', 'daily-tracker': 'Log Meals',
+  'next-spots': 'Next Spots', workout: 'Workouts', 'weight-tracker': 'Weight', biomarkers: 'Biomarkers', 'daily-tracker': 'Log Meals',
   history: 'Meal History', whoop: 'Whoop', oura: 'Oura', profile: 'Profile', 'account-settings': 'Account Settings',
   friends: 'Friends', admin: 'Admin', features: 'Features', 'design-meal': 'Design a Meal',
   'barcode-scanner': 'Barcode Scanner', 'seasonal-guide': 'Seasonal Guide', sources: 'Sources',

@@ -74,6 +74,7 @@ export default async function handler(req, res) {
   const summary = {
     date, users: 0, dailyLogBackups: 0, recipesBackups: 0, habitsBackups: 0,
     habitLogBackups: 0, restaurantsBackups: 0, ingredientsBackups: 0,
+    biomarkersBackups: 0,
     archivedDays: 0, archiveMonths: 0, errors: [],
   };
 
@@ -176,6 +177,17 @@ export default async function handler(req, res) {
           });
           summary.ingredientsBackups++;
           await prune(uid, 'ingredientsDb');
+        }
+
+        // Entered by hand once a year, with no other copy.
+        const bio = await db.doc(`users/${uid}/data/biomarkers`).get();
+        const bioYears = bio.exists ? bio.data().years : null;
+        if (bioYears && Object.keys(bioYears).length > 0) {
+          await db.doc(`users/${uid}/backups/biomarkers_${date}`).set({
+            type: 'biomarkers', date, count: Object.keys(bioYears).length, data: bioYears, savedAt: new Date().toISOString(),
+          });
+          summary.biomarkersBackups++;
+          await prune(uid, 'biomarkers');
         }
       } catch (err) {
         summary.errors.push({ uid, err: err.message });

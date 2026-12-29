@@ -36,6 +36,7 @@ const APP_STORAGE_KEYS = [
   'sunday-weight-log',
   'sunday-weight-log-pending',
   'sunday-weight-setup-done',
+  'sunday-biomarkers',
   'sunday-weight-cleanup-v2',
   'sunday-weight-cleanup-v3',
   'sunday-reminder-settings',

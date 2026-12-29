@@ -46,6 +46,8 @@ export const TOGGLEABLE_PAGES = [
   { key: 'nutrition-goals', label: 'Nutrition Goals' },
   { key: 'design-meal', label: 'Design a Meal' },
   { key: 'weight-tracker', label: 'Weight' },
+  // Off for others by default: the targets it judges against are for men.
+  { key: 'biomarkers', label: 'Biomarkers', defaultShared: false },
   { key: 'key-ingredients', label: 'Healthy Foods' },
   { key: 'daily-tracker', label: 'Track Meals' },
   { key: 'barcode-scanner', label: 'Barcode Scanner' },
