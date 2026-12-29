@@ -932,9 +932,13 @@ export function AccountSettings({ user, onClose }) {
       </div>
 
       <div className={styles.section}>
-        <h3 className={styles.sectionTitle}>Privacy</h3>
+        <h3 className={styles.sectionTitle}>Privacy &amp; Terms</h3>
         <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className={styles.link}>
           Privacy Policy
+        </a>
+        {' · '}
+        <a href="/terms.html" target="_blank" rel="noopener noreferrer" className={styles.link}>
+          Terms of Service
         </a>
       </div>
 
