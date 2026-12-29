@@ -181,11 +181,20 @@
   white-space: nowrap;
 }
 
-/* The marker names stay put while the years scroll under them. */
+/* The years stay put while the markers scroll under them. */
 .table th:first-child {
   position: sticky;
   left: 0;
   background: var(--color-surface);
+}
+
+.targetRow > * {
+  background: var(--color-surface-alt);
+  color: var(--color-text-secondary);
+}
+
+.table .targetRow th:first-child {
+  background: var(--color-surface-alt);
 }
 
 .sub {
@@ -236,7 +245,11 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: var(--space-4);
-  margin-top: var(--space-5);
+  margin-bottom: var(--space-5);
+}
+
+.trends:empty {
+  display: none;
 }
 
 .trend {
@@ -252,27 +265,31 @@
   font-size: var(--font-size-sm);
 }
 
-.inlineTarget {
-  display: none;
+.goalKey {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
 }
 
-/* On a phone the target columns would push every result off the screen, so
-   the targets move under the marker's name instead. */
+.goalKey i {
+  display: inline-block;
+  width: 16px;
+  margin-right: 5px;
+  border-top: 2px dashed;
+  vertical-align: middle;
+}
+
 @media (max-width: 600px) {
-  .table .target {
-    display: none;
-  }
-
-  .inlineTarget {
-    display: block;
-  }
-
   .table th,
   .table td {
     padding: var(--space-3) var(--space-2);
   }
 
   .table th:first-child {
-    max-width: 170px;
+    max-width: 96px;
+    white-space: normal;
   }
 }

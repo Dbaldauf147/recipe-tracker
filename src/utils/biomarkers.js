@@ -20,11 +20,13 @@ const STANDARD = { level: 'standard', label: 'Meets standard' };
 const OFF = { level: 'off', label: 'Misses standard' };
 
 // Targets are the ones for men. "Under" and "Above" are strict: exactly 100
-// glucose misses "under 100".
+// glucose misses "under 100". `goals` are the same limits as lines for the
+// charts; a marker whose two targets share a limit lists it once, as optimal.
 export const MARKERS = [
   {
     key: 'glucose', label: 'Fasting Glucose', unit: 'mg/dL', fields: ['glucose'],
     standard: 'Under 100', optimal: '70–85',
+    goals: { standard: [100], optimal: [70, 85] },
     judge: ({ glucose: v }) => {
       if (v >= 100) return OFF;
       if (v < 70) return { level: 'standard', label: 'Below optimal' };
@@ -34,11 +36,13 @@ export const MARKERS = [
   {
     key: 'triglycerides', label: 'Triglycerides', unit: 'mg/dL', fields: ['triglycerides'],
     standard: 'Under 150', optimal: 'Under 80', optimalNote: 'ideally 50–70',
+    goals: { standard: [150], optimal: [80] },
     judge: ({ triglycerides: v }) => (v >= 150 ? OFF : v < 80 ? OPTIMAL : STANDARD),
   },
   {
     key: 'hdl', label: 'HDL Cholesterol', unit: 'mg/dL', fields: ['hdl'],
     standard: 'Above 40', optimal: '50–90',
+    goals: { standard: [40], optimal: [50, 90] },
     judge: ({ hdl: v }) => {
       if (v <= 40) return OFF;
       if (v > 90) return { level: 'standard', label: 'Above optimal' };
@@ -48,11 +52,13 @@ export const MARKERS = [
   {
     key: 'waist', label: 'Waist Circumference', unit: 'inches', fields: ['waist'],
     standard: 'Under 40', optimal: 'Under 40', optimalNote: 'or waist-to-height under 0.5',
+    goals: { standard: [], optimal: [40] },
     judge: ({ waist: v }) => (v < 40 ? OPTIMAL : OFF),
   },
   {
     key: 'bloodPressure', label: 'Blood Pressure', unit: 'mmHg', fields: ['systolic', 'diastolic'],
     standard: 'Under 120/80', optimal: 'Under 120/80', optimalNote: 'ideally near 110/70',
+    goals: { standard: [], optimal: [120, 80] },
     judge: ({ systolic: s, diastolic: d }) => {
       if (s >= 120 || d >= 80) return OFF;
       // Under 90/60 is the usual line for low blood pressure; "optimal" would
