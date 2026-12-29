@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine } from 'recharts';
 import { FIELDS, MARKERS, formatValue, judge, loggedYears, waistToHeight, parseEntry } from '../utils/biomarkers';
 import { loadBiomarkers, saveBiomarkerYear } from '../utils/biomarkersStore';
 import styles from './BiomarkersPage.module.css';
@@ -104,20 +104,30 @@ function EntryForm({ years, initialYear, onSave, onRemove, onCancel }) {
   );
 }
 
+const GOAL_COLOR = { standard: 'var(--color-secondary)', optimal: 'var(--color-success)' };
+
 function Trend({ marker, years, logged }) {
   const data = [...logged].reverse()
     .filter(y => formatValue(marker, years[y]))
     .map(y => ({ year: y, ...years[y] }));
-  if (data.length < 2) return null;
+  if (data.length === 0) return null;
+  const shared = marker.goals.standard.length === 0;
   return (
     <div className={styles.trend}>
       <h3 className={styles.trendTitle}>{marker.label} <span className={styles.unit}>{marker.unit}</span></h3>
-      <ResponsiveContainer width="100%" height={150}>
+      <p className={styles.goalKey}>
+        {!shared && <span><i style={{ borderColor: GOAL_COLOR.standard }} />Standard: {marker.standard.toLowerCase()}</span>}
+        <span><i style={{ borderColor: GOAL_COLOR.optimal }} />{shared ? 'Goal' : 'Optimal'}: {marker.optimal.toLowerCase()}</span>
+      </p>
+      <ResponsiveContainer width="100%" height={180}>
         <LineChart data={data} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-light)" vertical={false} />
           <XAxis dataKey="year" tick={{ fontSize: 11 }} padding={{ left: 12, right: 12 }} />
           <YAxis domain={['auto', 'auto']} tick={{ fontSize: 11 }} />
           <Tooltip />
+          {Object.entries(marker.goals).flatMap(([kind, values]) => values.map(v => (
+            <ReferenceLine key={`${kind}-${v}`} y={v} stroke={GOAL_COLOR[kind]} strokeDasharray="5 4" strokeWidth={1.5} ifOverflow="extendDomain" />
+          )))}
           {marker.fields.map((f, i) => (
             <Line key={f} dataKey={f} name={FIELDS[f].label} type="linear" strokeWidth={2} dot={{ r: 3 }}
               stroke={i === 0 ? 'var(--color-accent)' : 'var(--color-text-muted)'} isAnimationActive={false} />
@@ -187,38 +197,41 @@ export function BiomarkersPage({ user, onClose }) {
 
       {years && (
         <>
+          <div className={styles.trends}>
+            {MARKERS.map(marker => <Trend key={marker.key} marker={marker} years={years} logged={logged} />)}
+          </div>
           <div className={styles.tableWrap}>
             <table className={styles.table}>
               <thead>
                 <tr>
-                  <th scope="col">Biomarker</th>
-                  <th scope="col" className={styles.target}>Standard target</th>
-                  <th scope="col" className={styles.target}>Casey Means optimal</th>
-                  {logged.map(y => (
-                    <th key={y} scope="col">
-                      <button className={styles.yearBtn} onClick={() => setEditing(y)} title={`Edit ${y}`}>{y}</button>
-                    </th>
+                  <th scope="col">Year</th>
+                  {MARKERS.map(marker => (
+                    <th key={marker.key} scope="col">{marker.label}<span className={styles.sub}>{marker.unit}</span></th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {MARKERS.map(marker => (
-                  <tr key={marker.key}>
+                <tr className={styles.targetRow}>
+                  <th scope="row">Standard target</th>
+                  {MARKERS.map(marker => <td key={marker.key}>{marker.standard}</td>)}
+                </tr>
+                <tr className={styles.targetRow}>
+                  <th scope="row">Casey Means optimal</th>
+                  {MARKERS.map(marker => (
+                    <td key={marker.key}>{marker.optimal}{marker.optimalNote && <span className={styles.sub}>{marker.optimalNote}</span>}</td>
+                  ))}
+                </tr>
+                {logged.map(y => (
+                  <tr key={y}>
                     <th scope="row">
-                      {marker.label}<span className={styles.sub}>{marker.unit}</span>
-                      <span className={`${styles.sub} ${styles.inlineTarget}`}>
-                        Standard: {marker.standard.toLowerCase()}<br />Optimal: {marker.optimal.toLowerCase()}
-                        {marker.optimalNote && <>, {marker.optimalNote}</>}
-                      </span>
+                      <button className={styles.yearBtn} onClick={() => setEditing(y)} title={`Edit ${y}`}>{y}</button>
                     </th>
-                    <td className={styles.target}>{marker.standard}</td>
-                    <td className={styles.target}>{marker.optimal}{marker.optimalNote && <span className={styles.sub}>{marker.optimalNote}</span>}</td>
-                    {logged.map(y => {
+                    {MARKERS.map(marker => {
                       const verdict = judge(marker, years[y]);
-                      if (!verdict) return <td key={y} className={styles.empty}>–</td>;
+                      if (!verdict) return <td key={marker.key} className={styles.empty}>–</td>;
                       const ratio = marker.key === 'waist' ? waistToHeight(years[y].waist, bodyStats) : null;
                       return (
-                        <td key={y}>
+                        <td key={marker.key}>
                           <span className={styles.value}>{formatValue(marker, years[y])}</span>
                           <span className={`${styles.verdict} ${LEVEL_CLASS[verdict.level]}`}>{verdict.label}</span>
                           {ratio != null && <span className={styles.sub}>{ratio.toFixed(2)} of height</span>}
@@ -232,13 +245,10 @@ export function BiomarkersPage({ user, onClose }) {
           </div>
           <p className={styles.help}>
             {logged.length === 0
-              ? 'Nothing logged yet. Each year you log becomes a column here.'
+              ? 'Nothing logged yet. Each year you log becomes a row here.'
               : 'Select a year to edit it.'}
             {' '}Targets are for men.
           </p>
-          <div className={styles.trends}>
-            {MARKERS.map(marker => <Trend key={marker.key} marker={marker} years={years} logged={logged} />)}
-          </div>
         </>
       )}
     </div>
