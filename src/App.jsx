@@ -54,14 +54,14 @@ import { ProfilePage } from './components/ProfilePage';
 import { WorkoutPage } from './components/WorkoutPage';
 import { WeekPlanPage } from './components/WeekPlanPage';
 import { HabitsPage } from './components/HabitsPage';
-import { WhoopPage } from './components/WhoopPage';
-import { OuraPage } from './components/OuraPage';
+import { WearablesPage } from './components/WearablesPage';
 import { StorageBanner } from './components/StorageBanner';
 import { FeaturesPage } from './components/FeaturesPage';
 import { EatingOutPage } from './components/EatingOutPage';
 import { UpdatePill } from './components/UpdatePill';
 import { NutritionOnboarding } from './components/NutritionOnboarding';
 import { EditorialNav } from './components/EditorialNav';
+import { SidebarFlyout } from './components/SidebarFlyout';
 import { EditorialHome } from './components/EditorialHome';
 import { HOME_VIEW, LAYOUT_KEY, isEditorialEnabled, setEditorialEnabled, initialView, groupNavItems } from './utils/editorialLayout';
 import React from 'react';
@@ -797,6 +797,13 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
     }
   }
 
+  // Swap between tabs of one page: the URL follows, but no history entry is
+  // added, so Back leaves the page rather than stepping through its tabs.
+  function switchView(nextView) {
+    setView(nextView);
+    window.history.replaceState({ view: nextView, selectedId: null }, '', `#${nextView}`);
+  }
+
   function goBack() {
     setViewHistory(prev => {
       if (prev.length === 0) {
@@ -921,6 +928,9 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
+  // Whoop and Oura share one Settings entry and one tabbed page.
+  const wearableTabs = ['whoop', 'oura'].filter(canView);
+
   const ALL_NAV_ITEMS = [
     { label: 'Recipes', id: 'weekly-menu', icon: 'restaurant_menu' },
     ...(showNutrition ? [{ label: 'Nutrition', icon: 'clinical_notes', submenu: [
@@ -936,7 +946,6 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
     { label: 'Air Fryer', action: 'air-fryer', icon: 'local_fire_department' },
     ...((user?.email === 'baldaufdan@gmail.com' || localStorage.getItem('sunday-workout-enabled') === 'true') ? [{ label: 'Workout', action: 'workout', icon: 'fitness_center' }] : []),
     ...(user?.email === 'baldaufdan@gmail.com' ? [{ label: 'Habits', action: 'habits', icon: 'checklist' }] : []),
-    ...(user?.email === OWNER_EMAIL ? [{ label: 'Year in Review', action: 'year-review', icon: 'celebration' }] : []),
   ];
 
   // Drop whatever the owner has switched off for other users, including
@@ -967,8 +976,6 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
       navigateTo('workout');
     } else if (item.action === 'habits') {
       navigateTo('habits');
-    } else if (item.action === 'year-review') {
-      navigateTo('year-review');
     } else if (item.action === 'shopping') {
       navigateTo('shopping');
     } else if (item.action === 'eating-out') {
@@ -1160,11 +1167,17 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
           {user?.email === OWNER_EMAIL && (
             <button className={styles.settingsMenuItem} onClick={() => { navigateTo('claude-usage'); setSettingsOpen(false); }}>Claude Usage</button>
           )}
+          {user?.email === OWNER_EMAIL && (
+            <button className={styles.settingsMenuItem} onClick={() => { navigateTo('year-review'); setSettingsOpen(false); }}>Year in Review</button>
+          )}
           {canView('history') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('history'); setSettingsOpen(false); }}>Meal History</button>}
           {canView('special-meals') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('special-meals'); setSettingsOpen(false); }}>Special Meals</button>}
           {canView('nutrient-search') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('nutrient-search'); setSettingsOpen(false); }}>Nutrient Search</button>}
-          {canView('whoop') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('whoop'); setSettingsOpen(false); }}>Whoop</button>}
-          {canView('oura') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('oura'); setSettingsOpen(false); }}>Oura</button>}
+          {wearableTabs.length > 0 && (
+            <button className={styles.settingsMenuItem} onClick={() => { navigateTo(wearableTabs[0]); setSettingsOpen(false); }}>
+              {wearableTabs.map(pageLabel).join(' & ')}
+            </button>
+          )}
           {canView('seasonal-guide') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('seasonal-guide'); setSettingsOpen(false); }}>Seasonal Guide</button>}
           {canView('sources') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('sources'); setSettingsOpen(false); }}>Sources</button>}
           {canView('features') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('features'); setSettingsOpen(false); }}>Features</button>}
@@ -1237,28 +1250,16 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
         <nav className={styles.sidebarNav}>
           {NAV_ITEMS.map(item => {
             if (item.submenu) {
-              const isAnyActive = item.submenu.some(s => s.action === view);
               return (
-                <div key={item.label}>
-                  <button
-                    className={`${styles.sidebarItem}${isAnyActive ? ` ${styles.sidebarItemActive}` : ''}`}
-                    onClick={() => handleNavClick(item.submenu[0])}
-                  >
-                    <span className={`material-symbols-outlined ${styles.sidebarIcon}`}>{item.icon}</span>
-                    {item.label}
-                  </button>
-                  <div className={styles.sidebarSubmenu}>
-                    {item.submenu.map(sub => (
-                      <button
-                        key={sub.action}
-                        className={`${styles.sidebarSubItem}${view === sub.action ? ` ${styles.sidebarSubItemActive}` : ''}`}
-                        onClick={() => { handleNavClick(sub); setSidebarOpen(false); }}
-                      >
-                        {sub.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <SidebarFlyout
+                  key={item.label}
+                  item={item}
+                  view={view}
+                  onNav={sub => { handleNavClick(sub); setSidebarOpen(false); }}
+                  itemClass={styles.sidebarItem}
+                  activeClass={styles.sidebarItemActive}
+                  iconClass={styles.sidebarIcon}
+                />
               );
             }
             const isActive = item.action ? view === item.action : item.id && view === 'list';
@@ -1387,10 +1388,8 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
           );
         })() : view === 'account-settings' ? (
           <AccountSettings user={user} onClose={goBack} />
-        ) : view === 'whoop' ? (
-          <WhoopPage user={user} onClose={goBack} />
-        ) : view === 'oura' ? (
-          <OuraPage user={user} returned={ouraReturned} onClose={goBack} />
+        ) : view === 'whoop' || view === 'oura' ? (
+          <WearablesPage tab={view} tabs={wearableTabs} onTab={switchView} user={user} ouraReturned={ouraReturned} onClose={goBack} />
         ) : view === 'weight-tracker' ? (
           <WeightTracker onClose={goBack} user={user} />
         ) : view === 'nutrition-goals' ? (() => {
