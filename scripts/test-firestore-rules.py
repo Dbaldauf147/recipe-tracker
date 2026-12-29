@@ -105,8 +105,9 @@ CASES = [
     case('owner reads own workouts', 'ALLOW', '/users/owner1/workouts/w1', 'get', OWNER),
     case('owner reads own backups', 'ALLOW', '/users/owner1/backups/b1', 'get', OWNER),
 
-    # --- friend features still work ---------------------------------------
-    case('friend GETs friend user doc', 'ALLOW',
+    # --- friends: what they may and may not reach ---------------------------------------
+    # Friends get chosen fields from /api/friends, never the document.
+    case('friend CANNOT read friend user doc', 'DENY',
          '/users/owner1', 'get', FRIEND, mocks=friends_mock),
     case('friend reads shared recipes doc', 'ALLOW',
          '/users/owner1/data/recipes', 'get', FRIEND, mocks=friends_mock),
