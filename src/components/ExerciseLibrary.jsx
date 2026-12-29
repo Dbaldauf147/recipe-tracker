@@ -643,7 +643,7 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
       <div className={styles.toolbar}>
         <input
           className={styles.search}
-          placeholder="Search exercises, muscles, nickname…"
+          placeholder="Search exercises, muscles…"
           value={search}
           onChange={e => setSearch(e.target.value)}
         />
@@ -867,12 +867,6 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
                       placeholder="Exercise name"
                     />
                   </div>
-                  <input
-                    className={`${styles.cellInput} ${styles.nicknameInput}`}
-                    value={e.nickname || ''}
-                    onChange={ev => updateRow(originalIdx, 'nickname', ev.target.value)}
-                    placeholder="Nickname (optional)"
-                  />
                   <label className={styles.retiredToggle}>
                     <input
                       type="checkbox"
