@@ -6,6 +6,9 @@ import App from './App.jsx'
 import { AuthProvider } from './contexts/AuthContext'
 import { UpdatePrompt } from './components/UpdatePrompt'
 import { NewUserPreviewBar } from './components/NewUserPreviewBar'
+import { startClickTracking } from './utils/trackClicks'
+
+startClickTracking()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
