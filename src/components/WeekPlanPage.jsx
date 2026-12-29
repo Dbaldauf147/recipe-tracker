@@ -2426,9 +2426,9 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
       {/* Meal insights, moved here from the Track Meals page (below its Food Log). */}
       <div className={styles.belowWeekPlan}>
         <div className={styles.threeColRow}>
-          <MealsTrackedChart dailyLog={dailyLog} />
-          <HistoryChart dailyLog={dailyLog} user={user} />
-          <ServingsChart dailyLog={dailyLog} />
+          <MealsTrackedChart dailyLog={dailyLog} weekStart={isoDate(weekStart)} />
+          <HistoryChart dailyLog={dailyLog} user={user} weekStart={isoDate(weekStart)} />
+          <ServingsChart dailyLog={dailyLog} weekStart={isoDate(weekStart)} />
         </div>
         <KpiAlerts
           dailyLog={dailyLog}
