@@ -1055,13 +1055,22 @@
   color: var(--color-text-muted);
 }
 
+/* <main>'s side padding is smaller here, so there is less to pull back. */
+@media (max-width: 768px) {
+  .container {
+    margin: 0 calc(-1 * var(--space-3));
+  }
+}
+
 @media (max-width: 900px) {
   .grid {
     grid-template-columns: repeat(7, minmax(160px, 1fr));
   }
-  /* Drop the sidebar below the table on narrow screens. */
+  /* Drop the sidebar below the table on narrow screens. Stretched, so the
+     table keeps to the page's width and scrolls sideways inside it. */
   .prepareRow {
     flex-direction: column;
+    align-items: stretch;
   }
   .goalsSidebar {
     width: 100%;

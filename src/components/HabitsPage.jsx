@@ -2502,7 +2502,7 @@ export function HabitsPage({ onBack, user }) {
     <LinkedDoneContext.Provider value={linkedDone}>
     {/* The whole Habits page fills the full content width (less grey on the sides). */}
     <div style={{ maxWidth: '100%', margin: '0 auto', padding: '0 0.5rem 3rem' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', margin: '0.5rem 0 0.25rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', margin: '0.5rem 0 0.25rem' }}>
         <button onClick={onBack} style={backBtn}>&larr; Back</button>
         <h1 style={{ fontSize: '1.6rem', fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>Habits</h1>
         <div style={{ flex: 1 }} />
@@ -2683,8 +2683,9 @@ export function HabitsPage({ onBack, user }) {
       )}
 
 
-      {/* Sub-tabs */}
-      <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--color-border, #e2e8f0)', marginBottom: '1rem' }}>
+      {/* Sub-tabs. More of them than a phone is wide, so the strip scrolls;
+          its rule is a shadow because a scrolling box would clip an overlapped border. */}
+      <div style={{ display: 'flex', gap: 4, overflowX: 'auto', boxShadow: 'inset 0 -1px 0 var(--color-border, #e2e8f0)', marginBottom: '1rem' }}>
         {SUB_TABS.map(t => {
           const badge = (tabBadges[t.id] || 0) + (t.id === 'notstarted' ? tabBadges.notstartedSetup : 0)
             + (t.id === 'current' ? currentAlerts.count : 0);
@@ -2699,7 +2700,6 @@ export function HabitsPage({ onBack, user }) {
                 fontSize: '0.9rem', fontWeight: 600,
                 color: tab === t.id ? ACCENT : 'var(--color-text-muted, #64748b)',
                 borderBottom: tab === t.id ? `2px solid ${ACCENT}` : '2px solid transparent',
-                marginBottom: -1,
               }}
             >
               {t.label}
@@ -3686,7 +3686,7 @@ function RoutinesView({ habits, habitLog, habitLogAuto, streaks, autoTrackedIds 
     <div style={{ overflowAnchor: 'none', paddingRight: 'clamp(0px, calc((100vw - 900px) * 0.25), 12rem)' }}>
       {searchBar}
       {/* Daily / Weekly / Monthly view switch */}
-      <div style={{ display: 'flex', gap: 4, marginBottom: '0.85rem', background: '#f1f5f9', borderRadius: 10, padding: 3, width: 'fit-content' }}>
+      <div style={{ display: 'flex', gap: 4, marginBottom: '0.85rem', background: '#f1f5f9', borderRadius: 10, padding: 3, width: 'fit-content', maxWidth: '100%', overflowX: 'auto' }}>
         {VIEW_TABS.map(t => {
           const active = view === t.id;
           const dot = t.id === 'all' ? totalUnlogged : (cadenceUnlogged.manual[VIEW_TO_CADENCE[t.id]] || 0);
