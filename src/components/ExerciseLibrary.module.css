@@ -292,7 +292,6 @@
 .cellInput::placeholder { color: var(--color-text-muted); opacity: 0.55; }
 
 .exNameInput { font-weight: 600; flex: 1; }
-.nicknameInput { font-size: 0.78rem; color: var(--color-text-secondary); margin-top: 2px; }
 
 .retiredToggle {
   display: inline-flex;

@@ -109,7 +109,6 @@ export function AddExerciseModal({ initial = {}, muscleGroups = [], existingName
 
         <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
           <div style={{ flex: '1 1 200px' }}>{field('alternative', 'Alternative', { placeholder: 'A swap if the kit is taken' })}</div>
-          <div style={{ flex: '1 1 200px' }}>{field('nickname', 'Nickname', { placeholder: 'Optional' })}</div>
         </div>
 
         <div style={{ marginBottom: '0.75rem' }}>
