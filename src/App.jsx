@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRecipes } from './hooks/useRecipes';
 import { useAuth } from './contexts/AuthContext';
 import { saveField, loadField, loadDailyLogFromFirestore, appendAutoWeekHistory, runShoppingListAutoSave, getPendingRequests, getPendingSharedRecipes, loadFriends, loadFriendShoppingList, loadFriendEatingOut, getUsername, noteWeeklyPlanChange, loadAppDefaults, saveAppDefault } from './utils/firestoreSync';
-import { OWNER_EMAIL, PAGE_ACCESS_KEY, canViewPage, isPageToggleable, isPageVisible, pageLabel, readCachedPageAccess, cachePageAccess } from './utils/pageAccess';
+import { COMBINED_WEARABLES, OWNER_EMAIL, PAGE_ACCESS_KEY, canViewPage, isPageToggleable, isPageVisible, pageLabel, readCachedPageAccess, cachePageAccess } from './utils/pageAccess';
 import { trackPageView } from './utils/trackPageView';
 import { todayKey } from './utils/localDate';
 import { autoWeekEntries } from './utils/autoWeekHistory';
@@ -929,8 +929,9 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  // Whoop and Oura share one Settings entry and one tabbed page.
-  const wearableTabs = ['whoop', 'oura'].filter(canView);
+  // Whoop and Oura share one Settings entry and one tabbed page, which opens on
+  // the two combined for anyone who may see both.
+  const wearableTabs = [COMBINED_WEARABLES, 'whoop', 'oura'].filter(canView);
 
   const ALL_NAV_ITEMS = [
     { label: 'Recipes', id: 'weekly-menu', icon: 'restaurant_menu' },
@@ -1179,7 +1180,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
           {canView('nutrient-search') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('nutrient-search'); setSettingsOpen(false); }}>Nutrient Search</button>}
           {wearableTabs.length > 0 && (
             <button className={styles.settingsMenuItem} onClick={() => { navigateTo(wearableTabs[0]); setSettingsOpen(false); }}>
-              {wearableTabs.map(pageLabel).join(' & ')}
+              {pageLabel(wearableTabs[0])}
             </button>
           )}
           {canView('seasonal-guide') && <button className={styles.settingsMenuItem} onClick={() => { navigateTo('seasonal-guide'); setSettingsOpen(false); }}>Seasonal Guide</button>}
@@ -1392,7 +1393,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
           );
         })() : view === 'account-settings' ? (
           <AccountSettings user={user} onClose={goBack} />
-        ) : view === 'whoop' || view === 'oura' ? (
+        ) : view === COMBINED_WEARABLES || view === 'whoop' || view === 'oura' ? (
           <WearablesPage tab={view} tabs={wearableTabs} onTab={switchView} user={user} ouraReturned={ouraReturned} onClose={goBack} />
         ) : view === 'biomarkers' ? (
           <BiomarkersPage user={user} onClose={goBack} />

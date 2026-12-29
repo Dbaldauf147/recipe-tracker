@@ -68,6 +68,10 @@ export const TOGGLEABLE_PAGES = [
   { key: 'friends', label: 'Friends' },
 ];
 
+// The tab that merges Whoop and Oura. Not toggleable on its own: it shows both
+// devices' data, so an account needs to be allowed both.
+export const COMBINED_WEARABLES = 'wearables';
+
 const LABELS = Object.fromEntries(TOGGLEABLE_PAGES.map(p => [p.key, p.label]));
 const DEFAULTS = Object.fromEntries(
   TOGGLEABLE_PAGES.map(p => [p.key, p.defaultShared !== false]),
@@ -78,6 +82,7 @@ export function isPageToggleable(key) {
 }
 
 export function pageLabel(key) {
+  if (key === COMBINED_WEARABLES) return 'Whoop & Oura';
   return LABELS[key] || 'This page';
 }
 
@@ -97,6 +102,7 @@ export function isPageVisible(access, key) {
  */
 export function canViewPage(access, key, user) {
   if (user?.email === OWNER_EMAIL) return true;
+  if (key === COMBINED_WEARABLES) return isPageVisible(access, 'whoop') && isPageVisible(access, 'oura');
   return isPageVisible(access, key);
 }
 
