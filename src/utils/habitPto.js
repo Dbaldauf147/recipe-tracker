@@ -411,11 +411,39 @@ export function setPtoRangeIgnored(
 /**
  * Marks PTO left on days that `after` no longer covers, as erase-able cells.
  *
- * The log doesn't record who wrote a Skip, so one logged by hand looks the
- * same — which is why the page asks before clearing these.
+ * The log doesn't record who wrote a mark, so one logged by hand looks the
+ * same. A Skip on a day that was PTO is cleared regardless; a Done, or a mark on
+ * an automatic habit (which the engine may have written), the page asks about.
  */
 export function ptoLeftoverCells(habits, habitLog, automations, before, after, now = new Date()) {
   const still = new Set(ptoCellsToStamp(habits, {}, automations, after, now).map(c => `${c.key}|${c.habitId}`));
   return ptoCellsToStamp(habits, {}, automations, before, now)
     .filter(c => !still.has(`${c.key}|${c.habitId}`) && (habitLog?.[c.key] || {})[c.habitId] === c.mark);
+}
+
+// How far inside the Rally feed's look-back a day must be before its absence
+// counts as "removed". Rally joins Friday to Monday across the weekend, so when
+// the Friday ages out of the feed its Saturday and Sunday go with it.
+const FEED_EDGE_DAYS = 4;
+
+/**
+ * The Skips to erase when a Rally sync replaces `before` with `after`.
+ *
+ * The feed only reaches back to `from`, so days leave it by getting old as well
+ * as by being taken off PTO. Only the second kind may clear anything: everything
+ * near or before the edge is left out of both sides.
+ *
+ * Skips the automation engine wrote (`habitLogAuto`) stay: it reads a cell it
+ * marked that is now blank as your erase, and never fills it again.
+ */
+export function rallyLeftoverSkips(
+  { habits, habitLog, habitLogAuto, automations, manual, ignored, before, after, from },
+  now = new Date(),
+) {
+  const edge = shiftDay(from, FEED_EDGE_DAYS);
+  const recent = rs => effectivePtoRanges(manual, rs, ignored)
+    .filter(r => r.end >= edge)
+    .map(r => (r.start < edge ? { ...r, start: edge } : r));
+  return ptoLeftoverCells(habits, habitLog, automations, recent(before), recent(after), now)
+    .filter(c => c.mark === 'skipped' && (habitLogAuto?.[c.key] || {})[c.habitId] !== 'skipped');
 }

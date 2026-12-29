@@ -109,12 +109,16 @@ export function cellsByYear(cells) {
  * A `fill` cell only lands where there is no mark yet. PTO's automatic Skips are
  * fills: they are computed from this client's copy of the log, which may not
  * have heard about a mark made on another device.
+ *
+ * An `onlyIf` cell is the reverse: it lands only while the cell still holds that
+ * mark. Taking back a PTO Skip uses it, so a Done logged since is never erased.
  */
 export function applyCells(part, cells) {
   const out = { ...(part || {}) };
-  for (const { key, habitId, mark, fill } of cells || []) {
+  for (const { key, habitId, mark, fill, onlyIf } of cells || []) {
     const bucket = { ...(out[key] || {}) };
     if (fill && bucket[habitId] !== undefined) continue;
+    if (onlyIf && bucket[habitId] !== onlyIf) continue;
     if (mark === null || mark === undefined) delete bucket[habitId];
     else bucket[habitId] = mark;
     if (Object.keys(bucket).length === 0) delete out[key];

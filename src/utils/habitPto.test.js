@@ -160,3 +160,39 @@ test('setPtoRangeIgnored covers the whole range and leaves other days alone', ()
   assert.deepEqual(off, ['2026-11-01', '2026-12-28', '2026-12-29', '2026-12-30']);
   assert.deepEqual(setPtoRangeIgnored(off, EOY[0], false), ['2026-11-01']);
 });
+
+// ── Rally sync clean-up ─────────────────────────────────────────────────────
+
+const sweep = async (over) => {
+  const { rallyLeftoverSkips } = await import('./habitPto.js');
+  return rallyLeftoverSkips({
+    habits: [{ id: 'a', cadence: 'Daily' }, { id: 'b', cadence: 'Daily' }],
+    habitLog: {}, habitLogAuto: {}, automations: [], manual: [], ignored: [],
+    before: [], after: [], from: '2026-11-29', ...over,
+  }, new Date(2026, 11, 29)).map(c => `${c.key} ${c.habitId}`);
+};
+const DEC29 = [{ id: 'r', start: '2026-12-29', end: '2026-12-29' }];
+
+test('a day taken off PTO in Rally loses its Skips and nothing else', async () => {
+  const habitLog = { '2026-12-28': { a: 'skipped' }, '2026-12-29': { a: 'skipped', b: 'done' } };
+  assert.deepEqual(await sweep({ habitLog, before: EOY, after: [{ id: 'x', start: '2026-12-28', end: '2026-12-28' }] }), ['2026-12-29 a']);
+  // Still PTO because it's booked here too, or was already ignored.
+  assert.deepEqual(await sweep({ habitLog, before: DEC29, manual: DEC29 }), []);
+  assert.deepEqual(await sweep({ habitLog, before: DEC29, ignored: ['2026-12-29'] }), []);
+  // The first ever sync has nothing to compare with.
+  assert.deepEqual(await sweep({ habitLog, before: undefined, after: DEC29 }), []);
+});
+
+test('Skips the automation engine wrote, and a ptoDone Done, stay', async () => {
+  const habitLog = { '2026-12-29': { a: 'skipped', d: 'done' } };
+  assert.deepEqual(await sweep({ habitLog, habitLogAuto: habitLog, before: DEC29 }), []);
+  assert.deepEqual(await sweep({ habits: [{ id: 'd', cadence: 'Daily', ptoDone: true }], habitLog, before: DEC29 }), []);
+});
+
+test('days that only aged out of the Rally feed keep their Skips', async () => {
+  // Fri 27 → Mon 30 Nov. The Friday drops out, and the weekend goes with it.
+  const habitLog = Object.fromEntries(['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30'].map(k => [k, { a: 'skipped' }]));
+  const before = [{ id: 'r', start: '2026-11-27', end: '2026-11-30' }];
+  assert.deepEqual(await sweep({ habitLog, before, after: [{ id: 'r', start: '2026-11-30', end: '2026-11-30' }], from: '2026-11-28' }), []);
+  assert.deepEqual(await sweep({ habitLog, before, after: [], from: '2026-12-01' }), []);
+});

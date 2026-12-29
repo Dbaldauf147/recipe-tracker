@@ -1911,10 +1911,14 @@ export function HabitsPage({ onBack, user }) {
   function persistPto(next, nextIgnored = ptoIgnored) {
     const clean = normalizePtoRanges(next);
     const ignored = normalizePtoIgnored(nextIgnored);
-    // Taking days off PTO doesn't un-mark them, so offer to. Earlier leftovers
-    // stay on offer unless the new ranges cover them again.
+    // Taking days off PTO clears the Skips it left there. A Done, or a mark on
+    // an automatic habit, may not be PTO's, so those are offered instead.
+    // Earlier offers stay unless the new ranges cover them again.
     const after = effectivePtoRanges(clean, ptoRally, ignored);
-    const fresh = ptoLeftoverCells(habits, habitLog, automations, allPto, after);
+    const leftover = ptoLeftoverCells(habits, habitLog, automations, allPto, after);
+    const isPtoSkip = c => c.mark === 'skipped' && !autoTrackedIds.has(c.habitId);
+    setMarksForCells(leftover.filter(isPtoSkip), null, { onlyIf: 'skipped' });
+    const fresh = leftover.filter(c => !isPtoSkip(c));
     const covered = ptoSkipCells(habits, automations, after);
     const isFresh = new Set(fresh.map(c => `${c.key}|${c.habitId}`));
     setPtoLeftover(prev => [
@@ -2068,6 +2072,21 @@ export function HabitsPage({ onBack, user }) {
   // Habits that can be linked to the PTO-day notification: not bad, not parked.
   const ptoCandidates = useMemo(() => ptoNotifyCandidates(habits), [habits]);
 
+  // Skips this tab stamped, and the ranges it stamped them from. A tab waking up
+  // still holds the old ranges for a moment and can stamp a day that was taken
+  // off PTO elsewhere; when the new ranges land, it takes back its own.
+  const ptoStamped = useRef(new Set());
+  const ptoSeen = useRef([]);
+  useEffect(() => {
+    if (loading || !user?.uid || ptoSeen.current === allPto) return;
+    const before = ptoSeen.current;
+    ptoSeen.current = allPto;
+    const mine = ptoLeftoverCells(habits, habitLog, automations, before, allPto)
+      .filter(c => c.mark === 'skipped' && ptoStamped.current.has(`${c.key}|${c.habitId}`));
+    if (mine.length > 0) setMarksForCells(mine, null, { onlyIf: 'skipped' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, user?.uid, allPto]);
+
   // PTO: stamp Skip on every cell a range covers that doesn't have a mark yet.
   //
   // Runs on any change to the ranges, the habits or the log — which is what
@@ -2084,7 +2103,9 @@ export function HabitsPage({ onBack, user }) {
     // Mostly Skip; a habit with `ptoDone` gets Done.
     for (const mark of ['skipped', 'done']) {
       const group = cells.filter(c => c.mark === mark);
-      if (group.length > 0) setMarksForCells(group, mark, { fill: true });
+      if (group.length === 0) continue;
+      if (mark === 'skipped') for (const c of group) ptoStamped.current.add(`${c.key}|${c.habitId}`);
+      setMarksForCells(group, mark, { fill: true });
     }
     // setMarksForCells is stable enough for this — it only reads state through
     // the functional updater.
@@ -2111,8 +2132,9 @@ export function HabitsPage({ onBack, user }) {
   // Bulk set (or erase, when mark is null) many cells at once — used by the
   // weekly table's bulk-edit mode. `cells` is [{ habitId, key }, …]. One state
   // update + one Firestore write for the whole batch. `fill` writes only where
-  // there's no mark yet, here and on the server (PTO's automatic marks).
-  function setMarksForCells(cells, mark, { fill = false } = {}) {
+  // there's no mark yet, here and on the server (PTO's automatic marks);
+  // `onlyIf` writes only where the cell still holds that mark.
+  function setMarksForCells(cells, mark, { fill = false, onlyIf } = {}) {
     if (!cells || cells.length === 0) return;
     if (mark) claimCellsFromEngine(cells);
     setHabitLog(prev => {
@@ -2120,13 +2142,14 @@ export function HabitsPage({ onBack, user }) {
       for (const { habitId, key } of cells) {
         const bucket = { ...(next[key] || {}) };
         if (fill && bucket[habitId] !== undefined) continue;
+        if (onlyIf && bucket[habitId] !== onlyIf) continue;
         if (!mark) delete bucket[habitId];
         else bucket[habitId] = mark;
         if (Object.keys(bucket).length === 0) delete next[key];
         else next[key] = bucket;
       }
       if (user?.uid) {
-        queueMarks(user.uid, cells.map(c => ({ key: c.key, habitId: c.habitId, mark: mark || null, fill })));
+        queueMarks(user.uid, cells.map(c => ({ key: c.key, habitId: c.habitId, mark: mark || null, fill, onlyIf })));
       }
       return next;
     });
@@ -2996,7 +3019,7 @@ export function HabitsPage({ onBack, user }) {
                     ) : (
                     <button
                       onClick={() => persistPto(ptoRanges.filter(x => x.id !== r.id))}
-                      title="Remove this range. You can then clear the marks it already wrote."
+                      title="Remove this range and the Skips it wrote."
                       style={{ ...ghostBtn, color: '#dc2626', borderColor: '#fecaca' }}
                     >
                       Remove

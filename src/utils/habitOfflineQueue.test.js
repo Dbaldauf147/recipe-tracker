@@ -281,3 +281,33 @@ test('a second click while the first is being written is not dropped with it', (
   assert.equal(left.length, 1);
   assert.equal(left[0].mark, 'exceeded');
 });
+
+// ---- onlyIf (taking a PTO Skip back) ----------------------------------------
+
+const takeBack = { key: D, habitId: 'h1', mark: null, onlyIf: 'skipped' };
+
+test('taking back a Skip leaves a mark made since', () => {
+  const q = withMarkOps([], [takeBack], 'manual', makeId);
+  assert.deepEqual(applyOps({ habitLog: { [D]: { h1: 'skipped' } } }, q).habitLog, {});
+  assert.equal(applyOps({ habitLog: { [D]: { h1: 'done' } } }, q).habitLog[D].h1, 'done');
+  assert.equal(applyCellsToLog({ [D]: { h1: 'done' } }, [takeBack])[D].h1, 'done');
+});
+
+test('taking back a Skip cancels a queued fill, not a queued Done', () => {
+  const overFill = withMarkOps(withMarkOps([], [fillCell], 'manual', makeId), [takeBack], 'manual', makeId);
+  assert.deepEqual(applyOps({ habitLog: {} }, overFill).habitLog, {});
+  assert.equal(applyOps({ habitLog: { [D]: { h1: 'done' } } }, overFill).habitLog[D].h1, 'done');
+  const done = [{ key: D, habitId: 'h1', mark: 'done' }];
+  const overDone = withMarkOps(withMarkOps([], done, 'manual', makeId), [takeBack], 'manual', makeId);
+  assert.equal(applyOps({ habitLog: {} }, overDone).habitLog[D].h1, 'done');
+  const doneAfter = withMarkOps(overFill, done, 'manual', makeId);
+  assert.equal(applyOps({ habitLog: {} }, doneAfter).habitLog[D].h1, 'done');
+});
+
+test('a flushed take-back hides the stale Skip and yields to a real mark', () => {
+  const held = recordConfirmed({}, withMarkOps([], [takeBack], 'manual', makeId), [], 1000);
+  assert.deepEqual(reconcileConfirmed(held, { [D]: { h1: 'skipped' } }, 1001).log, {});
+  const seen = reconcileConfirmed(held, { [D]: { h1: 'done' } }, 1001);
+  assert.equal(seen.log[D].h1, 'done');
+  assert.deepEqual(seen.confirmed, {});
+});
