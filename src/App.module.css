@@ -93,43 +93,6 @@
   flex-shrink: 0;
 }
 
-/* Sidebar dropdown for nutrition submenu */
-.sidebarSubmenu {
-  margin-left: calc(24px + var(--space-3));
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.sidebarSubItem {
-  display: block;
-  width: 100%;
-  background: none;
-  border: none;
-  font-family: var(--font-family);
-  font-size: var(--font-size-xs);
-  font-weight: 500;
-  color: var(--color-text-muted);
-  cursor: pointer;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  text-align: left;
-  transition: all var(--transition-fast);
-  min-height: 36px;
-  display: flex;
-  align-items: center;
-}
-
-.sidebarSubItem:hover {
-  background: rgba(32, 26, 27, 0.04);
-  color: var(--color-text);
-}
-
-.sidebarSubItemActive {
-  color: var(--color-accent);
-  font-weight: 600;
-}
-
 /* Sidebar bottom section */
 .sidebarBottom {
   margin-top: auto;
@@ -307,7 +270,11 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
   z-index: 200;
-  overflow: hidden;
+  /* It opens upwards from just above the account row, so on a short window it
+     has to scroll or its first entries end up off the top of the screen. */
+  max-height: calc(100vh - 176px);
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .settingsUserRow {
