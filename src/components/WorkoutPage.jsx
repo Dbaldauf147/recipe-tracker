@@ -24,6 +24,7 @@ import { StretchRoutines } from './StretchRoutines';
 import { PrCelebration } from './PrCelebration';
 import { SetPainPopover } from './SetPainPopover';
 import { setPainFor, withSetPain } from '../utils/setPain';
+import { isWarmUpName as isWarmUp, withSetKind } from '../utils/setKind';
 import { detectPersonalRecord, priorHistory } from '../utils/personalRecord';
 import { galpinRateFor, withGalpinGoal, GALPIN_WEIGHT_PCT, GALPIN_VOLUME_PCT } from '../utils/galpinGoals';
 import { applyDeloadToEntry, DELOAD_BG, DELOAD_BORDER, deloadDueFor, deloadRound, normalizeDeloadSettings, withoutDeload } from '../utils/deload';
@@ -80,10 +81,6 @@ const CHART_METRICS = {
 };
 
 const NUM_CHART_SLOTS = 8;
-
-function isWarmUp(name) {
-  return /^\s*warm[-\s]?up\s*$/i.test(name || '');
-}
 
 const MUSCLE_GROUPS = ['Chest', 'Back', 'Legs', 'Shoulders', 'Biceps', 'Triceps', 'Abs', 'Forearms', 'Cardio', 'Yoga', 'Heat', 'Whole Body'];
 
@@ -4343,6 +4340,32 @@ export function WorkoutPage({ onBack, user }) {
     });
     commitWorkouts(next);
   }
+  // Warm-up / to-failure marks and compound / isolation tags, set from the
+  // Huberman tab (utils/setKind.js, utils/exerciseMechanic.js).
+  function setWorkoutSetKind(wkey, entryIdx, setIdx, kind) {
+    const target = workouts.find(w => workoutKey(w) === wkey);
+    const name = target?.entries?.[entryIdx]?.exercise;
+    if (!name) return;
+    commitWorkouts(workouts.map(w => (w !== target ? w : {
+      ...w, entries: w.entries.map((e, i) => (i === entryIdx ? withSetKind(e, setIdx, kind) : e)),
+    })));
+    // The Log tab may hold this same session open; without the mark there too,
+    // saving it again would drop it.
+    if (target.date === selectedDate) {
+      setEntries(prev => {
+        const at = prev.findIndex(e => e.exercise === name);
+        return prev.map((e, i) => (i === at ? withSetKind(e, setIdx, kind) : e));
+      });
+    }
+  }
+  function setExerciseMechanic(name, muscleGroup, mechanic) {
+    const lower = name.trim().toLowerCase();
+    const matches = e => String(e?.exercise || '').trim().toLowerCase() === lower;
+    const lib = exerciseLibrary || [];
+    commitLibrary(lib.some(matches)
+      ? lib.map(e => (matches(e) ? { ...e, mechanic } : e))
+      : [{ exercise: name.trim(), muscleGroup, mechanic, videos: [], addedAt: new Date().toISOString() }, ...lib]);
+  }
   function setCellClass(done, pain, started = false) {
     const base = done ? styles.logSetCellDone : started ? styles.logSetCellStarted : styles.logSetCell;
     return pain ? `${base} ${styles.logSetCellPain}` : base;
@@ -4550,7 +4573,7 @@ export function WorkoutPage({ onBack, user }) {
     // suggesting the skipped ones. Strip UI-only + green flags.
     if (anyGreen && loggedEntries.length < validEntries.length) {
       workout.suggestedEntries = validEntries.map(e => {
-        const { editedFields: _ef, setDone: _sd, setStarted: _st, setPain: _sp, ...rest } = e;
+        const { editedFields: _ef, setDone: _sd, setStarted: _st, setPain: _sp, setKind: _sk, ...rest } = e;
         return rest;
       });
     }
@@ -5647,7 +5670,7 @@ export function WorkoutPage({ onBack, user }) {
               : tab === 'calendar' ? 'Calendar'
               : tab === 'charts' ? 'Charts'
               : tab === 'progress' ? 'Progress'
-              : tab === 'weekly' ? 'Weekly Overload'
+              : tab === 'weekly' ? 'Huberman'
               : tab === 'relative' ? 'vs Bodyweight'
               : tab === 'deload' ? (deloadRoundToday.phase === 'round' ? '🔻 Deload' : 'Deload')
               : tab === 'stretch' ? 'Stretch'
@@ -7254,7 +7277,7 @@ export function WorkoutPage({ onBack, user }) {
       )}
 
       {viewMode === 'weekly' && (
-        <WeeklyOverload workouts={workouts} exerciseLibrary={exerciseLibrary} />
+        <WeeklyOverload workouts={workouts} exerciseLibrary={exerciseLibrary} onSetKind={setWorkoutSetKind} onSetMechanic={setExerciseMechanic} />
       )}
 
       {viewMode === 'relative' && (

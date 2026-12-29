@@ -2,7 +2,7 @@
 //
 // A goal line per chart: each week, beat your best from the last week you
 // trained by +3% on weight, or +10% on volume, compounded across skipped weeks
-// (same rule the Weekly Overload tab judges with). Weeks are Sun–Sat. A gap
+// (same rule the Huberman tab judges with). Weeks are Sun–Sat. A gap
 // of more than MAX_GAP_WEEKS is a fresh start, not a 1.03^20 target.
 // Deload and away sessions (`offsite`) never set the baseline.
 
