@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ACTIVE_WINDOW_DAYS, activeUsersIn, activeUserListIn, totalUsersIn, summarizeUserGrowth, growthHeadline, newUsersIn,
+  ACTIVE_WINDOW_DAYS, activeUsersIn, activeUserListIn, totalUsersIn, summarizeUserGrowth, growthHeadline, newUsersIn, rebuildBeforeSnapshots,
 } from '../../lib/adminGrowth.js';
 
 // The user-growth series behind the admin dashboard's "Users over time" chart
@@ -258,4 +258,19 @@ test('newUsersIn: accounts in the newest snapshot that a week-old one lacked, wi
   // Compacted rows (no users[]) don't count as a baseline.
   assert.equal(newUsersIn([snaps[0], { date: '2026-07-20', totals: { users: 1 } }]), null);
   assert.equal(newUsersIn([]), null);
+});
+
+test('days before the first snapshot are rebuilt from sign-up dates', () => {
+  const real = [snap('2026-08-08', [user('a', ''), user('b', ''), user('c', '')])];
+  const rebuilt = rebuildBeforeSnapshots(['2026-08-06', '2026-08-04', '2026-08-04', '2026-08-08', 'junk'], real);
+  // Every day is present, and the first snapshot's own day is left to it.
+  assert.deepEqual(rebuilt.map(r => [r.date, r.totals.users]), [
+    ['2026-08-04', 2], ['2026-08-05', 2], ['2026-08-06', 3], ['2026-08-07', 3],
+  ]);
+  const { points } = summarizeUserGrowth([...rebuilt, ...real]);
+  assert.equal(points[0].rebuilt, true);
+  assert.equal(points[0].active, null); // unknown, not zero
+  assert.equal(points.at(-1).rebuilt, undefined);
+  assert.deepEqual(rebuildBeforeSnapshots(['2026-08-04'], []), []);
+  assert.deepEqual(rebuildBeforeSnapshots([], real), []);
 });
