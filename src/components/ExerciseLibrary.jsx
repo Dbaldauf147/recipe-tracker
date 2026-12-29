@@ -208,6 +208,18 @@ function mechanicOf(e) {
   return effectiveExerciseType(e, effectiveMuscleGroup(e)) === 'Stretching' ? '' : effectiveMechanic(e);
 }
 
+/** The guesses a row is leaning on, as { field, label, value } to save onto it. */
+function suggestionsFor(e) {
+  if (!String(e?.exercise || '').trim() || e.retired) return [];
+  const out = [];
+  if (!normalizeExerciseType(e.exerciseType)) {
+    out.push({ field: 'exerciseType', label: 'Type', value: effectiveExerciseType(e, effectiveMuscleGroup(e)) });
+  }
+  const group = lookupMuscleGroup(e.exercise);
+  if (!String(e.muscleGroup || '').trim() && group) out.push({ field: 'muscleGroup', label: 'Muscle Group', value: group });
+  return out;
+}
+
 /**
  * The Exercises tab.
  *
@@ -355,6 +367,14 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
     // so an active gap filter would strand you on an empty table.
     setMissingFilter('');
     setAcceptReport({ groupsFilled, typesFilled, prev });
+  }
+
+  function acceptSuggestion(originalIdx, { field, value }) {
+    updateRow(originalIdx, field, value);
+    // Accepting the last one in a gap filter would leave an empty table.
+    const left = missingFilter === 'type' ? missingType : missingGroup;
+    const accepted = missingFilter === 'type' ? 'exerciseType' : 'muscleGroup';
+    if (missingFilter && field === accepted && left.length <= 1) setMissingFilter('');
   }
 
   // Showing "the N with no Type" has to actually show N rows, so the filters
@@ -786,10 +806,7 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
         <div className={styles.gapBanner}>
           <span className={styles.gapIcon} aria-hidden="true">⚠</span>
           <div className={styles.gapBody}>
-            <strong>Some exercises are running on a guess.</strong>{' '}
-            A blank Type or Muscle Group falls back to whatever the app can infer from the
-            exercise name. That guess isn’t stored — it can change as the name does, and it
-            doesn’t travel to the phone. Setting the value explicitly pins it.
+            <strong>Some exercises are running on a guess.</strong>
             <div className={styles.gapActions}>
               {missingType.length > 0 && (
                 <button
@@ -960,6 +977,17 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
                     />
                     Retired
                   </label>
+                  {suggestionsFor(e).map(sg => (
+                    <div key={sg.field} className={styles.suggestion}>
+                      <span>{sg.label}: <strong>{sg.value}</strong>?</span>
+                      <button
+                        type="button"
+                        className={styles.suggestionBtn}
+                        onClick={() => acceptSuggestion(originalIdx, sg)}
+                        aria-label={`Accept ${sg.label} ${sg.value} for ${e.exercise}`}
+                      >Accept</button>
+                    </div>
+                  ))}
                 </td>
                 <td className={styles.colDemo}>
                   <ExerciseDemoThumb name={e.exercise} onOpen={setDemoName} />
