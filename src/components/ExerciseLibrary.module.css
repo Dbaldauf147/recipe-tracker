@@ -303,6 +303,34 @@
   cursor: pointer;
 }
 
+/* The app's guess for a blank Type / Muscle Group, offered under the name. */
+.suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  width: fit-content;
+  margin-top: 5px;
+  padding: 0.2rem 0.25rem 0.2rem 0.55rem;
+  border: 1px solid #FCD34D;
+  border-radius: 8px;
+  background: #FFFBEB;
+  color: #78350F;
+  font-size: 0.74rem;
+  font-weight: 500;
+}
+.suggestionBtn {
+  font: inherit;
+  font-weight: 700;
+  padding: 0.1rem 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: #B45309;
+  color: #fff;
+  cursor: pointer;
+}
+.suggestionBtn:hover { background: #92400E; }
+
 .topStarBtn, .topStarBtnDim {
   background: none;
   border: 0;
