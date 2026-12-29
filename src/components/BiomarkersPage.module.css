@@ -1,0 +1,278 @@
+.page {
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.title {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-xl);
+}
+
+.btn,
+.primaryBtn,
+.removeBtn {
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--color-surface-alt);
+}
+
+.primaryBtn {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #fff;
+}
+
+.primaryBtn:hover {
+  background: var(--color-accent-hover);
+}
+
+.removeBtn {
+  margin-left: auto;
+  color: var(--color-danger);
+}
+
+.removeBtn:hover {
+  background: var(--color-danger-light);
+}
+
+.btn:disabled,
+.primaryBtn:disabled,
+.removeBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ── Form ── */
+.form {
+  margin-bottom: var(--space-6);
+  padding: var(--space-5);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+}
+
+.form > .field {
+  max-width: 200px;
+  margin-bottom: var(--space-4);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: var(--space-4);
+}
+
+.field {
+  display: block;
+}
+
+.fieldLabel {
+  display: block;
+  margin-bottom: var(--space-1);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.unit {
+  font-family: var(--font-family);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  color: var(--color-text);
+}
+
+.inputError {
+  border-color: var(--color-danger);
+}
+
+.error {
+  display: block;
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--color-danger);
+}
+
+.help {
+  margin: var(--space-3) 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.loadError {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-danger-light);
+  border-radius: var(--radius-sm);
+  color: var(--color-danger);
+}
+
+/* ── Table ── */
+.tableWrap {
+  overflow-x: auto;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border-light);
+  text-align: left;
+  vertical-align: top;
+}
+
+.table tbody tr:last-child > * {
+  border-bottom: none;
+}
+
+.table thead th {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* The marker names stay put while the years scroll under them. */
+.table th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--color-surface);
+}
+
+.sub {
+  display: block;
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+  color: var(--color-text-secondary);
+}
+
+.yearBtn {
+  min-height: 32px;
+  padding: 0;
+  background: none;
+  border: none;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.yearBtn:hover {
+  text-decoration: underline;
+}
+
+.value {
+  display: block;
+  font-size: var(--font-size-md);
+  font-weight: 700;
+}
+
+.verdict {
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.optimal { color: var(--color-success); }
+.standard { color: var(--color-secondary); }
+.off { color: var(--color-danger); }
+
+.empty {
+  color: var(--color-text-muted);
+}
+
+/* ── Trends ── */
+.trends {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+
+.trend {
+  min-width: 0;
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+}
+
+.trendTitle {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.inlineTarget {
+  display: none;
+}
+
+/* On a phone the target columns would push every result off the screen, so
+   the targets move under the marker's name instead. */
+@media (max-width: 600px) {
+  .table .target {
+    display: none;
+  }
+
+  .inlineTarget {
+    display: block;
+  }
+
+  .table th,
+  .table td {
+    padding: var(--space-3) var(--space-2);
+  }
+
+  .table th:first-child {
+    max-width: 170px;
+  }
+}

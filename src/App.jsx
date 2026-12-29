@@ -55,6 +55,7 @@ import { WorkoutPage } from './components/WorkoutPage';
 import { WeekPlanPage } from './components/WeekPlanPage';
 import { HabitsPage } from './components/HabitsPage';
 import { WearablesPage } from './components/WearablesPage';
+import { BiomarkersPage } from './components/BiomarkersPage';
 import { StorageBanner } from './components/StorageBanner';
 import { FeaturesPage } from './components/FeaturesPage';
 import { EatingOutPage } from './components/EatingOutPage';
@@ -938,6 +939,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
       // Track Meals page hidden (its Daily Supplements panel moved to Week Plan).
       { label: 'Design a Meal', action: 'design-meal' },
       ...(showWeightTab ? [{ label: 'Weight', action: 'weight-tracker' }] : []),
+      { label: 'Biomarkers', action: 'biomarkers' },
       ...(showRotateHealthy ? [{ label: 'Healthy Foods', action: 'key-ingredients' }] : []),
     ] }] : []),
     { label: 'Week Plan', action: 'week-plan', icon: 'calendar_month' },
@@ -998,6 +1000,8 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
       navigateTo('design-meal');
     } else if (item.action === 'weight-tracker') {
       navigateTo('weight-tracker');
+    } else if (item.action === 'biomarkers') {
+      navigateTo('biomarkers');
     } else if (item.action === 'barcode-scanner') {
       navigateTo('barcode-scanner');
     } else if (item.id) {
@@ -1390,6 +1394,8 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
           <AccountSettings user={user} onClose={goBack} />
         ) : view === 'whoop' || view === 'oura' ? (
           <WearablesPage tab={view} tabs={wearableTabs} onTab={switchView} user={user} ouraReturned={ouraReturned} onClose={goBack} />
+        ) : view === 'biomarkers' ? (
+          <BiomarkersPage user={user} onClose={goBack} />
         ) : view === 'weight-tracker' ? (
           <WeightTracker onClose={goBack} user={user} />
         ) : view === 'nutrition-goals' ? (() => {

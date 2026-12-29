@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { saveField, loadUserData, saveDailyLogToFirestore, saveRecipesToFirestore, listDailyLogRecoveryPoints, previewDailyLogMerge, mergeRestoreDailyLog, normalizeDailyLog, previewDailyLogMergeMap, mergeRestoreDailyLogMap } from '../utils/firestoreSync';
 import { loadHabitLog, saveHabitLog, loadHabitLogAuto, saveHabitLogAuto } from '../utils/habitLogYears';
+import { loadBiomarkers, saveBiomarkerYear } from '../utils/biomarkersStore';
 import { ScreenTimeCard } from './ScreenTimeCard';
 import styles from './AccountSettings.module.css';
 
@@ -178,6 +179,7 @@ export function AccountSettings({ user, onClose }) {
       // old backups stay restorable and new ones keep the habit history.
       data.habitLog = await loadHabitLog(user.uid);
       data.habitLogAuto = await loadHabitLogAuto(user.uid);
+      data.biomarkers = await loadBiomarkers(user.uid);
       const payload = { app: 'prep-day', exportedAt: new Date().toISOString(), uid: user.uid, data };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -213,6 +215,10 @@ export function AccountSettings({ user, onClose }) {
       }
       if (data.habitLogAuto && typeof data.habitLogAuto === 'object') {
         try { await saveHabitLogAuto(user.uid, data.habitLogAuto); n++; } catch { /* guard may block a shrink; skip */ }
+      }
+      if (data.biomarkers && typeof data.biomarkers === 'object') {
+        for (const [year, entry] of Object.entries(data.biomarkers)) await saveBiomarkerYear(user.uid, year, entry);
+        n++;
       }
       for (const f of BACKUP_FIELDS) {
         if (data[f] !== undefined) { try { await saveField(user.uid, f, data[f]); n++; } catch (e) { /* guard may block a shrink; skip */ } }
