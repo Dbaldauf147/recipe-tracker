@@ -1,0 +1,36 @@
+.web { background: #2a78d6; }
+.app { background: #eb6834; }
+
+.readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1rem;
+  margin: 1rem 0 0.35rem;
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+}
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.key i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 4px 4px 0 0;
+}
+
+.stack span {
+  flex-basis: 0;
+}

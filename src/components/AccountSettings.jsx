@@ -4,6 +4,7 @@ import { saveField, loadUserData, saveDailyLogToFirestore, saveRecipesToFirestor
 import { loadHabitLog, saveHabitLog, loadHabitLogAuto, saveHabitLogAuto } from '../utils/habitLogYears';
 import { loadBiomarkers, saveBiomarkerYear } from '../utils/biomarkersStore';
 import { ScreenTimeCard } from './ScreenTimeCard';
+import { ClicksCard } from './ClicksCard';
 import styles from './AccountSettings.module.css';
 
 // User-doc fields included in a full backup / restore (the big blobs —
@@ -476,6 +477,13 @@ export function AccountSettings({ user, onClose }) {
         <div className={styles.section}>
           <h3 className={styles.sectionTitle}>Instagram Usage</h3>
           <ScreenTimeCard uid={user.uid} />
+        </div>
+      )}
+
+      {user?.uid && (
+        <div className={styles.section}>
+          <h3 className={styles.sectionTitle}>Clicks per Day</h3>
+          <ClicksCard uid={user.uid} />
         </div>
       )}
 
