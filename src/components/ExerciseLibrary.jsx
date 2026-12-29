@@ -4,6 +4,8 @@ import { ExerciseDemo, ExerciseDemoThumb } from './ExerciseDemo';
 import { MECHANICS, effectiveMechanic, inferMechanic, normalizeMechanic } from '../utils/exerciseMechanic';
 import { EXERCISE_TYPES, effectiveExerciseType, normalizeExerciseType } from '../utils/exerciseTypes';
 import { AddExerciseModal } from './AddExerciseModal';
+import ExerciseImportModal from './ExerciseImportModal';
+import { readDelimited, readXlsx } from '../utils/xlsxRead';
 
 const HEADER_ALIASES = {
   exercise: ['workout', 'exercise', 'exercises', 'name'],
@@ -234,6 +236,11 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
   const [importText, setImportText] = useState('');
   const [importPreview, setImportPreview] = useState(null);
   const [importError, setImportError] = useState('');
+  // A spreadsheet dropped on the tab: { name, sheets } while it's under review.
+  const [sheetImport, setSheetImport] = useState(null);
+  const [sheetError, setSheetError] = useState('');
+  const [sheetReport, setSheetReport] = useState(null);
+  const [draggingFile, setDraggingFile] = useState(false);
   const [colSearch, setColSearch] = useState({});
   const [sort, setSort] = useState({ col: '', dir: 'asc' });
   const [demoName, setDemoName] = useState(null);
@@ -602,6 +609,80 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
     setImportError('');
   }
 
+  async function openSheet(file) {
+    if (!file) return;
+    setSheetError('');
+    setSheetReport(null);
+    try {
+      let sheets;
+      if (/\.xls[xm]$/i.test(file.name)) sheets = await readXlsx(await file.arrayBuffer());
+      else if (/\.(csv|tsv|txt)$/i.test(file.name)) sheets = [{ name: file.name, rows: readDelimited(await file.text()), links: {} }];
+      else if (/\.xls$/i.test(file.name)) throw new Error('That’s the older .xls format. In Excel, use Save As → Excel Workbook (.xlsx) and drop that instead.');
+      else throw new Error('Drop an Excel (.xlsx) or CSV file.');
+      sheets = sheets.filter(x => x.rows.some(row => row.some(c => String(c).trim())));
+      if (sheets.length === 0) throw new Error('That file is empty.');
+      setSheetImport({ name: file.name, sheets });
+    } catch (err) {
+      setSheetError(err.message || 'Could not read that file.');
+    }
+  }
+  const hasFile = ev => Array.from(ev.dataTransfer?.types || []).includes('Files');
+  const dropProps = {
+    onDragOver: ev => { if (hasFile(ev)) { ev.preventDefault(); setDraggingFile(true); } },
+    onDragLeave: ev => { if (!ev.currentTarget.contains(ev.relatedTarget)) setDraggingFile(false); },
+    onDrop: ev => {
+      if (!hasFile(ev)) return;
+      ev.preventDefault();
+      setDraggingFile(false);
+      openSheet(ev.dataTransfer.files?.[0]);
+    },
+  };
+  const sheetUi = (
+    <>
+      {draggingFile && <div className={styles.dropOverlay}>Drop an Excel or CSV file to import exercises</div>}
+      {sheetError && <div className={styles.errorBox} role="alert">{sheetError}</div>}
+      {sheetReport && (
+        <div className={styles.fillReport} role="status">
+          Imported: <strong>{sheetReport.updating}</strong> updated and <strong>{sheetReport.adding}</strong> added.{' '}
+          <button
+            type="button"
+            className={styles.undoBtn}
+            onClick={() => { onChange(sheetReport.prev); setSheetReport(null); }}
+            title="Put the list back exactly as it was before the import — including anything you've edited since"
+          >
+            Undo
+          </button>
+          <button className={styles.fillReportClose} onClick={() => setSheetReport(null)} aria-label="Dismiss">×</button>
+        </div>
+      )}
+      {sheetImport && (
+        <ExerciseImportModal
+          fileName={sheetImport.name}
+          sheets={sheetImport.sheets}
+          library={library}
+          guessGroup={lookupMuscleGroup}
+          onClose={() => setSheetImport(null)}
+          onApply={(next, counts) => {
+            setSheetReport({ ...counts, prev: library });
+            onChange(next);
+            setSheetImport(null);
+          }}
+        />
+      )}
+    </>
+  );
+  const sheetButton = (
+    <label className={styles.secondaryBtn} title="Or drop the file anywhere on this page. You review the changes before anything is saved.">
+      Import Excel
+      <input
+        type="file"
+        accept=".xlsx,.xlsm,.csv,.tsv"
+        style={{ display: 'none' }}
+        onChange={ev => { openSheet(ev.target.files?.[0]); ev.target.value = ''; }}
+      />
+    </label>
+  );
+
   // The shared document is unreachable. Say so loudly: the page falls back to
   // this account's own rows, which looks identical to everything being fine,
   // and that silence is the reason a broken shared library went unnoticed once
@@ -619,13 +700,15 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
 
   if (library.length === 0 && !showImport) {
     return (
-      <div className={styles.section}>
+      <div className={`${styles.section} ${styles.dropArea}`} {...dropProps}>
         {sharedBanner}
+        {sheetUi}
         <div className={styles.empty}>
           <p>No exercises in the shared library yet. Add manually or import a list.</p>
           <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'center', flexWrap: 'wrap' }}>
             <button className={styles.primaryBtn} onClick={addRow}>+ Add exercise</button>
             <button className={styles.secondaryBtn} onClick={() => setShowImport(true)}>Import Exercises</button>
+            {sheetButton}
           </div>
           {addModal}
           <p className={styles.hint}>
@@ -637,8 +720,9 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
   }
 
   return (
-    <div className={styles.section}>
+    <div className={`${styles.section} ${styles.dropArea}`} {...dropProps}>
       {sharedBanner}
+      {sheetUi}
       {addModal}
       <div className={styles.toolbar}>
         <input
@@ -660,6 +744,7 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
           Show retired
         </label>
         <button className={styles.primaryBtn} onClick={addRow}>+ Add exercise</button>
+        {sheetButton}
         <button className={styles.secondaryBtn} onClick={() => setShowImport(true)}>Re-import</button>
         <button
           className={styles.secondaryBtn}

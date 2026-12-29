@@ -500,3 +500,52 @@
   font-size: 0.82rem;
   padding: 0.2rem 0;
 }
+
+/* Spreadsheet drop + import review */
+.dropArea { position: relative; }
+.dropOverlay {
+  position: absolute;
+  inset: -0.5rem;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 8rem;
+  border: 2px dashed var(--color-accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  color: var(--color-accent);
+  font-size: 1.1rem;
+  font-weight: 700;
+  pointer-events: none;
+}
+.importModal { max-width: 900px; }
+.importHeading { margin: 1rem 0 0.4rem; font-size: 0.95rem; }
+.importSheet { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
+.importSummary { margin: 0 0 0.5rem; font-size: 0.88rem; color: var(--color-text-secondary); }
+.importScroll { max-height: 34vh; overflow: auto; border: 1px solid var(--color-border); border-radius: 8px; }
+.importTable { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+.importTable th {
+  position: sticky;
+  top: 0;
+  text-align: left;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.72rem;
+  color: var(--color-text-muted);
+  background: var(--color-surface-alt);
+}
+.importTable td { padding: 0.45rem 0.6rem; vertical-align: top; border-top: 1px solid var(--color-border); overflow-wrap: anywhere; }
+.importSample { color: var(--color-text-muted); }
+.importFrom { color: var(--color-text-muted); }
+.importNew { font-size: 0.7rem; font-weight: 700; color: #15803d; background: #dcfce7; padding: 1px 7px; border-radius: 999px; }
+.importSkipped td:not(:first-child) { opacity: 0.4; }
+.importProblems { margin-top: 0.5rem; font-size: 0.82rem; }
+.importProblems ul { margin: 0.35rem 0 0; padding-left: 1.2rem; }
+/* Always in reach: a long change list scrolls behind it. */
+.importModal .modalActions {
+  position: sticky;
+  bottom: -1.25rem;
+  margin: 0.75rem -1.25rem -1.25rem;
+  padding: 0.75rem 1.25rem 1.25rem;
+  background: var(--color-surface);
+}
