@@ -149,6 +149,22 @@
   color: #fff;
 }
 .gapAccept:hover { background: #92400E; border-color: #92400E; }
+/* Each guess by name. Scrolls past a handful so a long list can't bury the table. */
+.gapTableWrap {
+  width: fit-content;
+  max-width: 100%;
+  max-height: 13rem;
+  margin-top: 0.6rem;
+  overflow: auto;
+  border: 1px solid #FCD34D;
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+.gapTable { border-collapse: collapse; }
+.gapTable th,
+.gapTable td { padding: 0.35rem 0.8rem; text-align: left; }
+.gapTable th { position: sticky; top: 0; font-size: 0.72rem; background: #FEF3C7; }
+.gapTable td { border-top: 1px solid #FDE68A; }
 .gapNote { align-self: center; font-size: 0.74rem; opacity: 0.85; }
 
 .undoBtn {

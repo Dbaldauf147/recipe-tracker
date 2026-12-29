@@ -837,15 +837,43 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
               )}
             </div>
             {suggestionCount > 0 && (
+              <div className={styles.gapTableWrap}>
+                <table className={styles.gapTable}>
+                  <thead>
+                    <tr><th>Exercise</th><th>Missing</th><th>Suggestion</th><th aria-label="Accept" /></tr>
+                  </thead>
+                  <tbody>
+                    {library.flatMap((e, idx) => suggestionsFor(e).map(sg => (
+                      <tr key={`${idx}-${sg.field}`}>
+                        <td><strong>{e.exercise}</strong></td>
+                        <td>{sg.label}</td>
+                        <td>{sg.value}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className={styles.suggestionBtn}
+                            onClick={() => acceptSuggestion(idx, sg)}
+                            aria-label={`Accept suggested ${sg.label} ${sg.value} for ${e.exercise}`}
+                          >Accept</button>
+                        </td>
+                      </tr>
+                    )))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {suggestionCount > 0 && (
               <div className={styles.gapActions}>
-                <button
-                  type="button"
-                  className={styles.gapAccept}
-                  onClick={acceptAllSuggestions}
-                  title="Save the greyed-out suggestions onto their exercises. Values you set yourself are left alone."
-                >
-                  Accept {suggestionCount} suggestion{suggestionCount === 1 ? '' : 's'}
-                </button>
+                {suggestionCount > 1 && (
+                  <button
+                    type="button"
+                    className={styles.gapAccept}
+                    onClick={acceptAllSuggestions}
+                    title="Save the greyed-out suggestions onto their exercises. Values you set yourself are left alone."
+                  >
+                    Accept all {suggestionCount} suggestions
+                  </button>
+                )}
                 {missingGroup.length > suggestableGroup.length && (
                   <span className={styles.gapNote}>
                     {missingGroup.length - suggestableGroup.length} muscle group
