@@ -214,10 +214,11 @@
 .table tbody tr:hover { background: var(--color-surface-alt); }
 .retiredRow { opacity: 0.55; }
 
-.colName { width: 18%; }
+.colName { width: 18%; min-width: 220px; }
 .colDemo { width: 64px; text-align: center; }
 .colGroup { width: 8%; }
 .colExerciseType { width: 10%; }
+.colMechanic { width: 9%; min-width: 150px; }
 .colMuscleGroup { width: 9%; }
 .colMuscles { width: 14%; }
 .colVideos { width: 13%; }

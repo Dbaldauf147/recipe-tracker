@@ -1,6 +1,7 @@
 import { useState, useMemo, useRef } from 'react';
 import styles from './ExerciseLibrary.module.css';
 import { ExerciseDemo, ExerciseDemoThumb } from './ExerciseDemo';
+import { MECHANICS, effectiveMechanic, inferMechanic, normalizeMechanic } from '../utils/exerciseMechanic';
 import { EXERCISE_TYPES, effectiveExerciseType, normalizeExerciseType } from '../utils/exerciseTypes';
 import { AddExerciseModal } from './AddExerciseModal';
 
@@ -10,6 +11,7 @@ const HEADER_ALIASES = {
   secondaryMuscles: ['secondary muscles', 'secondary'],
   group: ['group'],
   exerciseType: ['type', 'exercise type'],
+  mechanic: ['movement', 'compound / isolation', 'mechanic'],
   thisWeek: ['this week'],
   lastWeek: ['last week'],
   alternative: ['alternative', 'alt'],
@@ -107,6 +109,7 @@ export function parseExerciseLibrary(text) {
       // Round-trips the exported "Type" column; unrecognised values fall back
       // to '' so the picker re-infers rather than inventing a third bucket.
       exerciseType: idx.exerciseType >= 0 ? normalizeExerciseType(cells[idx.exerciseType]) : '',
+      mechanic: idx.mechanic >= 0 ? normalizeMechanic(cells[idx.mechanic]) : '',
       thisWeek: idx.thisWeek >= 0 ? toInt(cells[idx.thisWeek]) : 0,
       lastWeek: idx.lastWeek >= 0 ? toInt(cells[idx.lastWeek]) : 0,
       alternative: retired ? '' : alternative,
@@ -198,6 +201,11 @@ export function videoSourceLabel(url) {
   return '↗';
 }
 
+/** Compound / isolation for a row; stretches are neither. */
+function mechanicOf(e) {
+  return effectiveExerciseType(e, effectiveMuscleGroup(e)) === 'Stretching' ? '' : effectiveMechanic(e);
+}
+
 /**
  * The Exercises tab.
  *
@@ -239,6 +247,7 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
     { key: 'exercise', label: 'Exercise', cls: 'colName', searchable: true, sortable: true, get: e => e.exercise },
     { key: 'demo', label: 'Demo', cls: 'colDemo', searchable: false, sortable: false, get: () => '' },
     { key: 'exerciseType', label: 'Type', cls: 'colExerciseType', searchable: true, sortable: true, get: e => effectiveExerciseType(e, effectiveMuscleGroup(e)) },
+    { key: 'mechanic', label: 'Movement', cls: 'colMechanic', searchable: true, sortable: true, get: e => mechanicOf(e) },
     { key: 'muscleGroup', label: 'Muscle Group', cls: 'colMuscleGroup', searchable: true, sortable: true, get: e => effectiveMuscleGroup(e) },
     { key: 'primary', label: 'Primary', cls: 'colMuscles', searchable: true, sortable: true, get: e => e.primaryMuscles },
     { key: 'secondary', label: 'Secondary', cls: 'colMuscles', searchable: true, sortable: true, get: e => e.secondaryMuscles },
@@ -534,6 +543,7 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
       { header: 'Exercise', get: e => e.exercise },
       { header: 'Nickname', get: e => e.nickname || '' },
       { header: 'Type', get: e => effectiveExerciseType(e, effectiveMuscleGroup(e)) },
+      { header: 'Compound / Isolation', get: e => mechanicOf(e) },
       { header: 'Muscle Group', get: e => effectiveMuscleGroup(e) },
       { header: 'Primary Muscles', get: e => e.primaryMuscles || '' },
       { header: 'Secondary Muscles', get: e => e.secondaryMuscles || '' },
@@ -892,6 +902,20 @@ export function ExerciseLibrary({ library, onChange, onRenameExercise, sharedErr
                       {`Auto (${effectiveExerciseType(e, effectiveMuscleGroup(e))})`}
                     </option>
                     {EXERCISE_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </td>
+                <td>
+                  <select
+                    className={styles.cellInput}
+                    aria-label={`Compound or isolation: ${e.exercise}`}
+                    value={normalizeMechanic(e.mechanic)}
+                    onChange={ev => updateRow(originalIdx, 'mechanic', ev.target.value)}
+                    title="Sets the rest target on the Huberman tab: 3 min compound, 2 min isolation"
+                  >
+                    <option value="">
+                      {mechanicOf({ ...e, mechanic: '' }) ? `Auto (${inferMechanic(e.exercise)})` : '—'}
+                    </option>
+                    {MECHANICS.map(m => <option key={m} value={m}>{m}</option>)}
                   </select>
                 </td>
                 <td>

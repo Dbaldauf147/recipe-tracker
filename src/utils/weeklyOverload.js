@@ -22,6 +22,7 @@
 import { parseSetValue } from './setValue.js';
 import { setWeightLb, detectHomeGym, countsForHomeGym } from './exerciseProgress.js';
 import { effectiveExerciseType, inferExerciseType } from './exerciseTypes.js';
+import { isWarmUpName, setKindFor } from './setKind.js';
 
 export const WEIGHT_TARGET_PCT = 0.03;   // +3% top weight per week
 export const VOLUME_TARGET_PCT = 0.10;   // +10% working sets per week
@@ -83,12 +84,12 @@ function addDays(key, n) {
 }
 
 /**
- * Indices of an entry's WORKING sets: a rep count or a timed hold. When any
+ * Indices of an entry's sets that were done: a rep count or a timed hold. When any
  * set on the entry is ticked done, only ticked sets count — the unticked ones
  * are the plan, not the work. Entries with no ticks at all (imported history,
  * quick logs) count every filled set.
  */
-export function workingSetIndices(entry) {
+export function filledSetIndices(entry) {
   const sets = Array.isArray(entry?.sets) ? entry.sets : [];
   const done = Array.isArray(entry?.setDone) ? entry.setDone : [];
   const anyDone = done.some(Boolean);
@@ -99,6 +100,11 @@ export function workingSetIndices(entry) {
     if ((p.kind === 'reps' && p.reps > 0) || (p.kind === 'time' && p.seconds > 0)) out.push(i);
   }
   return out;
+}
+
+/** The filled sets that were WORK — everything not marked a warm-up (setKind). */
+export function workingSetIndices(entry) {
+  return filledSetIndices(entry).filter(i => setKindFor(entry, i) !== 'warmup');
 }
 
 /** Heaviest load (canonical lb) across an entry's working rep sets; 0 if unloaded. */
@@ -187,7 +193,7 @@ export function analyzeWeeklyOverload(workouts, options = {}) {
 
     for (const e of w.entries || []) {
       const name = String(e?.exercise || '').trim();
-      if (!name) continue;
+      if (!name || isWarmUpName(name)) continue;
       const lower = name.toLowerCase();
       const lib = libByName.get(lower);
       const group = e.group || lib?.muscleGroup || lib?.group || '';

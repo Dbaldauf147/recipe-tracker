@@ -1,8 +1,10 @@
-// "Weekly" subtab of the Workout page: working sets per muscle group, week
+// "Huberman" subtab of the Workout page: recent sessions against the per-session
+// targets (HubermanSessions.jsx), then working sets per muscle group, week
 // over week — +10% per week, and ≥10 working sets (15–20 = advanced). Primary
 // muscles only. Analysis lives in utils/weeklyOverload.js.
 import React, { useMemo, useState } from 'react';
 import styles from './WeeklyOverload.module.css';
+import HubermanSessions from './HubermanSessions';
 import {
   analyzeWeeklyOverload, volumeVerdict,
   VOLUME_TARGET_PCT, MIN_WEEKLY_SETS, ADVANCED_MIN_SETS, ADVANCED_MAX_SETS,
@@ -33,7 +35,7 @@ function Chip({ tone, children, title }) {
 const VOLUME_TONE = { hit: 'good', miss: 'bad', new: 'info', none: 'muted', deload: 'muted' };
 const BAND_TONE = { below: 'bad', min: 'good', advanced: 'adv', over: 'warn' };
 
-export default function WeeklyOverload({ workouts = [], exerciseLibrary = [] }) {
+export default function WeeklyOverload({ workouts = [], exerciseLibrary = [], onSetKind, onSetMechanic }) {
   const data = useMemo(
     () => analyzeWeeklyOverload(workouts, { exerciseLibrary }),
     [workouts, exerciseLibrary],
@@ -56,18 +58,25 @@ export default function WeeklyOverload({ workouts = [], exerciseLibrary = [] }) 
   );
   if (data.muscles.length === 0) {
     return (
+      <div className={styles.container}>
+      <h2 className={styles.title}>Huberman</h2>
+      <HubermanSessions workouts={workouts} exerciseLibrary={exerciseLibrary} onSetKind={onSetKind} onSetMechanic={onSetMechanic} />
       <div className={styles.empty}>
         <p><strong>No strength work logged in the last {weeks.length - 1} weeks.</strong></p>
         <p>Log a few workouts and this tab will compare each week with the one before.</p>
+      </div>
       </div>
     );
   }
 
   return (
     <div className={styles.container}>
+      <h2 className={styles.title}>Huberman</h2>
+      <HubermanSessions workouts={workouts} exerciseLibrary={exerciseLibrary} onSetKind={onSetKind} onSetMechanic={onSetMechanic} />
+
       <div className={styles.header}>
         <div>
-          <h2 className={styles.title}>Weekly Overload</h2>
+          <h3 className={styles.sectionTitle}>Weekly sets per muscle group</h3>
           <p className={styles.subtitle}>
             Week of {fmtDate(evalWeek.start)}–{fmtDate(evalWeek.end)} against the week before.
             Primary muscles only; secondary muscles aren&rsquo;t counted.
@@ -92,7 +101,6 @@ export default function WeeklyOverload({ workouts = [], exerciseLibrary = [] }) 
       )}
 
       <section className={styles.section}>
-        <h3 className={styles.sectionTitle}>Working sets per muscle group</h3>
         <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead>
@@ -141,7 +149,7 @@ export default function WeeklyOverload({ workouts = [], exerciseLibrary = [] }) 
           </table>
         </div>
         <p className={styles.footnote}>
-          A working set is a filled set you ticked done (or every filled set if none on that exercise were ticked); stretches are left out.
+          A working set is a filled set you ticked done (or every filled set if none on that exercise were ticked); warm-ups and stretches are left out.
           Bands: under {MIN_WEEKLY_SETS} · {MIN_WEEKLY_SETS}–{ADVANCED_MIN_SETS - 1} meets the minimum · {ADVANCED_MIN_SETS}–{ADVANCED_MAX_SETS} advanced · over {ADVANCED_MAX_SETS}.
           The comparison skips weeks the muscle wasn&rsquo;t trained and deload weeks.
         </p>
