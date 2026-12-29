@@ -11,6 +11,7 @@ import { recordDailyLogEdit, flushDailyLog, pendingDailyLogDates } from '../util
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, ReferenceLine, Legend, CartesianGrid, Area, ComposedChart } from 'recharts';
 import { RecipeDetail } from './RecipeDetail';
 import styles from './DailyTrackerPage.module.css';
+import { WEEK_RANGE, chartRangeDates, weekRangeLabel, splitPlanned, uniqueSeries, planKey, isPlanKey } from '../utils/chartRange';
 import { parseQuantity } from '../utils/parseQuantity';
 
 import { setEventTag, eventTagOf, suggestedEventNames } from '../utils/specialMeals';
@@ -48,15 +49,46 @@ function fmtNutrient(value, nutrientKey) {
   return `${rounded}${suffix}`;
 }
 
+const CHART_RANGES = [{ days: 7, label: '7d' }, { days: 14, label: '14d' }, { days: 30, label: '30d' }, { days: 90, label: '3mo' }, { days: 365, label: '1yr' }];
+
+// Range picker shared by the three charts. The week option appears only when
+// the chart sits under a week table (weekStart given).
+function RangeToggle({ range, setRange, weekStart }) {
+  const options = weekStart
+    ? [{ days: WEEK_RANGE, label: weekRangeLabel(weekStart, todayStr()) }, ...CHART_RANGES]
+    : CHART_RANGES;
+  return (
+    <div className={styles.rangeToggle}>
+      {options.map(r => (
+        <button
+          key={r.days}
+          className={range === r.days ? styles.rangeBtnActive : styles.rangeBtn}
+          onClick={() => setRange(r.days)}
+        >
+          {r.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function PlannedNote({ rows, keys }) {
+  const today = todayStr();
+  if (!rows.some(r => r.dateStr > today && keys.some(k => r[planKey(k)] != null))) return null;
+  return <div className={styles.chartPlannedNote}>Dashed = planned, not eaten yet</div>;
+}
+
+// Dashed counterpart of a chart line, for days that haven't happened. Returned
+// as an element (not a component) because recharts reads its children's types.
+function plannedLine(key, color, name) {
+  return (
+    <Line key={planKey(key)} type="monotone" dataKey={planKey(key)} stroke={color} strokeWidth={2} strokeDasharray="5 4" strokeOpacity={0.7} dot={{ r: 3, fill: '#fff', stroke: color, strokeWidth: 1.5, strokeDasharray: '0' }} activeDot={{ r: 5, fill: color, stroke: '#fff', strokeWidth: 2 }} name={name} legendType="none" />
+  );
+}
+
 function ChartTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
-  // Deduplicate: Area and Line both emit entries for the same dataKey
-  const seen = new Set();
-  const unique = payload.filter(p => {
-    if (seen.has(p.dataKey)) return false;
-    seen.add(p.dataKey);
-    return true;
-  });
+  const unique = uniqueSeries(payload);
   return (
     <div style={{
       background: 'rgba(255,255,255,0.95)',
@@ -66,7 +98,7 @@ function ChartTooltip({ active, payload, label }) {
       boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
       fontSize: '0.8rem',
     }}>
-      <div style={{ fontWeight: 600, marginBottom: '0.25rem', color: '#374151' }}>{label}</div>
+      <div style={{ fontWeight: 600, marginBottom: '0.25rem', color: '#374151' }}>{label}{isPlanKey(unique[0]?.dataKey) ? ' (planned)' : ''}</div>
       {unique.map(p => (
         <div key={p.dataKey} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '1px 0' }}>
           <span style={{ width: 8, height: 8, borderRadius: '50%', background: p.color, display: 'inline-block' }} />
@@ -3148,8 +3180,8 @@ function DailyTotalsBar({ entries, daySkipped, skippedMeals, supplements }) {
 /* ── History Chart ── */
 const CORE_NUTRIENTS = ['calories', 'protein', 'carbs', 'fat'];
 
-export function HistoryChart({ dailyLog, user }) {
-  const [range, setRange] = useState(7);
+export function HistoryChart({ dailyLog, user, weekStart }) {
+  const [range, setRange] = useState(weekStart ? WEEK_RANGE : 7);
   const [selectedNutrients, setSelectedNutrients] = useState(['calories', 'protein', 'carbs', 'fat']);
   const [showMore, setShowMore] = useState(false);
   const moreRef = useRef(null);
@@ -3203,8 +3235,7 @@ export function HistoryChart({ dailyLog, user }) {
     if (!goals) return [];
     const today = todayStr();
     const data = [];
-    for (let i = range - 1; i >= 0; i--) {
-      const dateStr = shiftDate(today, -i);
+    for (const dateStr of chartRangeDates(range, today, weekStart)) {
       const dayData = dailyLog[dateStr] || {};
       const entries = dayData.entries || [];
       const daySkipped = !!dayData.daySkipped;
@@ -3213,7 +3244,7 @@ export function HistoryChart({ dailyLog, user }) {
       // Skip this day in calculations if the whole day is skipped
       if (daySkipped) {
         const [, m, d] = dateStr.split('-');
-        const row = { date: chartDateLabel(dateStr) };
+        const row = { dateStr, date: chartDateLabel(dateStr) };
         for (const n of NUTRIENTS) row[n.key] = null; // null = skipped
         data.push(row);
         continue;
@@ -3238,37 +3269,30 @@ export function HistoryChart({ dailyLog, user }) {
         }
       }
       const [, m, d] = dateStr.split('-');
-      const row = { date: chartDateLabel(dateStr) };
+      const row = { dateStr, date: chartDateLabel(dateStr) };
       if (activeEntries.length === 0) {
         for (const n of NUTRIENTS) row[n.key] = null;
       } else {
         for (const n of NUTRIENTS) {
-          const adjustedGoal = goals[n.key] * activeFraction;
+          // Same calorie budget the table above uses (Whoop burn, when enabled).
+          const goal = n.key === 'calories' ? effectiveCalorieGoal(goals.calories, dateStr).goal : goals[n.key];
+          const adjustedGoal = goal * activeFraction;
           row[n.key] = adjustedGoal > 0 ? Math.round((totals[n.key] / adjustedGoal) * 100) : 0;
         }
       }
       data.push(row);
     }
     return data;
-  }, [dailyLog, range, goals]);
+  }, [dailyLog, range, goals, weekStart]);
 
   const hasData = chartData.some(d => selectedNutrients.some(k => d[k] > 0));
+  const plotData = splitPlanned(chartData, NUTRIENTS.map(n => n.key), todayStr());
 
   return (
     <div className={styles.chartCard}>
       <h3>% of Daily Target</h3>
       <div className={styles.chartControls}>
-        <div className={styles.rangeToggle}>
-          {[{ days: 7, label: '7d' }, { days: 14, label: '14d' }, { days: 30, label: '30d' }, { days: 90, label: '3mo' }, { days: 365, label: '1yr' }].map(r => (
-            <button
-              key={r.days}
-              className={range === r.days ? styles.rangeBtnActive : styles.rangeBtn}
-              onClick={() => setRange(r.days)}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
+        <RangeToggle range={range} setRange={setRange} weekStart={weekStart} />
         <div className={styles.nutrientChecks}>
           {coreNutrients.map(n => (
             <label key={n.key} className={styles.nutrientCheck}>
@@ -3337,7 +3361,7 @@ export function HistoryChart({ dailyLog, user }) {
         </div>
         <div className={styles.chartWrap}>
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={chartData} margin={{ top: 10, right: 12, left: -8, bottom: 5 }}>
+            <ComposedChart data={plotData} margin={{ top: 10, right: 12, left: -8, bottom: 5 }}>
               <defs>
                 {selectedNutrients.filter(k => goals[k] > 0).map((key, i) => (
                   <linearGradient key={key} id={`grad-${key}`} x1="0" y1="0" x2="0" y2="1">
@@ -3358,9 +3382,11 @@ export function HistoryChart({ dailyLog, user }) {
               {selectedNutrients.filter(k => goals[k] > 0).map((key, i) => (
                 <Line key={key} type="monotone" dataKey={key} stroke={colorFor(key, i)} strokeWidth={2.5} dot={{ r: 3, fill: '#fff', stroke: colorFor(key, i), strokeWidth: 2 }} activeDot={{ r: 5, fill: colorFor(key, i), stroke: '#fff', strokeWidth: 2 }} name={NUTRIENTS.find(n => n.key === key)?.label || key} />
               ))}
+              {selectedNutrients.filter(k => goals[k] > 0).map((key, i) => plannedLine(key, colorFor(key, i), NUTRIENTS.find(n => n.key === key)?.label || key))}
             </ComposedChart>
           </ResponsiveContainer>
         </div>
+        <PlannedNote rows={plotData} keys={selectedNutrients} />
         </>
       )}
     </div>
@@ -3372,8 +3398,8 @@ export function HistoryChart({ dailyLog, user }) {
 // counts as "tracked" if either (a) at least one entry was logged in it,
 // or (b) the user explicitly marked it skipped. A whole-day skip counts
 // as 100% tracked — the day was deliberately accounted for.
-export function MealsTrackedChart({ dailyLog }) {
-  const [range, setRange] = useState(7);
+export function MealsTrackedChart({ dailyLog, weekStart }) {
+  const [range, setRange] = useState(weekStart ? WEEK_RANGE : 7);
   const [goalVersion, setGoalVersion] = useState(0);
   const [editingGoal, setEditingGoal] = useState(false);
   const [goalDraft, setGoalDraft] = useState('');
@@ -3404,16 +3430,16 @@ export function MealsTrackedChart({ dailyLog }) {
   const chartData = useMemo(() => {
     const today = todayStr();
     const data = [];
-    for (let i = range - 1; i >= 0; i--) {
-      const dateStr = shiftDate(today, -i);
+    for (const dateStr of chartRangeDates(range, today, weekStart)) {
       const dayData = dailyLog[dateStr] || {};
       const entries = dayData.entries || [];
       const daySkipped = !!dayData.daySkipped;
       const skippedMeals = dayData.skippedMeals || [];
 
-      const row = { date: chartDateLabel(dateStr) };
+      const row = { dateStr, date: chartDateLabel(dateStr) };
       if (daySkipped) {
         row.tracked = 100;
+        row.slots = 3;
         data.push(row);
         continue;
       }
@@ -3426,32 +3452,25 @@ export function MealsTrackedChart({ dailyLog }) {
       for (const s of skippedMeals) {
         if (mainSlots.includes(s)) accounted.add(s);
       }
+      row.slots = accounted.size;
       row.tracked = Math.round((accounted.size / mainSlots.length) * 100);
       data.push(row);
     }
     return data;
-  }, [dailyLog, range]);
+  }, [dailyLog, range, weekStart]);
 
   const hasData = chartData.some(d => d.tracked != null && d.tracked > 0);
+  const plotData = splitPlanned(chartData, ['tracked'], todayStr());
   const avg = chartData.length > 0
-    ? Math.round(chartData.reduce((s, d) => s + (d.tracked || 0), 0) / chartData.length)
+    // From meal counts, not the rounded per-day %, so a week matches the table.
+    ? Math.round(chartData.reduce((s, d) => s + d.slots, 0) / (chartData.length * 3) * 100)
     : 0;
 
   return (
     <div className={styles.chartCard}>
       <h3>% of Meals Tracked{hasData ? ` · avg ${avg}%` : ''}</h3>
       <div className={styles.chartControls}>
-        <div className={styles.rangeToggle}>
-          {[{ days: 7, label: '7d' }, { days: 14, label: '14d' }, { days: 30, label: '30d' }, { days: 90, label: '3mo' }, { days: 365, label: '1yr' }].map(r => (
-            <button
-              key={r.days}
-              className={range === r.days ? styles.rangeBtnActive : styles.rangeBtn}
-              onClick={() => setRange(r.days)}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
+        <RangeToggle range={range} setRange={setRange} weekStart={weekStart} />
         <div style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
           Goal:
           {editingGoal ? (
@@ -3484,7 +3503,7 @@ export function MealsTrackedChart({ dailyLog }) {
 
       <div className={styles.chartWrap}>
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={chartData} margin={{ top: 10, right: 12, left: -8, bottom: 5 }}>
+          <ComposedChart data={plotData} margin={{ top: 10, right: 12, left: -8, bottom: 5 }}>
             <defs>
               <linearGradient id="grad-tracked" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#3B6B9C" stopOpacity={0.25} />
@@ -3517,6 +3536,7 @@ export function MealsTrackedChart({ dailyLog }) {
               activeDot={{ r: 5, fill: '#3B6B9C', stroke: '#fff', strokeWidth: 2 }}
               name="Tracked"
             />
+            {plannedLine('tracked', '#3B6B9C', 'Tracked')}
           </ComposedChart>
         </ResponsiveContainer>
         {!hasData && (
@@ -3525,14 +3545,16 @@ export function MealsTrackedChart({ dailyLog }) {
           </div>
         )}
       </div>
+      <PlannedNote rows={plotData} keys={['tracked']} />
     </div>
   );
 }
 
 function MealsTrackedTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
-  const value = payload[0]?.value;
-  if (value == null) return null;
+  const [item] = uniqueSeries(payload);
+  if (!item) return null;
+  const { value } = item;
   return (
     <div style={{
       background: 'rgba(255,255,255,0.95)',
@@ -3542,7 +3564,7 @@ function MealsTrackedTooltip({ active, payload, label }) {
       fontSize: '0.8rem',
       boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
     }}>
-      <div style={{ fontWeight: 600, marginBottom: 2 }}>{label}</div>
+      <div style={{ fontWeight: 600, marginBottom: 2 }}>{label}{isPlanKey(item.dataKey) ? ' (planned)' : ''}</div>
       <div style={{ color: '#3B6B9C' }}>
         Meals tracked: <strong>{value}%</strong>
       </div>
@@ -3698,8 +3720,8 @@ export function DailySupplementsPanel({ date, supplements, onChange }) {
 }
 
 /* ── Fruit & Veg Servings Chart ── */
-export function ServingsChart({ dailyLog }) {
-  const [range, setRange] = useState(7);
+export function ServingsChart({ dailyLog, weekStart }) {
+  const [range, setRange] = useState(weekStart ? WEEK_RANGE : 7);
   const goals = useMemo(loadGoals, []);
   const vegTarget = goals?.vegServings || 5;
   const fruitTarget = goals?.fruitServings || 2;
@@ -3707,15 +3729,14 @@ export function ServingsChart({ dailyLog }) {
   const chartData = useMemo(() => {
     const today = todayStr();
     const data = [];
-    for (let i = range - 1; i >= 0; i--) {
-      const dateStr = shiftDate(today, -i);
+    for (const dateStr of chartRangeDates(range, today, weekStart)) {
       const dayData = dailyLog[dateStr] || {};
       const entries = dayData.entries || [];
       const daySkipped = !!dayData.daySkipped;
       const skippedMeals = dayData.skippedMeals || [];
 
       const [, m, d] = dateStr.split('-');
-      const row = { date: chartDateLabel(dateStr) };
+      const row = { dateStr, date: chartDateLabel(dateStr) };
 
       if (daySkipped) {
         row.veg = null;
@@ -3747,30 +3768,21 @@ export function ServingsChart({ dailyLog }) {
       data.push(row);
     }
     return data;
-  }, [dailyLog, range]);
+  }, [dailyLog, range, weekStart]);
 
   const hasData = chartData.some(d => (d.veg != null && d.veg > 0) || (d.fruit != null && d.fruit > 0));
+  const plotData = splitPlanned(chartData, ['veg', 'fruit'], todayStr());
 
   return (
     <div className={styles.chartCard}>
       <h3>Fruit & Vegetable Servings Per Day</h3>
       <div className={styles.chartControls}>
-        <div className={styles.rangeToggle}>
-          {[{ days: 7, label: '7d' }, { days: 14, label: '14d' }, { days: 30, label: '30d' }, { days: 90, label: '3mo' }, { days: 365, label: '1yr' }].map(r => (
-            <button
-              key={r.days}
-              className={range === r.days ? styles.rangeBtnActive : styles.rangeBtn}
-              onClick={() => setRange(r.days)}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
+        <RangeToggle range={range} setRange={setRange} weekStart={weekStart} />
       </div>
 
       <div className={styles.chartWrap}>
         <ResponsiveContainer width="100%" height="100%">
-          <ComposedChart data={chartData} margin={{ top: 10, right: 12, left: -8, bottom: 5 }}>
+          <ComposedChart data={plotData} margin={{ top: 10, right: 12, left: -8, bottom: 5 }}>
             <defs>
               <linearGradient id="grad-veg" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#22c55e" stopOpacity={0.2} />
@@ -3792,6 +3804,8 @@ export function ServingsChart({ dailyLog }) {
             <Area type="monotone" dataKey="fruit" fill="url(#grad-fruit)" stroke="none" name="Fruit" legendType="none" tooltipType="none" />
             <Line type="monotone" dataKey="veg" stroke="#22c55e" strokeWidth={2.5} dot={{ r: 3, fill: '#fff', stroke: '#22c55e', strokeWidth: 2 }} activeDot={{ r: 5, fill: '#22c55e', stroke: '#fff', strokeWidth: 2 }} name="Vegetables" />
             <Line type="monotone" dataKey="fruit" stroke="#f59e0b" strokeWidth={2.5} dot={{ r: 3, fill: '#fff', stroke: '#f59e0b', strokeWidth: 2 }} activeDot={{ r: 5, fill: '#f59e0b', stroke: '#fff', strokeWidth: 2 }} name="Fruit" />
+            {plannedLine('veg', '#22c55e', 'Vegetables')}
+            {plannedLine('fruit', '#f59e0b', 'Fruit')}
           </ComposedChart>
         </ResponsiveContainer>
         {!hasData && (
@@ -3800,18 +3814,14 @@ export function ServingsChart({ dailyLog }) {
           </div>
         )}
       </div>
+      <PlannedNote rows={plotData} keys={['veg', 'fruit']} />
     </div>
   );
 }
 
 function ServingsTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
-  const seen = new Set();
-  const unique = payload.filter(p => {
-    if (seen.has(p.dataKey)) return false;
-    seen.add(p.dataKey);
-    return true;
-  });
+  const unique = uniqueSeries(payload);
   return (
     <div style={{
       background: 'rgba(255,255,255,0.95)',
@@ -3821,7 +3831,7 @@ function ServingsTooltip({ active, payload, label }) {
       boxShadow: '0 4px 12px rgba(0,0,0,0.1)',
       fontSize: '0.8rem',
     }}>
-      <div style={{ fontWeight: 600, marginBottom: '0.25rem', color: '#374151' }}>{label}</div>
+      <div style={{ fontWeight: 600, marginBottom: '0.25rem', color: '#374151' }}>{label}{isPlanKey(unique[0]?.dataKey) ? ' (planned)' : ''}</div>
       {unique.map(p => (
         <div key={p.dataKey} style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', padding: '1px 0' }}>
           <span style={{ width: 8, height: 8, borderRadius: '50%', background: p.color, display: 'inline-block' }} />

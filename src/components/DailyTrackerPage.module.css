@@ -2236,6 +2236,13 @@
   position: relative;
 }
 
+.chartPlannedNote {
+  padding: 0.25rem 0.5rem 0;
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
 .noChartData {
   text-align: center;
   padding: 2rem;
