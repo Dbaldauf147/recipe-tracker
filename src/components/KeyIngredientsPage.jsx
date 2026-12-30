@@ -1,3 +1,4 @@
+import { readDailyLog } from '../utils/dailyLogLocal';
 import { useMemo, useState, useEffect } from 'react';
 import { getUserKeyIngredients, saveUserKeyIngredients, normalize, recipeHasIngredient, displayName } from '../utils/keyIngredients';
 import { locationToRegion, getSeasonalIngredients } from '../utils/seasonal';
@@ -77,11 +78,7 @@ export function KeyIngredientsPage({ recipes, getRecipe, onClose, onSetup }) {
     );
 
     // Also load daily tracker log
-    let dailyLog = {};
-    try {
-      const raw = localStorage.getItem('sunday-daily-log');
-      dailyLog = raw ? JSON.parse(raw) : {};
-    } catch {}
+    const dailyLog = readDailyLog();
 
     const dateMap = {};
     const meals = {};

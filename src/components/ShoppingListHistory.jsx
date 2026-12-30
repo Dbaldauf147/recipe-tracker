@@ -1,3 +1,4 @@
+import { readDailyLog } from '../utils/dailyLogLocal';
 import { useMemo, useState } from 'react';
 import { shoppingListWeeks, lastShoppingListExtras } from '../utils/shoppingHistory';
 import { todayKey } from '../utils/localDate';
@@ -19,10 +20,6 @@ function trackedSnackFruitKeys() {
     } catch { /* ignore */ }
   }
   return keys;
-}
-
-function readDailyLog() {
-  try { return JSON.parse(localStorage.getItem('sunday-daily-log') || '{}') || {}; } catch { return {}; }
 }
 
 const KIND_BADGE = {
