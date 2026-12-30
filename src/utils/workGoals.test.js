@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { goalStatusText, goalValueText, summarizeGoals, weekStartOf } from './goals.js';
-import { kpiText, workWeekly, workYear } from './workGoals.js';
+import { dayCount, kpiText, ptoProgress, workWeekly, workYear } from './workGoals.js';
 
 const TODAY = '2026-09-16'; // a Wednesday
 const SUMMARY = {
@@ -60,4 +60,12 @@ test('the year against its target', () => {
 test('pipeline figures read as the tracker shows them', () => {
   assert.deepEqual([['pct', 0.305], ['money', 1234.5], ['days', 66.5], ['count', 2.25], ['pct', null]].map(([format, v]) => kpiText({ format }, v)),
     ['31%', '$1,235', '67 days', '2.3 a month', '—']);
+});
+
+test('PTO taken against the allowance, with what is booked and the pace', () => {
+  const y = { year: 2026, total: 20, taken: 5.5, scheduled: 1, left: 13.5, backup: 5, onPace: 10 };
+  const p = ptoProgress(y);
+  assert.deepEqual([p.pct, p.bookedPct, p.pacePct, p.ahead], [27.5, 32.5, 50, -4.5]);
+  assert.equal(ptoProgress(null), null);
+  assert.deepEqual([1, 0, 4.5].map(dayCount), ['1 day', '0 days', '4.5 days']);
 });
