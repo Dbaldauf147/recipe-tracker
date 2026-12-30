@@ -1,4 +1,4 @@
-// The Goals page's Relationships and Finance tabs. Nothing in the app records
+// The Goals page's Relationships, Finance and Personal Development tabs. Nothing in the app records
 // these, so they're logged by hand: a tick for a day, or dollars on a day. From
 // there they go through goals.js like the Health goals, for the same table,
 // rates and history.
@@ -16,6 +16,7 @@ export const GOAL_AREAS = [
   { key: 'health', label: 'Health' },
   { key: 'relationships', label: 'Relationships' },
   { key: 'finance', label: 'Finance' },
+  { key: 'personal', label: 'Personal Development' },
 ];
 
 /** What a goal can count. */
@@ -40,6 +41,13 @@ export const STARTER_GOALS = {
     { id: 'extras', icon: '🛍️', name: 'Spending on extras', type: 'limit', target: 100, note: 'The most you want to spend on things you don’t need' },
     { id: 'no-spend', icon: '🚫', name: 'No-spend days', type: 'days', target: 2, note: 'Days you bought nothing beyond bills and groceries' },
     { id: 'money-check', icon: '🧾', name: 'Money check-in', type: 'days', target: 1, note: 'Days you looked over your accounts and spending' },
+  ],
+  personal: [
+    { id: 'read', icon: '📚', name: 'Read', type: 'days', target: 3, note: 'Days you read a book, even a few pages' },
+    { id: 'learn', icon: '🧠', name: 'Learn something', type: 'days', target: 2, note: 'Days you spent time on a course, a language or a new skill' },
+    { id: 'project', icon: '🎨', name: 'Personal project', type: 'days', target: 1, note: 'Days you worked on a project or hobby of your own' },
+    { id: 'journal', icon: '✍️', name: 'Journal', type: 'days', target: 2, note: 'Days you wrote down what’s on your mind' },
+    { id: 'week-review', icon: '🧭', name: 'Weekly review', type: 'days', target: 1, note: 'Days you looked back on your week and planned the next one' },
   ],
 };
 

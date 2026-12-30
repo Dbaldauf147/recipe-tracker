@@ -1,4 +1,4 @@
-// Goals on the Relationships and Finance tabs that follow a habit: its marks on
+// Goals on the Goals page (any tab but Health) that follow a habit: its marks on
 // the Habits page are the log, so nothing is ticked twice.
 import { cadenceCanon, habitWeekDays, isBadHabit, tracksDate, weekKeyStart, weeklyDueIn } from './habitOutstanding.js';
 import { addDays, isoDate } from './weekGoals.js';
