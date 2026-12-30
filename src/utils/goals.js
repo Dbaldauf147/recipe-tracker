@@ -327,6 +327,7 @@ const num = (n) => String(round1(n));
 /** A goal's figure with its sign, if it has one: "57%", "$1,250", "2.5". */
 export function goalNumber(def, n) {
   if (def.unit === '$') return `$${n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+  if (def.unit === '×') return n.toFixed(2);
   return `${num(n)}${def.unit === '%' ? '%' : ''}`;
 }
 

@@ -60,8 +60,8 @@ test('clearing a day removes it, and typed amounts are cleaned up', () => {
   assert.deepEqual(['$1,250.456', '0', '', 'abc', '-5'].map(t => lifeNumber(t)), [1250.46, 0, null, null, null]);
 });
 
-test('every tab but Health has goals to start with, and no two share an id', () => {
-  const areas = GOAL_AREAS.map(a => a.key).filter(k => k !== 'health');
+test('every hand-logged tab has goals to start with, and no two share an id', () => {
+  const areas = GOAL_AREAS.map(a => a.key).filter(k => k !== 'health' && k !== 'work'); // those two read their figures
   assert.deepEqual(Object.keys(STARTER_GOALS).sort(), [...areas].sort());
   // Entries are saved by goal id alone, whichever tab it's in.
   const ids = areas.flatMap(a => lifeGoalList({}, a).map(g => g.id));
