@@ -8,7 +8,7 @@
 // Saved as { goals: { [area]: [goal] }, logs: { [goalId]: { 'YYYY-MM-DD': n } },
 // habitsPulled: { [area]: true } }. The last says the tab's habits are already in
 // the saved list, so one you removed stays removed.
-import { habitDays, isOffWeek, withPulledHabits } from './habitGoals.js';
+import { habitDays, habitNote, isOffWeek, withPulledHabits } from './habitGoals.js';
 import { periodKey } from './habitOutstanding.js';
 import { isoDate, parseDate, sundayOf } from './weekGoals.js';
 
@@ -84,7 +84,7 @@ export function lifeGoals(saved, area, todayKey, { habits = [], habitLog = {} } 
     const { unit, unitOne, kind, step, max } = LIFE_TYPES[g.type];
     const start = g.habitId ? marks[g.id].since : earliest([g.since || tabStart, ...Object.keys(logs[g.id])]);
     return {
-      key: g.id, icon: g.icon || '🎯', label: g.name, per: g.note || LIFE_TYPES[g.type].label,
+      key: g.id, icon: g.icon || '🎯', label: g.name, per: (g.habitId ? habitNote(g.type === 'times') : g.note) || LIFE_TYPES[g.type].label,
       unit, unitOne, kind, step, max, habit: g.habitId ? habitOf(g) : undefined, marks: marks[g.id],
       since: start ? isoDate(sundayOf(parseDate(start))) : null,
     };

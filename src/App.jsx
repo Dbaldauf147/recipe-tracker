@@ -749,7 +749,8 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
     }
     refreshHabits();
     const interval = setInterval(refreshHabits, 60000);
-    return () => { cancelled = true; clearInterval(interval); };
+    window.addEventListener('habit-marked', refreshHabits); // marked on the Goals page
+    return () => { cancelled = true; clearInterval(interval); window.removeEventListener('habit-marked', refreshHabits); };
   }, [user?.uid, user?.email, view]);
 
   // Pre-load ingredient database from Firestore so localStorage cache is fresh

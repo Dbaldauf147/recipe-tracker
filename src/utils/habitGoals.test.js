@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { habitDays, habitGoal } from './habitGoals.js';
+import { habitDays, habitGoal, withMark } from './habitGoals.js';
 import { STARTER_GOALS, lifeGoalList, lifeGoals, withLog } from './lifeGoals.js';
 import { summarizeGoals, weekStartOf } from './goals.js';
 import { goalDays, goalPeriods } from './goalPeriods.js';
@@ -66,4 +66,13 @@ test('a skipped week is left out, and so is an off week', () => {
 test('a deleted habit has nothing to judge', () => {
   const saved = { goals: { relationships: [habitGoal(reach)] }, habitsPulled: { relationships: true } };
   assert.equal(summary({}, { saved, list: [] }).row('habit-r1').actual, null);
+});
+
+test('marking a habit from the Goals page changes only that cell', () => {
+  const log = { [TODAY]: { r1: 'missed', other: 'done' }, '2026-12-01': { r1: 'done' } };
+  const done = withMark(log, { key: TODAY, habitId: 'r1', mark: 'done' });
+  assert.deepEqual(done, { [TODAY]: { r1: 'done', other: 'done' }, '2026-12-01': { r1: 'done' } });
+  assert.deepEqual(withMark(done, { key: TODAY, habitId: 'r1', mark: null })[TODAY], { other: 'done' });
+  assert.equal(log[TODAY].r1, 'missed');
+  assert.deepEqual(withMark({}, { key: TODAY, habitId: 'r1', mark: 'done' }), { [TODAY]: { r1: 'done' } });
 });

@@ -2,9 +2,10 @@
 // change it, or see its history.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TREND_MONTHS, TREND_WEEKS, isGoalOn, summarizeGoals } from '../utils/goals';
-import { canBeGoal, habitGoal } from '../utils/habitGoals';
+import { canBeGoal, habitGoal, isDoneMark, withMark } from '../utils/habitGoals';
+import { periodKey, tracksDate } from '../utils/habitOutstanding';
 import { LIFE_TYPES, lifeGoalList, lifeGoals, lifeNumber, withLog } from '../utils/lifeGoals';
-import { loadHabitMarks, loadLifeGoals, saveLifeGoalList, saveLifeGoalLog } from '../utils/lifeGoalsStore';
+import { loadHabitMarks, loadLifeGoals, saveHabitMark, saveLifeGoalList, saveLifeGoalLog } from '../utils/lifeGoalsStore';
 import { isoDate, parseDate, weekDates } from '../utils/weekGoals';
 import { GoalHistory } from './GoalHistory';
 import { GoalsTable } from './GoalsTable';
@@ -60,6 +61,48 @@ function LogDays({ goal, days, weekStart, todayKey, onLog }) {
                 value={days[date] ?? ''} parse={text => (text.trim() === '' ? 0 : lifeNumber(text))} onCommit={v => onLog(date, v)}
               />
             </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+const MARK_TEXT = { done: '✓', exceeded: '✓', skipped: 'Skip', missed: '✕' };
+
+/** The same, for a goal that follows a habit: these are the habit's own marks. */
+function MarkHabit({ habit, weekly, habitLog, weekStart, todayKey, onMark }) {
+  const markOn = key => habitLog[key]?.[habit.id];
+  if (weekly) {
+    const key = periodKey('Weekly', weekStart);
+    const on = isDoneMark(markOn(key));
+    return (
+      <fieldset className={styles.logDays}>
+        <legend>Mark this week</legend>
+        <div className={`${styles.logGrid} ${styles.oneButton}`}>
+          <button type="button" aria-pressed={on} onClick={() => onMark(key, on ? null : 'done')}>{on ? '✓ Done' : 'Mark done'}</button>
+        </div>
+      </fieldset>
+    );
+  }
+  return (
+    <fieldset className={styles.logDays}>
+      <legend>Tick the days you did it</legend>
+      <div className={styles.logGrid}>
+        {weekDates(weekStart).map(date => {
+          const d = parseDate(date);
+          const mark = markOn(date);
+          const on = isDoneMark(mark);
+          const full = d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+          return (
+            <button
+              key={date} type="button" aria-pressed={on}
+              aria-label={`${full}${mark === 'skipped' ? ', skipped' : mark === 'missed' ? ', missed' : ''}`}
+              disabled={date > todayKey || (!mark && !tracksDate(habit, d))}
+              onClick={() => onMark(date, on ? null : 'done')}
+            >
+              <span>{d.toLocaleDateString('en-US', { weekday: 'short' })} {d.getDate()}</span>{MARK_TEXT[mark] || '·'}
+            </button>
           );
         })}
       </div>
@@ -125,6 +168,14 @@ export function LifeGoals({ area, user, weekStart }) {
   const [load, setLoad] = useState('loading');
   const [saveFailed, setSaveFailed] = useState(false);
   const [openKey, setOpenKey] = useState(null);
+  const [todayKey, setTodayKey] = useState(() => isoDate(new Date()));
+  // Left open overnight, "today" has to move on.
+  useEffect(() => {
+    const timer = setInterval(() => setTodayKey(isoDate(new Date())), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  // Marks save one after another, so quick clicks land in order.
+  const markChain = useRef(Promise.resolve());
   // Quick changes each build on the last, before a re-render.
   const savedRef = useRef(saved);
 
@@ -158,6 +209,16 @@ export function LifeGoals({ area, user, weekStart }) {
   const log = (id, date, value) => change(
     withLog(savedRef.current, id, date, value), all => saveLifeGoalLog(uid, id, date, all),
   );
+  function markHabit(habitId, key, mark) {
+    const before = marks.habitLog[key]?.[habitId] ?? null;
+    const show = m => setMarks(prev => ({ ...prev, habitLog: withMark(prev.habitLog, { key, habitId, mark: m }) }));
+    show(mark);
+    markChain.current = markChain.current.then(() => saveHabitMark(uid, { key, habitId, mark })).then(() => setSaveFailed(false)).catch(err => {
+      console.warn('Failed to save habit mark', err);
+      show(before);
+      setSaveFailed(true);
+    });
+  }
   const changeList = edit => {
     const now = savedRef.current;
     change(
@@ -172,7 +233,6 @@ export function LifeGoals({ area, user, weekStart }) {
   };
   const patch = (id, fields) => changeList(list => list.map(g => (g.id === id ? { ...g, ...fields } : g)));
 
-  const todayKey = isoDate(new Date());
   const goals = lifeGoalList(saved, area, marks?.habits);
   const { defs, data, targets } = useMemo(() => lifeGoals(saved, area, todayKey, marks || undefined), [saved, area, todayKey, marks]);
   const summary = useMemo(() => {
@@ -180,6 +240,33 @@ export function LifeGoals({ area, user, weekStart }) {
     // In your own order: ticking a day would otherwise move the row you're in.
     return { ...s, rows: defs.map(d => s.rows.find(r => r.def === d)).filter(Boolean) };
   }, [weekStart, data, targets, defs]);
+
+  const showsToday = weekDates(weekStart).includes(todayKey);
+  /** A one-click tick for today (this week, for a weekly habit) on the row itself. */
+  function todayButton(def) {
+    const goal = goals.find(g => g.id === def.key);
+    if (!showsToday || !isGoalOn(def, targets[def.key])) return null;
+    const weekly = goal.type === 'times';
+    let on;
+    let toggle;
+    if (goal.habitId) {
+      if (!uid || !def.habit || (!weekly && !tracksDate(def.habit, parseDate(todayKey)))) return null;
+      const key = weekly ? periodKey('Weekly', weekStart) : todayKey;
+      on = isDoneMark(marks.habitLog[key]?.[goal.habitId]);
+      toggle = () => markHabit(goal.habitId, key, on ? null : 'done');
+    } else {
+      if (goal.type !== 'days') return null;
+      on = saved.logs?.[goal.id]?.[todayKey] > 0;
+      toggle = () => log(goal.id, todayKey, on ? 0 : 1);
+    }
+    const when = weekly ? 'this week' : 'today';
+    return (
+      <button
+        type="button" className={styles.todayBtn} aria-pressed={on} aria-label={`${def.label}: done ${when}`}
+        onClick={e => { e.stopPropagation(); toggle(); }}
+      >{on ? `✓ Done ${when}` : `Mark ${when}`}</button>
+    );
+  }
 
   function renderEditor(def) {
     const goal = goals.find(g => g.id === def.key);
@@ -190,6 +277,12 @@ export function LifeGoals({ area, user, weekStart }) {
         <p className={styles.goalNote}>{def.per}.</p>
         {isGoalOn(def, target) && !goal.habitId && (
           <LogDays goal={goal} days={saved.logs?.[goal.id] || {}} weekStart={weekStart} todayKey={todayKey} onLog={(date, v) => log(goal.id, date, v)} />
+        )}
+        {isGoalOn(def, target) && goal.habitId && def.habit && uid && (
+          <MarkHabit
+            habit={def.habit} weekly={goal.type === 'times'} habitLog={marks.habitLog} weekStart={weekStart} todayKey={todayKey}
+            onMark={(key, mark) => markHabit(goal.habitId, key, mark)}
+          />
         )}
         {isGoalOn(def, target) && <GoalHistory def={def} target={target} weekStart={weekStart} data={data} />}
         <div className={styles.fields}>
@@ -227,7 +320,7 @@ export function LifeGoals({ area, user, weekStart }) {
       </p>
       {saveFailed && <p className={styles.notice} role="alert">Your last change didn’t save. Check your connection and make it again.</p>}
       {!marks && goals.some(g => g.habitId) && <p className={styles.notice}>Couldn’t load your habits, so the goals that follow one are blank. Check your connection and reload.</p>}
-      {summary.rows.length > 0 && <GoalsTable rows={summary.rows} weekStart={weekStart} openKey={openKey} setOpenKey={setOpenKey} renderEditor={renderEditor} />}
+      {summary.rows.length > 0 && <GoalsTable rows={summary.rows} weekStart={weekStart} openKey={openKey} setOpenKey={setOpenKey} renderEditor={renderEditor} action={todayButton} />}
       {summary.off.length > 0 && (
         <div className={styles.off}>
           <span>Turned off:</span>
