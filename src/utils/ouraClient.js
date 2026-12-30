@@ -1,7 +1,7 @@
 // The browser's side of the Oura integration: calls to api/oura/* and reads of
 // the stored history, users/{uid}/ouraDaily/{year} and ouraWorkouts/{year}.
 
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, getDocs, doc, getDoc, setDoc, deleteField } from 'firebase/firestore';
 import { db } from '../firebase';
 import { decodeStoredWorkout } from './ouraRollup';
 
@@ -31,6 +31,18 @@ export async function loadOuraHistory(uid) {
 export async function loadOuraWorkouts(uid) {
   const snap = await getDocs(collection(db, 'users', uid, 'ouraWorkouts'));
   return snap.docs.flatMap(d => Object.values(d.data().workouts || {})).map(decodeStoredWorkout);
+}
+
+// Logged cardio → Oura workout, see ouraLinks.js.
+const linksRef = (uid) => doc(db, 'users', uid, 'data', 'ouraLinks');
+
+export async function loadOuraLinks(uid) {
+  return (await getDoc(linksRef(uid))).data()?.links || {};
+}
+
+// A null id removes the link.
+export function saveOuraLink(uid, key, ouraId) {
+  return setDoc(linksRef(uid), { links: { [key]: ouraId || deleteField() } }, { merge: true });
 }
 
 // Repeats api/oura/backfill.js until it says it's done: the days, then the

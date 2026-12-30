@@ -25,6 +25,9 @@ import { StretchRoutines } from './StretchRoutines';
 import { PrCelebration } from './PrCelebration';
 import { SetPainPopover } from './SetPainPopover';
 import { setPainFor, withSetPain } from '../utils/setPain';
+import { isCardio } from '../utils/ouraLinks';
+import { useOuraLinks } from '../hooks/useOuraLinks';
+import { OuraLinkButton, OuraLinkDialog } from './OuraLink';
 import { isWarmUpName as isWarmUp, withSetKind } from '../utils/setKind';
 import { detectPersonalRecord, priorHistory } from '../utils/personalRecord';
 import { galpinRateFor, withGalpinGoal, GALPIN_WEIGHT_PCT, GALPIN_VOLUME_PCT } from '../utils/galpinGoals';
@@ -4326,6 +4329,16 @@ export function WorkoutPage({ onBack, user }) {
   // Per-set pain (utils/setPain.js), from the ! button's popover. `target` is
   // { entryIdx } on the log table or { wkey, originalIdx } on History.
   const [painPopover, setPainPopover] = useState(null);
+  // Cardio exercise ↔ Oura workout. { date, exercise } while its dialog is open.
+  const ouraLinks = useOuraLinks(user);
+  const [ouraLinkOpen, setOuraLinkOpen] = useState(null);
+  const ouraLinkButton = (date, entry) => (ouraLinks.enabled && isCardio(entry) ? (
+    <OuraLinkButton
+      exercise={entry.exercise}
+      linked={!!ouraLinks.linkFor(date, entry.exercise)}
+      onClick={() => setOuraLinkOpen({ date, exercise: entry.exercise })}
+    />
+  ) : null);
   function setSetPain(target, setIdx, pain) {
     if (target.wkey == null) {
       setEntries(prev => prev.map((e, i) => (i === target.entryIdx ? withSetPain(e, setIdx, pain) : e)));
@@ -6037,6 +6050,7 @@ export function WorkoutPage({ onBack, user }) {
                               ⓘ
                             </button>
                           )}
+                          {ouraLinkButton(selectedDate, entry)}
                         </div>
                       </td>
                       <td>
@@ -6631,14 +6645,18 @@ export function WorkoutPage({ onBack, user }) {
                           )}
                           {historyColVisible('exercise') && (
                             <td>
-                              <LazyOptionSelect
-                                className={`${styles.logCell} ${styles.logExerciseSelect}`}
-                                value={e.exercise || ''}
-                                options={e.group ? exercisesForGroup(e.group) : EMPTY_OPTIONS}
-                                placeholder="—"
-                                onChange={ev => updateHistoryField(wk, originalIdx, 'exercise', ev.target.value)}
-                                disabled={!e.group}
-                              />
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                <LazyOptionSelect
+                                  className={`${styles.logCell} ${styles.logExerciseSelect}`}
+                                  style={{ flex: 1, minWidth: 0 }}
+                                  value={e.exercise || ''}
+                                  options={e.group ? exercisesForGroup(e.group) : EMPTY_OPTIONS}
+                                  placeholder="—"
+                                  onChange={ev => updateHistoryField(wk, originalIdx, 'exercise', ev.target.value)}
+                                  disabled={!e.group}
+                                />
+                                {ouraLinkButton(w.date, e)}
+                              </div>
                             </td>
                           )}
                           {historyColVisible('notes') && (
@@ -8061,6 +8079,16 @@ export function WorkoutPage({ onBack, user }) {
 
       {/* Nothing to click, takes itself away — see PrCelebration. */}
       <PrCelebration record={prRecord} onDone={() => setPrRecord(null)} />
+      {ouraLinkOpen && (
+        <OuraLinkDialog
+          user={user}
+          date={ouraLinkOpen.date}
+          exercise={ouraLinkOpen.exercise}
+          linkedId={ouraLinks.linkFor(ouraLinkOpen.date, ouraLinkOpen.exercise)}
+          onLink={id => ouraLinks.setLink(ouraLinkOpen.date, ouraLinkOpen.exercise, id)}
+          onClose={() => setOuraLinkOpen(null)}
+        />
+      )}
       {painPopover && (() => {
         const { target, setIdx } = painPopover;
         const entry = target.wkey == null
