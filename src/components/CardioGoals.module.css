@@ -1,0 +1,30 @@
+.card {
+  padding: 2.5rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.title { margin: 0; font-size: 1.2rem; }
+.sub { margin: 0.3rem 0 1.25rem; font-size: 0.88rem; color: var(--color-text-secondary); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 1rem; }
+.goal {
+  padding: 1.1rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+}
+.goal p { margin: 0.5rem 0 0; }
+.name { margin: 0; font-size: 1rem; }
+.tag { font-size: 0.82rem; font-weight: 600; color: var(--color-accent); }
+.targets { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin: 0.9rem 0; }
+.targets dt { font-size: 0.78rem; color: var(--color-text-secondary); }
+.targets dd { margin: 0; font-size: 1.1rem; font-weight: 700; }
+.targets .small { font-size: 0.78rem; font-weight: 400; color: var(--color-text-secondary); }
+.notes { margin: 1.25rem 0 0; padding-left: 1.1rem; font-size: 0.88rem; line-height: 1.5; }
+.notes li + li { margin-top: 0.4rem; }
+
+@media (max-width: 600px) {
+  .card { padding: 1.25rem; }
+}

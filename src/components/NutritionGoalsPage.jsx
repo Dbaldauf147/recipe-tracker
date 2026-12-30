@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { CardioGoals } from './CardioGoals';
 import { NUTRIENTS } from '../utils/nutrition';
 import styles from './NutritionGoalsPage.module.css';
 
@@ -242,7 +243,7 @@ function getWeightTrend() {
   } catch { return null; }
 }
 
-export function NutritionGoalsPage({ onComplete, onBack, onSkip, initialSelected, initialTargets, initialStats }) {
+export function NutritionGoalsPage({ onComplete, onBack, onSkip, initialSelected, initialTargets, initialStats, cardioUser }) {
   const isSettings = !!initialTargets;
   const [selected, setSelected] = useState(() =>
     initialSelected ? new Set(initialSelected) : new Set(DEFAULT_SELECTED)
@@ -469,7 +470,7 @@ export function NutritionGoalsPage({ onComplete, onBack, onSkip, initialSelected
             &larr; Back
           </button>
         )}
-        <h2 className={styles.title}>Set Your Nutrition Goals</h2>
+        <h2 className={styles.title}>{cardioUser ? 'Set Your Goals' : 'Set Your Nutrition Goals'}</h2>
         <div className={styles.topRight}>
           <div className={styles.saveRow}>
             {saved && <span className={styles.savedMsg}>Saved!</span>}
@@ -790,6 +791,8 @@ export function NutritionGoalsPage({ onComplete, onBack, onSkip, initialSelected
           </div>
 
         </div>
+
+        {cardioUser && <CardioGoals user={cardioUser} />}
 
         <div className={styles.card}>
           <div className={styles.subtitleRow}>

@@ -932,6 +932,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
   // the two combined for anyone who may see both.
   const wearableTabs = [COMBINED_WEARABLES, 'whoop', 'oura'].filter(canView);
 
+  const trainingOn = user?.email === 'baldaufdan@gmail.com' || localStorage.getItem('sunday-workout-enabled') === 'true';
   const ALL_NAV_ITEMS = [
     { label: 'Recipes', id: 'weekly-menu', icon: 'restaurant_menu' },
     ...(showNutrition ? [{ label: 'Nutrition', icon: 'clinical_notes', submenu: [
@@ -946,7 +947,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
     { label: 'Shopping List', action: 'shopping', icon: 'shopping_cart' },
     { label: 'Eating Out', action: 'eating-out', icon: 'restaurant' },
     { label: 'Air Fryer', action: 'air-fryer', icon: 'local_fire_department' },
-    ...((user?.email === 'baldaufdan@gmail.com' || localStorage.getItem('sunday-workout-enabled') === 'true') ? [{ label: 'Training', action: 'workout', icon: 'fitness_center' }] : []),
+    ...(trainingOn ? [{ label: 'Training', action: 'workout', icon: 'fitness_center' }] : []),
     ...(user?.email === 'baldaufdan@gmail.com' ? [{ label: 'Habits', action: 'habits', icon: 'checklist' }] : []),
   ];
 
@@ -1419,6 +1420,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
               initialTargets={savedSelected ? savedGoals : undefined}
               initialStats={savedStats}
               recipes={recipes}
+              cardioUser={trainingOn && canView('workout') ? user : null}
               onComplete={(goals, stats) => {
                 localStorage.setItem('sunday-nutrition-goals', JSON.stringify(goals));
                 if (stats) localStorage.setItem('sunday-body-stats', JSON.stringify(stats));
@@ -1693,6 +1695,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
                   initialTargets={savedSelected ? savedGoals : undefined}
                   initialStats={savedStats}
                   recipes={recipes}
+                  cardioUser={trainingOn && canView('workout') ? user : null}
                   onComplete={(goals, stats) => {
                     localStorage.setItem('sunday-nutrition-goals', JSON.stringify(goals));
                     if (stats) localStorage.setItem('sunday-body-stats', JSON.stringify(stats));
