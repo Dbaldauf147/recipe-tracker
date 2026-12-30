@@ -1424,7 +1424,6 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
               initialTargets={savedSelected ? savedGoals : undefined}
               initialStats={savedStats}
               recipes={recipes}
-              cardioUser={trainingOn && canView('workout') ? user : null}
               onComplete={(goals, stats) => {
                 localStorage.setItem('sunday-nutrition-goals', JSON.stringify(goals));
                 if (stats) localStorage.setItem('sunday-body-stats', JSON.stringify(stats));
@@ -1461,7 +1460,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
             onClose={goBack}
           />
         ) : view === 'goals' ? (
-          <WeeklyGoalsPage user={user} onClose={goBack} />
+          <WeeklyGoalsPage user={user} onClose={goBack} showCardio={trainingOn && canView('workout')} />
         ) : view === 'habits' ? (
           <HabitsPage onBack={goBack} user={user} />
         ) : view === 'profile' ? (
@@ -1701,7 +1700,6 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
                   initialTargets={savedSelected ? savedGoals : undefined}
                   initialStats={savedStats}
                   recipes={recipes}
-                  cardioUser={trainingOn && canView('workout') ? user : null}
                   onComplete={(goals, stats) => {
                     localStorage.setItem('sunday-nutrition-goals', JSON.stringify(goals));
                     if (stats) localStorage.setItem('sunday-body-stats', JSON.stringify(stats));
