@@ -84,6 +84,45 @@ export function normalizeOuraWorkouts(workoutsRaw) {
   }));
 }
 
+// How many workouts the Oura page lists, and so how many get heart rate.
+export const RECENT_WORKOUTS = 6;
+
+export function latestWorkouts(workouts) {
+  return [...(workouts || [])]
+    .sort((a, b) => (Date.parse(b.start) || 0) - (Date.parse(a.start) || 0))
+    .slice(0, RECENT_WORKOUTS);
+}
+
+// One workout's heart rate from raw { timestamp, bpm } readings, or null when
+// the ring caught nothing.
+//
+// Readings come unevenly: every few seconds in a burst, then minutes apart. So
+// they are averaged per minute first, or one dense burst would outweigh the
+// rest of the workout. `max` is the highest single reading.
+export function summarizeHeartRate(readings, start, end) {
+  const from = Date.parse(start);
+  const to = Date.parse(end);
+  const minutes = new Map();
+  let max = 0;
+  for (const r of readings || []) {
+    const t = Date.parse(r?.timestamp);
+    if (!isNum(r?.bpm) || r.bpm <= 0 || !(t >= from && t <= to)) continue;
+    const min = Math.floor((t - from) / 60000);
+    const m = minutes.get(min) || { sum: 0, n: 0 };
+    m.sum += r.bpm;
+    m.n += 1;
+    minutes.set(min, m);
+    max = Math.max(max, r.bpm);
+  }
+  if (minutes.size === 0) return null;
+  const perMinute = [...minutes].sort((a, b) => a[0] - b[0]).map(([min, m]) => ({ min, bpm: m.sum / m.n }));
+  return {
+    avg: Math.round(perMinute.reduce((s, p) => s + p.bpm, 0) / perMinute.length),
+    max: Math.round(max),
+    points: perMinute.map(p => ({ min: p.min, bpm: Math.round(p.bpm) })),
+  };
+}
+
 // { '2026': { '2026-01-01': {...} }, ... } — history is stored one document
 // per year, see lib/oura.js.
 export function groupByYear(daily) {
