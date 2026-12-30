@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GOAL_DEFS, goalStatusText, goalTargets, goalValueText, goalWrite, monthWeeks, summarizeGoals, weekActuals, weekStartOf, } from './goals.js';
+import { GOAL_DEFS, goalStatusText, goalTargets, goalValueText, goalWrite, groupGoals, monthWeeks, summarizeGoals, weekActuals, weekStartOf, } from './goals.js';
 import { addDays, buildWorkoutsByDate, isoDate, saunaDatesOf, weekDates } from './weekGoals.js';
 import { summarizeGoals as emailGoals, summarizeGoalTrend, summarizeGoalTrendMonths } from '../../lib/weeklySummary.js';
 const START = weekStartOf('2026-12-20'); // Sun Dec 20 – Sat Dec 26
@@ -161,4 +161,12 @@ test('a finished week reads the same here as in the weekly email', () => {
     const m = months.get(e.label);
     assert.deepEqual([r.tenMonths.met, r.tenMonths.weeks], [m.met, m.weeks], e.label);
   }
+});
+
+test('groups go by the past ten weeks, and a few weeks is too new to tell', () => {
+  const r = (key, met, weeks) => ({ def: { key }, tenWeeks: weeks ? { met, weeks, pct: Math.round((met / weeks) * 100) } : null });
+  const groups = groupGoals([r('a', 4, 10), r('b', 8, 10), r('c', 5, 10), r('d', 0, 2), r('e', 10, 10), r('f', 0, 0), r('g', 7, 10)]);
+  assert.deepEqual(groups.map(g => [g.key, g.rows.map(x => x.def.key).join('')]),
+    [['strong', 'be'], ['stable', 'cg'], ['weak', 'a'], ['new', 'df']]);
+  assert.deepEqual(groupGoals([r('a', 1, 10)]).map(g => g.key), ['weak']);
 });

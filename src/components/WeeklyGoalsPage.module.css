@@ -21,6 +21,11 @@
 .table td { padding: var(--space-3); vertical-align: middle; border-bottom: 1px solid var(--color-border-light); font-size: var(--font-size-sm); }
 .table tbody tr:last-child td { border-bottom: none; }
 .table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.table .groupRow th { padding: var(--space-3); font-size: var(--font-size-base); font-weight: 700; color: var(--color-text); background: var(--color-surface-alt); border-left: 4px solid var(--color-text-muted); }
+.groupRow span { margin-left: var(--space-2); font-size: var(--font-size-xs); font-weight: 400; color: var(--color-text-secondary); }
+.table .strong th { border-left-color: var(--color-success); }
+.table .stable th { border-left-color: #d97706; }
+.table .weak th { border-left-color: var(--color-danger); }
 .row { cursor: pointer; }
 .row:hover { background: var(--color-accent-light); }
 .goalBtn { background: none; border: none; padding: 0; font-size: var(--font-size-base); font-weight: 600; color: var(--color-text); text-align: left; white-space: nowrap; cursor: pointer; }
@@ -80,6 +85,7 @@
 @media (max-width: 700px) {
   .table, .table tbody { display: block; }
   .table thead { display: none; }
+  .groupRow, .table .groupRow th { display: block; }
   .row { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: var(--space-2) var(--space-3); padding: var(--space-3); border-bottom: 1px solid var(--color-border-light); }
   .table .row td { padding: 0; border: none; }
   .table .goalCell { grid-column: 1 / 3; }
