@@ -23,6 +23,11 @@ export async function loadHabitMarks(uid) {
   return { habits: Array.isArray(all.habits) ? all.habits : [], habitLog: all.habitLog || {} };
 }
 
+/** Instagram time by day, as the phone tracks it. */
+export async function loadScreenDays(uid) {
+  return uid ? (await getDoc(doc(db, 'users', uid, 'data', 'screenTime'))).data()?.days || {} : {};
+}
+
 /**
  * Mark a habit, or erase its mark with null. Rejects if it didn't save.
  *
@@ -45,7 +50,7 @@ export async function saveHabitMark(uid, cell) {
 export async function saveLifeGoalList(uid, area, all) {
   if (!uid) return saveGuest(all);
   return setDoc(ref(uid), {
-    goals: { [area]: all.goals[area] }, habitsPulled: { [area]: !!all.habitsPulled?.[area] },
+    goals: { [area]: all.goals[area] }, habitsPulled: { [area]: all.habitsPulled?.[area] || 0 },
   }, { merge: true });
 }
 

@@ -76,3 +76,9 @@ test('marking a habit from the Goals page changes only that cell', () => {
   assert.equal(log[TODAY].r1, 'missed');
   assert.deepEqual(withMark({}, { key: TODAY, habitId: 'r1', mark: 'done' }), { [TODAY]: { r1: 'done' } });
 });
+
+test('a meditation habit shows up in Personal Development', () => {
+  const list = [{ id: 'm1', name: 'Meditation', cadence: 'Daily' }, ...habits];
+  assert.equal(lifeGoalList({}, 'personal', list).find(g => g.habitId)?.id, 'habit-m1');
+  assert.equal(lifeGoalList({}, 'relationships', list).some(g => g.habitId === 'm1'), false);
+});

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GOAL_AREAS, STARTER_GOALS, lifeGoalList, lifeGoals, lifeNumber, withLog } from './lifeGoals.js';
+import { GOAL_AREAS, SCREEN_GOAL, STARTER_GOALS, lifeGoalList, lifeGoals, lifeNumber, withLog } from './lifeGoals.js';
 import { goalStatusText, goalValueText, summarizeGoals, weekStartOf } from './goals.js';
-import { goalPeriods } from './goalPeriods.js';
+import { goalDays, goalPeriods } from './goalPeriods.js';
 
 const TODAY = '2026-12-30';
 const summary = (saved, area, day) => {
@@ -67,4 +67,33 @@ test('every hand-logged tab has goals to start with, and no two share an id', ()
   const ids = areas.flatMap(a => lifeGoalList({}, a).map(g => g.id));
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(areas.every(a => lifeGoalList({}, a).length > 0));
+});
+
+const ig = (from, minutes) => Object.fromEntries(minutes.map((m, i) => [
+  `2026-12-${String(from + i).padStart(2, '0')}`, m == null ? {} : { instagram: m * 60 }]));
+
+test('Instagram time adds itself to Personal Development, for whoever tracks it', () => {
+  const has = (saved, area, days) => lifeGoalList(saved, area, [], days).some(g => g.type === 'screen');
+  const days = ig(20, [40]);
+  assert.deepEqual([has({}, 'personal', days), has({}, 'finance', days), has({}, 'personal', {}), has({}, 'personal', null)], [true, false, false, false]);
+  // `true` was saved before the tab had anything to add; 2 means it was there and got removed.
+  const list = { goals: { personal: STARTER_GOALS.personal } };
+  assert.equal(has({ ...list, habitsPulled: { personal: true } }, 'personal', days), true);
+  assert.equal(has({ ...list, habitsPulled: { personal: 2 } }, 'personal', days), false);
+});
+
+test('Instagram time is a daily average with a limit', () => {
+  // Tracking began Tuesday the 15th; nothing on the 17th; none at all from the 20th to 26th.
+  const screenDays = { ...ig(15, [50, 40, null, 10, 0]), ...ig(27, [20, 45, 25, 30]) };
+  const { defs, data, targets } = lifeGoals({}, 'personal', TODAY, { screenDays });
+  const at = day => summarizeGoals(weekStartOf(day), data, targets, defs).rows.find(r => r.def.key === SCREEN_GOAL.id);
+  assert.equal(at('2026-12-15').actual, 20); // 100 minutes over 5 days
+  assert.equal(at('2026-12-15').met, true);
+  assert.equal(at('2026-12-22').actual, null);
+  const now = at(TODAY);
+  assert.deepEqual([goalValueText(now.def, now.actual, now.target), goalStatusText(now)], ['30 / 30 min/day max', 'on track']);
+  assert.deepEqual(goalDays(now.def, ['2026-12-14', '2026-12-15', '2026-12-17', '2026-12-28'], 30, data).map(d => [d.value, d.good]),
+    [[null, null], [50, false], [0, true], [45, false]]);
+  // It doesn't start the goals you log by hand.
+  assert.equal(summarizeGoals(weekStartOf(TODAY), data, targets, defs).rows.find(r => r.def.key === 'read').actual, null);
 });
