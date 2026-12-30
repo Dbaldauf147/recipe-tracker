@@ -20,6 +20,7 @@ import { subscribeWorkouts, writeWorkoutsMirror } from '../utils/workoutsSync';
 import { typesInRotation, normalizeTypePaused } from '../utils/workoutTypeRotation';
 import { MAIN_MEALS, mealStatsForDay, mealStatsForDays, mealsTrackedGoalOf } from '../utils/mealsTracked';
 import { produceForDay, produceAveragePerDay } from '../utils/produceServings';
+import { isTravelDay } from '../utils/dayMarks';
 import { mappableEvents, shouldOfferMap, HOLIDAY_SOURCE, normalizeSeenWeeks, withSeenWeek, MAP_MEAL_SLOTS } from '../utils/weekEventMapping';
 import styles from './WeekPlanPage.module.css';
 
@@ -1664,7 +1665,7 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
     return () => window.removeEventListener('keydown', onKey);
   }, [mapOpen]);
 
-  const isTravel = (d) => !!dailyLog[d]?.travelDay && !!dailyLog[d]?.daySkipped;
+  const isTravel = (d) => isTravelDay(dailyLog[d]);
   function toggleTripDays(dates) {
     const marks = dayMarksRef.current;
     if (!marks) return;
@@ -2028,8 +2029,8 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
                 <button className={styles.modalClose} onClick={() => setMapOpen(false)} aria-label="Close">×</button>
               </div>
               <p className={styles.mapHint}>
-                Holidays, and events this week that look like a trip or a meal out. Mark a travel day and that day
-                isn’t tracked; mark a meal as eating out and it counts as accounted for. The dashed
+                Holidays, and events this week that look like a trip or a meal out. Mark a travel day and its meals
+                are set to eating out, replacing anything planned; mark a meal as eating out and it counts as accounted for. The dashed
                 button is the best guess.
               </p>
               {mapEvents.length === 0 ? (

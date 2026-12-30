@@ -13,6 +13,7 @@ import { RecipeDetail } from './RecipeDetail';
 import styles from './DailyTrackerPage.module.css';
 import { WEEK_RANGE, chartRangeDates, weekRangeLabel, splitPlanned, uniqueSeries, planKey, isPlanKey } from '../utils/chartRange';
 import { parseQuantity } from '../utils/parseQuantity';
+import { isTravelDay, setTravelDay as withTravelDay } from '../utils/dayMarks';
 
 import { setEventTag, eventTagOf, suggestedEventNames } from '../utils/specialMeals';
 
@@ -4004,6 +4005,7 @@ function WeeklyView({ dailyLog, date, recipes, onDayClick, onMoveEntry, onAddToS
       label: day.toLocaleDateString('en-US', { weekday: 'short' }),
       dayNum: day.getDate(),
       daySkipped,
+      travelDay: isTravelDay(dayData),
       skippedMeals: dayData.skippedMeals || [],
       bySlot,
       totals,
@@ -4280,7 +4282,7 @@ function WeeklyView({ dailyLog, date, recipes, onDayClick, onMoveEntry, onAddToS
                       </div>
                     </div>
                     {day.daySkipped ? (
-                      <span className={styles.weeklyColSkipped}>Not Tracked</span>
+                      <span className={styles.weeklyColSkipped}>{day.travelDay && day.eatingOutMeals.includes(slot) ? '✈️ Eating out' : 'Not Tracked'}</span>
                     ) : day.eatingOutMeals.includes(slot) ? (
                       (mode === 'prepare' && onPickEatOut) ? (
                         <button
@@ -5428,6 +5430,8 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
   const skippedMeals = dailyLog[date]?.skippedMeals || [];
 
   function toggleSkipDay() {
+    // Tracking a travel day again also puts back the meals travel replaced.
+    if (isTravelDay(dailyLog[date])) { setTravelDay(date, false); return; }
     setDailyLog(prev => {
       const next = { ...prev };
       if (!next[date]) next[date] = { entries: [] };
@@ -5471,16 +5475,12 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
     });
   }
 
-  // Mark/unmark a whole day as travel. Same shape the PrepDay app writes
-  // (utils/dayMarks.ts): `daySkipped` is what every reader already treats as
-  // "not tracked", and `travelDay` only says why. Written as false, never
-  // removed, so un-skipping the day here un-marks it there too.
+  // Mark/unmark a whole day as travel: its three meals become eating out.
+  // Same rule as the PrepDay app (utils/dayMarks.js).
   function setTravelDay(targetDate, on) {
     setDailyLog(prev => {
-      const day = prev[targetDate];
-      const isTravel = !!day?.travelDay && !!day?.daySkipped;
-      if (isTravel === on) return prev;
-      const next = { ...prev, [targetDate]: { ...(day || { entries: [] }), daySkipped: on, travelDay: on } };
+      const next = withTravelDay(prev, targetDate, on);
+      if (next === prev) return prev;
       saveDailyLog(next, user, prev);
       return next;
     });
