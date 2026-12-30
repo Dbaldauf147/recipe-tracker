@@ -167,6 +167,6 @@ test('groups go by the past twelve months, not the past weeks, and a few weeks i
   const r = (key, met, weeks) => ({ def: { key }, weekRate: { met: 0, weeks: 12, pct: 0 }, monthRate: weeks ? { met, weeks, pct: Math.round((met / weeks) * 100) } : null });
   const groups = groupGoals([r('a', 4, 10), r('b', 8, 10), r('c', 5, 10), r('d', 0, 2), r('e', 10, 10), r('f', 0, 0), r('g', 7, 10)]);
   assert.deepEqual(groups.map(g => [g.key, g.rows.map(x => x.def.key).join('')]),
-    [['strong', 'be'], ['stable', 'cg'], ['weak', 'a'], ['new', 'df']]);
+    [['weak', 'a'], ['stable', 'cg'], ['strong', 'be'], ['new', 'df']]);
   assert.deepEqual(groupGoals([r('a', 1, 10)]).map(g => g.key), ['weak']);
 });
