@@ -17,6 +17,7 @@ import {
   GOAL_DEFS, GOAL_FIELDS, TREND_MONTHS, TREND_WEEKS,
   goalStatusText, goalTargets, goalValueText, goalWrite, summarizeGoals,
 } from '../utils/goals';
+import { CardioGoals } from './CardioGoals';
 import styles from './WeeklyGoalsPage.module.css';
 
 const NUTRITION_KEY = 'sunday-nutrition-goals';
@@ -94,7 +95,7 @@ function Rate({ rate }) {
   return <><strong>{rate.pct}%</strong><span className={styles.count}>{rate.met}/{rate.weeks}</span></>;
 }
 
-export function WeeklyGoalsPage({ user, onClose }) {
+export function WeeklyGoalsPage({ user, onClose, showCardio }) {
   const uid = user?.uid;
   const [weekStart, setWeekStart] = useState(() => sundayOf(new Date()));
   const [local, setLocal] = useState(readLocal);
@@ -301,6 +302,8 @@ export function WeeklyGoalsPage({ user, onClose }) {
         and {TREND_MONTHS} months, judged against today’s goal and leaving out weeks with nothing logged for it. The
         line is the past {TREND_WEEKS} weeks; the dashes are the goal.
       </p>
+
+      {showCardio && <CardioGoals user={user} />}
     </div>
   );
 }
