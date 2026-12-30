@@ -14,8 +14,8 @@
 // habitsPulled: { [area]: n } }. The last says the goals that add themselves to the
 // tab are already in the saved list, so one you removed stays removed.
 import { habitDays, habitNote, isOffWeek, withPulledHabits } from './habitGoals.js';
-import { periodKey, tracksDate } from './habitOutstanding.js';
-import { isoDate, parseDate, sundayOf } from './weekGoals.js';
+import { monthlyDueIn, periodKey, tracksDate } from './habitOutstanding.js';
+import { addDays, isoDate, parseDate, sundayOf } from './weekGoals.js';
 
 export const GOAL_AREAS = [
   { key: 'health', label: 'Health' },
@@ -29,6 +29,7 @@ export const GOAL_AREAS = [
 export const LIFE_TYPES = {
   days: { label: 'Days a week', unit: ' days', unitOne: ' day', kind: 'min', step: 1, max: 7, target: 1 },
   times: { label: 'Times a week', unit: ' times', unitOne: ' time', kind: 'min', step: 1, max: 1, target: 1 },
+  monthly: { label: 'Times a month', unit: ' times', unitOne: ' time', kind: 'min', step: 1, max: 1, target: 1 },
   save: { label: 'Dollars a week, at least', unit: '$', kind: 'min', step: 25, max: 100000, target: 100 },
   limit: { label: 'Dollars a week, at most', unit: '$', kind: 'max', step: 25, max: 100000, target: 100 },
   screen: { label: 'Minutes a day, at most', unit: ' min/day', kind: 'max', step: 5, max: 600, target: 30 },
@@ -36,7 +37,7 @@ export const LIFE_TYPES = {
 
 /** Raise a tab's number when a goal starts adding itself there, or anyone who has
  *  already changed that tab never gets it. `true` is an old 1. */
-const PULL_VERSION = { personal: 2 };
+const PULL_VERSION = { personal: 2, relationships: 2 };
 export const pullVersion = (area) => PULL_VERSION[area] || 1;
 const hasPulled = (saved, area) => Number(saved?.habitsPulled?.[area] || 0) >= pullVersion(area);
 
@@ -78,7 +79,7 @@ export function lifeGoalList(saved, area, habits = [], screenDays = null) {
   const list = saved?.goals?.[area];
   const goals = (Array.isArray(list) ? list : STARTER_GOALS[area]).filter(g => g?.id && LIFE_TYPES[g.type]);
   if (hasPulled(saved, area)) return goals;
-  const out = withPulledHabits(goals, area, habits, saved?.logs);
+  const out = withPulledHabits(goals, area, habits, saved?.logs, Number(saved?.habitsPulled?.[area] || 0));
   return area === 'personal' && hasScreenTime(screenDays) && !out.some(g => g.type === 'screen') ? [...out, SCREEN_GOAL] : out;
 }
 
@@ -123,7 +124,8 @@ export function lifeGoals(saved, area, todayKey, { habits = [], habitLog = {}, s
     const byDay = isDaily(g);
     return {
       ...(byDay ? { byDay, start: start || null } : {}),
-      key: g.id, icon: g.icon || '🎯', label: g.name, per: (g.habitId ? habitNote(g.type === 'times') : g.note) || LIFE_TYPES[g.type].label,
+      ...(g.type === 'monthly' ? { monthly: true, start: start || null } : {}),
+      key: g.id, icon: g.icon || '🎯', label: g.name, per: (g.habitId ? habitNote(g.type) : g.note) || LIFE_TYPES[g.type].label,
       unit: byDay ? '%' : unit, unitOne: byDay ? undefined : unitOne, kind, step, max, habit: g.habitId ? habitOf(g) : undefined, marks: marks[g.id],
       daily: g.type === 'screen' ? { from: first, to: todayKey } : undefined,
       since: start ? isoDate(sundayOf(parseDate(start))) : null,
@@ -154,6 +156,34 @@ export function dailyCounts(def, dates, { logs, todayKey }) {
   return out;
 }
 
+/** The month a week counts toward, as its 1st: the one it ends in, or today's while
+ *  it's running. */
+export function monthOfWeek(weekStart, todayKey) {
+  const end = isoDate(addDays(sundayOf(weekStart), 6));
+  return `${(end < todayKey ? end : todayKey).slice(0, 7)}-01`;
+}
+
+/**
+ * How one month went for a goal that follows a monthly habit. `first` is its 1st.
+ * '' is a month that doesn't count: before the habit's first mark, or not here yet.
+ * This month isn't a miss until it's over.
+ */
+export function monthState(def, first, { logs, todayKey }) {
+  if (!def.start || first > todayKey) return '';
+  if (logs[def.key][first] > 0) return 'done';
+  if (def.marks?.missed[first]) return 'missed';
+  if (def.marks?.skipped[first]) return 'skipped';
+  if (def.habit && !monthlyDueIn(def.habit, first.slice(0, 7))) return 'off';
+  if (first.slice(0, 7) === todayKey.slice(0, 7)) return 'pending';
+  return first < def.start ? '' : 'missed';
+}
+
+/** Months done among those that start on these dates; null if none is settled. */
+function monthsDone(def, dates, life) {
+  const states = dates.filter(d => d.endsWith('-01')).map(d => monthState(def, d, life)).filter(s => s === 'done' || s === 'missed');
+  return states.length ? states.filter(s => s === 'done').length : null;
+}
+
 /** A habit that was only skipped on these dates, or wasn't due, isn't a miss. */
 function habitExcused({ marks, habit }, dates) {
   if (dates.some(d => marks.missed[d])) return false;
@@ -178,6 +208,7 @@ export function lifeActuals(dates, life) {
       const { done, due } = dailyCounts(def, dates, life);
       return [def.key, due ? Math.round((done / due) * 100) : null];
     }
+    if (def.monthly) return [def.key, monthsDone(def, dates, life)];
     if (!def.since || dates[dates.length - 1] < def.since) return [def.key, null];
     if (def.daily) return [def.key, perDay(def.daily, dates, logs[def.key])];
     // Work goals arrive already counted; a week without a count is unknown, not 0.

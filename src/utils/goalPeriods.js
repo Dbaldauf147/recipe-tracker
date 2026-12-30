@@ -10,7 +10,7 @@ export const PERIOD_COUNT = 12;
 export const isDayCount = (def) => def.unit === ' days' || def.unit === ' times';
 
 /** Goals that add up over the week, so a month has to be scaled to compare. */
-export const addsUp = (def) => isDayCount(def) || def.unit === ' min' || def.unit === '$' || def.key === 'eatingOut';
+export const addsUp = (def) => !def.monthly && (isDayCount(def) || def.unit === ' min' || def.unit === '$' || def.key === 'eatingOut');
 
 function monthDates(year, month) {
   const n = new Date(year, month + 1, 0).getDate();

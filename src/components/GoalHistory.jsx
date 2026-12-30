@@ -47,7 +47,7 @@ function DayGrid({ def, days }) {
 }
 
 export function GoalHistory({ def, target, weekStart, data }) {
-  const [view, setView] = useState(def.byDay ? 'day' : 'week');
+  const [view, setView] = useState(def.byDay ? 'day' : def.monthly ? 'month' : 'week');
   const [openKey, setOpenKey] = useState(null);
   const recent = useMemo(() => (view === 'day' ? goalDays(def, recentDays(weekStart), target, data) : []), [def, view, weekStart, target, data]);
   const periods = useMemo(() => (view === 'day' ? [] : goalPeriods(def, view, weekStart, data)), [def, view, weekStart, data]);

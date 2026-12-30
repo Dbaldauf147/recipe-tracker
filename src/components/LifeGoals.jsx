@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TREND_MONTHS, TREND_WEEKS, isGoalOn, summarizeGoals } from '../utils/goals';
 import { canBeGoal, habitGoal, isDoneMark, withMark } from '../utils/habitGoals';
-import { periodKey, tracksDate } from '../utils/habitOutstanding';
-import { LIFE_TYPES, SCREEN_GOAL, hasScreenTime, isDaily, lifeGoalList, lifeGoals, lifeNumber, pullVersion, withLog } from '../utils/lifeGoals';
+import { monthlyDueIn, periodKey, tracksDate } from '../utils/habitOutstanding';
+import { LIFE_TYPES, SCREEN_GOAL, hasScreenTime, isDaily, lifeGoalList, lifeGoals, lifeNumber, monthOfWeek, pullVersion, withLog } from '../utils/lifeGoals';
 import { loadHabitMarks, loadLifeGoals, loadScreenDays, saveHabitMark, saveLifeGoalList, saveLifeGoalLog } from '../utils/lifeGoalsStore';
 import { isoDate, parseDate, weekDates } from '../utils/weekGoals';
 import { GoalHistory } from './GoalHistory';
@@ -71,14 +71,15 @@ function LogDays({ goal, days, weekStart, todayKey, onLog }) {
 const MARK_TEXT = { done: '✓', exceeded: '✓', skipped: 'Skip', missed: '✕' };
 
 /** The same, for a goal that follows a habit: these are the habit's own marks. */
-function MarkHabit({ habit, weekly, habitLog, weekStart, todayKey, onMark }) {
+function MarkHabit({ habit, type, habitLog, weekStart, todayKey, onMark }) {
   const markOn = key => habitLog[key]?.[habit.id];
-  if (weekly) {
-    const key = periodKey('Weekly', weekStart);
+  if (type !== 'days') {
+    const month = monthOfWeek(weekStart, todayKey);
+    const key = type === 'monthly' ? month.slice(0, 7) : periodKey('Weekly', weekStart);
     const on = isDoneMark(markOn(key));
     return (
       <fieldset className={styles.logDays}>
-        <legend>Mark this week</legend>
+        <legend>{type === 'monthly' ? `Mark ${parseDate(month).toLocaleDateString('en-US', { month: 'long' })}` : 'Mark this week'}</legend>
         <div className={`${styles.logGrid} ${styles.oneButton}`}>
           <button type="button" aria-pressed={on} onClick={() => onMark(key, on ? null : 'done')}>{on ? '✓ Done' : 'Mark done'}</button>
         </div>
@@ -259,11 +260,13 @@ export function LifeGoals({ area, user, weekStart }) {
     const goal = goals.find(g => g.id === def.key);
     if (!showsToday || !isGoalOn(def, targets[def.key])) return null;
     const weekly = goal.type === 'times';
+    const monthly = goal.type === 'monthly';
     let on;
     let toggle;
     if (goal.habitId) {
-      if (!uid || !def.habit || (!weekly && !tracksDate(def.habit, parseDate(todayKey)))) return null;
-      const key = weekly ? periodKey('Weekly', weekStart) : todayKey;
+      if (!uid || !def.habit || (!weekly && !monthly && !tracksDate(def.habit, parseDate(todayKey)))) return null;
+      if (monthly && !monthlyDueIn(def.habit, todayKey.slice(0, 7))) return null;
+      const key = monthly ? todayKey.slice(0, 7) : weekly ? periodKey('Weekly', weekStart) : todayKey;
       on = isDoneMark(marks.habitLog[key]?.[goal.habitId]);
       toggle = () => markHabit(goal.habitId, key, on ? null : 'done');
     } else {
@@ -271,7 +274,7 @@ export function LifeGoals({ area, user, weekStart }) {
       on = saved.logs?.[goal.id]?.[todayKey] > 0;
       toggle = () => log(goal.id, todayKey, on ? 0 : 1);
     }
-    const when = weekly ? 'this week' : 'today';
+    const when = monthly ? 'this month' : weekly ? 'this week' : 'today';
     return (
       <button
         type="button" className={styles.todayBtn} aria-pressed={on} aria-label={`${def.label}: done ${when}`}
@@ -303,7 +306,7 @@ export function LifeGoals({ area, user, weekStart }) {
         )}
         {isGoalOn(def, target) && goal.habitId && def.habit && uid && (
           <MarkHabit
-            habit={def.habit} weekly={goal.type === 'times'} habitLog={marks.habitLog} weekStart={weekStart} todayKey={todayKey}
+            habit={def.habit} type={goal.type} habitLog={marks.habitLog} weekStart={weekStart} todayKey={todayKey}
             onMark={(key, mark) => markHabit(goal.habitId, key, mark)}
           />
         )}
@@ -368,7 +371,7 @@ export function LifeGoals({ area, user, weekStart }) {
       </div>
       <p className={styles.footnote}>
         Click a goal to log it, change it or see past results. The percentages are how many finished weeks met it in the
-        past {TREND_WEEKS} weeks and {TREND_MONTHS} months, judged against today’s goal; a daily goal counts days instead. Once you’ve started, a week with nothing
+        past {TREND_WEEKS} weeks and {TREND_MONTHS} months, judged against today’s goal; a daily goal counts days instead, and a monthly one months. Once you’ve started, a week with nothing
         logged counts as a miss, except for a spending limit, or a habit you skipped all week, which are left out.
       </p>
     </>
