@@ -7,7 +7,8 @@
 // of onboarding.)
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { readDailyLog } from '../utils/dailyLogLocal';
-import { loadFields, saveField } from '../utils/firestoreSync';
+import { takeServerDailyLog } from '../utils/dailyLogSync';
+import { loadDailyLogForMerge, loadFields, saveField } from '../utils/firestoreSync';
 import { loadWorkoutsMirror, subscribeWorkouts } from '../utils/workoutsSync';
 import { cachedWhoopDaily } from '../utils/whoopDaily';
 import { loadWhoopHistory } from '../utils/whoopHistory';
@@ -110,6 +111,9 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
   // saved ones have arrived: a change on top of the defaults would replace the
   // other three. Without an account there is nothing to wait for.
   const [load, setLoad] = useState(uid ? 'loading' : 'ready');
+  // This browser's copy of the meals can be behind, or empty when storage is
+  // full, so the meal goals wait for the server's.
+  const [mealsLoad, setMealsLoad] = useState(uid ? 'loading' : 'ready');
   const [saveFailed, setSaveFailed] = useState(false);
   const [wearableSleep, setWearableSleep] = useState(() => sleepByDay(cachedWhoopDaily()));
   const [openKey, setOpenKey] = useState(null);
@@ -134,6 +138,15 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
     }).catch(err => {
       console.warn('Could not load goals', err);
       if (!cancelled) setLoad('failed');
+    });
+    loadDailyLogForMerge(uid).then(remote => {
+      if (cancelled) return;
+      takeServerDailyLog(remote);
+      setLocal(readLocal());
+      setMealsLoad('ready');
+    }).catch(err => {
+      console.warn('Could not load meals', err);
+      if (!cancelled) setMealsLoad('failed');
     });
     // Whoop over Oura where both have a night, as on the Sleep tab.
     Promise.all([loadOuraHistory(uid).catch(() => ({})), loadWhoopHistory(uid)]).then(([oura, whoop]) => {
@@ -234,6 +247,8 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
         <strong>{summary.met} of {summary.rows.length}</strong> goals met{summary.running ? ' so far' : ''}
       </p>
       {load === 'failed' && <p className={styles.notice}>Couldn’t load your saved goals, so some of these may be out of date. Check your connection and reload.</p>}
+      {mealsLoad === 'loading' && <p className={styles.loadingNote} role="status">Loading your meals…</p>}
+      {mealsLoad === 'failed' && <p className={styles.notice}>Couldn’t load your meals, so the food goals may be wrong. Check your connection and reload.</p>}
       {saveFailed && <p className={styles.notice} role="alert">Your last change didn’t save. Check your connection and set it again.</p>}
 
       <table className={styles.table}>
