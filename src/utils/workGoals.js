@@ -1,6 +1,7 @@
 // The Goals page's Work tab. The targets and the figures both live in the
 // owner's Prospect Tracker, a separate app; this turns the summary it sends
-// (its api/goals-summary.js) into what the goals table takes. Pure.
+// (its api/goals-summary.js) into what the goals table takes. The PTO goal comes
+// from Rally instead, by way of api/pto-year.js. Pure.
 import { addDays, isoDate, parseDate, sundayOf } from './weekGoals.js';
 
 const WEEKLY = [
@@ -40,6 +41,16 @@ export function workYear(summary) {
     projected: a.projected, projectedPct: share(a.projected), committed: a.committed,
   };
 }
+
+/** The year's PTO against its allowance, or null when Rally has none for it. */
+export function ptoProgress(year) {
+  if (!(year?.total > 0)) return null;
+  const share = n => Math.round((n / year.total) * 1000) / 10;
+  return { ...year, pct: share(year.taken), bookedPct: share(year.taken + year.scheduled), pacePct: share(year.onPace), ahead: year.taken - year.onPace };
+}
+
+/** 1 → "1 day", 2.5 → "2.5 days" */
+export const dayCount = n => `${Math.round(n * 100) / 100} day${n === 1 ? '' : 's'}`;
 
 export const dollars = n => `$${Math.round(n).toLocaleString('en-US')}`;
 
