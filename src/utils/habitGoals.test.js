@@ -121,3 +121,39 @@ test('a meditation habit shows up in Personal Development', () => {
   assert.equal(lifeGoalList({}, 'personal', list).find(g => g.habitId)?.id, 'habit-m1');
   assert.equal(lifeGoalList({}, 'relationships', list).some(g => g.habitId === 'm1'), false);
 });
+
+const checkIn = { id: 'c1', name: 'Relationship check in', cadence: 'Monthly' };
+const monthly = (habitLog, opts) => summary(habitLog, { list: [checkIn], ...opts });
+
+test('a monthly habit is judged by month', () => {
+  // Marked in October to December; September was left blank before it began.
+  const s = monthly({ '2026-10': { c1: 'done' }, '2026-11': { c1: 'done' }, '2026-12': { c1: 'done' } });
+  const r = s.row('habit-c1');
+  assert.deepEqual([r.met, goalResultText(r), goalStatusText(r)], [true, '1 / 1 in December', '✓ met']);
+  assert.deepEqual([r.monthRate.met, r.monthRate.weeks, r.weekRate.weeks], [3, 3, 3]);
+  assert.deepEqual(r.history.slice(-4), [null, 1, 1, 1]);
+  assert.deepEqual(goalPeriods(r.def, 'month', weekStartOf(TODAY), s.data).slice(-4).map(p => p.value), [null, 1, 1, 1]);
+  // It sits on the 1st, and the other weeks and days aren't misses.
+  assert.deepEqual(goalPeriods(r.def, 'week', weekStartOf(TODAY), s.data).slice(-5).map(p => p.value), [1, null, null, null, null]);
+  assert.deepEqual(goalDays(r.def, ['2026-12-01', '2026-12-02'], 1, s.data).map(d => d.good), [true, null]);
+});
+
+test('this month is not a miss until it is over', () => {
+  const s = monthly({ '2026-09': { c1: 'done' }, '2026-11': { c1: 'done' } });
+  const r = s.row('habit-c1');
+  assert.deepEqual([r.met, goalResultText(r), goalStatusText(r)], [false, '0 / 1 in December', 'not done yet']);
+  assert.deepEqual([r.monthRate.met, r.monthRate.weeks], [2, 3]); // October was left blank
+  assert.deepEqual(monthly({ '2026-09': { c1: 'done' }, '2026-11': { c1: 'done' } }, { day: '2026-11-10' }).row('habit-c1').met, true);
+});
+
+test('skipped months and off months are left out', () => {
+  const list = [{ ...checkIn, monthEvery: 2, monthAnchor: '2026-09' }];
+  const r = monthly({ '2026-07': { c1: 'done' }, '2026-09': { c1: 'skipped' }, '2026-11': { c1: 'done' } }, { list }).row('habit-c1');
+  assert.deepEqual([r.monthRate.met, r.monthRate.weeks, goalStatusText(r)], [2, 2, 'not due']);
+});
+
+test('a habit that joins a tab later leaves out what you removed before', () => {
+  const saved = { goals: { relationships: [habitGoal(plans)] }, habitsPulled: { relationships: true } };
+  assert.deepEqual(lifeGoalList(saved, 'relationships', [...habits, checkIn]).map(g => g.habitId), ['p1', 'c1']);
+  assert.deepEqual(lifeGoalList({ ...saved, habitsPulled: { relationships: 2 } }, 'relationships', [...habits, checkIn]).map(g => g.habitId), ['p1']);
+});

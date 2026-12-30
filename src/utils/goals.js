@@ -14,7 +14,7 @@ import { DEFAULT_SAUNA_GOAL, MAX_SAUNA_GOAL, normalizeSaunaGoal } from './saunaP
 import { MAIN_MEALS, mealStatsForDays, mealsTrackedGoalOf } from './mealsTracked.js';
 import { produceAveragePerDay } from './produceServings.js';
 import { CARDIO_GOALS } from './cardioGoals.js';
-import { dailyCounts, lifeActuals } from './lifeGoals.js';
+import { dailyCounts, lifeActuals, monthOfWeek, monthState } from './lifeGoals.js';
 
 const days = { unit: ' days', unitOne: ' day' };
 
@@ -296,6 +296,29 @@ function dailyRow(def, target, { start, week, running, data, history }) {
   };
 }
 
+/** A monthly goal's row: the month this week counts toward, and rates and a trend
+ *  that count months. The month still running counts once it's marked. */
+function monthlyRow(def, target, { start, data }) {
+  const current = parseDate(monthOfWeek(start, data.todayKey));
+  const back = i => isoDate(new Date(current.getFullYear(), current.getMonth() - i, 1));
+  const value = first => weekActuals([first], data)[def.key];
+  const state = monthState(def, back(0), data.life);
+  const skip = state === 'pending' ? 1 : 0;
+  const rate = months => {
+    const got = Array.from({ length: months }, (_, i) => value(back(i + skip))).filter(v => v != null);
+    const met = got.filter(v => v > 0).length;
+    return got.length ? { met, weeks: got.length, pct: Math.round((met / got.length) * 100) } : null;
+  };
+  const met = state === 'done';
+  return {
+    def, target, onTrack: false, met, actual: value(back(0)), pct: met ? 100 : 0,
+    month: { state, first: back(0) },
+    weekRate: rate(3), // twelve weeks
+    monthRate: rate(TREND_MONTHS),
+    history: Array.from({ length: 12 }, (_, i) => value(back(11 - i))),
+  };
+}
+
 /**
  * Every goal for the week starting `weekStart`, least complete first.
  *
@@ -329,6 +352,7 @@ export function summarizeGoals(weekStart, data, targets, allDefs = GOAL_DEFS) {
   const rows = defs.filter(d => isGoalOn(d, targets[d.key])).map(def => {
     const target = targets[def.key];
     const history = trend.map(w => actualsOf(w)?.[def.key] ?? null);
+    if (def.monthly) return monthlyRow(def, target, { start, data });
     if (def.byDay) return dailyRow(def, target, { start, week, running, data, history });
     const actual = now[def.key];
     const good = isMet(def, actual, target);
@@ -363,7 +387,7 @@ const GROUPS = [
   { key: 'stable', label: 'Stable', note: `met in 50–79% of the time in the past ${TREND_MONTHS} months`, has: r => r.pct >= 50 && r.pct < 80 },
   { key: 'strong', label: 'Strong', note: `met in at least 80% of the time in the past ${TREND_MONTHS} months`, has: r => r.pct >= 80 },
 ];
-const TOO_NEW = { key: 'new', label: 'Too new to tell', note: `fewer than ${MIN_GROUP_WEEKS} finished weeks so far` };
+const TOO_NEW = { key: 'new', label: 'Too new to tell', note: `fewer than ${MIN_GROUP_WEEKS} finished weeks or months so far` };
 
 /** summarizeGoals' rows in groups, weakest group first, keeping their order inside. Empty groups are left out. */
 export function groupGoals(rows) {
@@ -393,13 +417,17 @@ export function goalValueText(def, actual, target) {
 
 /** A row's result: goalValueText, or days done out of days due for a daily goal. */
 export function goalResultText(r) {
+  if (r.month) return `${r.actual ?? (r.month.state === 'pending' ? 0 : '—')} / 1 in ${parseDate(r.month.first).toLocaleDateString('en-US', { month: 'long' })}`;
   if (!r.daily) return goalValueText(r.def, r.actual, r.target);
   const { done, due, pending } = r.daily;
   const all = due + (pending ? 1 : 0);
   return all ? `${done} / ${all} ${all === 1 ? 'day' : 'days'}` : '—';
 }
 
+const MONTH_STATUS = { done: '✓ met', missed: 'missed', skipped: 'skipped', off: 'not due', pending: 'not done yet', '': 'nothing logged' };
+
 export function goalStatusText(r) {
+  if (r.month) return MONTH_STATUS[r.month.state];
   if (r.daily) {
     if (r.daily.today) return '✓ done today';
     if (r.met) return '✓ met';
