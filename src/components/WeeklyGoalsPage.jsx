@@ -1,6 +1,6 @@
 // The Goals page: every weekly goal in one table — this week's result, how often
 // each has been met over the past 10 weeks and 10 months, and the ten-week line.
-// Click a goal to change it. The figures all come from utils/goals.js; the phone
+// Click a goal to change it or see its weeks, months and days. The figures all come from utils/goals.js; the phone
 // app has the same page (GoalsScreen.tsx).
 //
 // (GoalsPage.jsx is something else: the what-do-you-want-to-use-this-for step
@@ -18,6 +18,7 @@ import {
   goalStatusText, goalTargets, goalValueText, goalWrite, summarizeGoals,
 } from '../utils/goals';
 import { CardioGoals } from './CardioGoals';
+import { GoalHistory } from './GoalHistory';
 import styles from './WeeklyGoalsPage.module.css';
 
 const NUTRITION_KEY = 'sunday-nutrition-goals';
@@ -210,16 +211,7 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
             ? 'Your saved goals haven’t loaded yet, so this can’t be changed right now.'
             : `Saves as you go.${def.kind === 'min' ? ' Set it to 0 to turn it off.' : ''}`}
         </p>
-        {row && (
-          <ol className={styles.weeks}>
-            {row.history.map((v, i) => (
-              <li key={i}>
-                <span>{shortDate(addDays(weekStart, -7 * (row.history.length - 1 - i)))}</span>
-                <strong>{v == null ? '—' : `${v}${pct}`}</strong>
-              </li>
-            ))}
-          </ol>
-        )}
+        {row && <GoalHistory def={def} target={target} weekStart={weekStart} data={data} />}
       </div>
     );
   }
@@ -263,7 +255,7 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
               <Fragment key={def.key}>
                 <tr className={styles.row} onClick={() => setOpenKey(isOpen ? null : def.key)}>
                   <td className={styles.goalCell}>
-                    <button type="button" className={styles.goalBtn} aria-expanded={isOpen} title={`Change the ${def.label} goal`}>
+                    <button type="button" className={styles.goalBtn} aria-expanded={isOpen} title={`${def.label}: change the goal or see past results`}>
                       <span aria-hidden="true">{def.icon}</span> {def.label}
                     </button>
                   </td>
@@ -298,7 +290,7 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
       )}
 
       <p className={styles.footnote}>
-        Click a goal to change it. The percentages are how many finished weeks met it in the past {TREND_WEEKS} weeks
+        Click a goal to change it or see past results by week, month and day. The percentages are how many finished weeks met it in the past {TREND_WEEKS} weeks
         and {TREND_MONTHS} months, judged against today’s goal and leaving out weeks with nothing logged for it. The
         line is the past {TREND_WEEKS} weeks; the dashes are the goal.
       </p>
