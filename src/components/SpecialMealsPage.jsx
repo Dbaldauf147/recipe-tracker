@@ -1,3 +1,4 @@
+import { readDailyLog } from '../utils/dailyLogLocal';
 import React, { useEffect, useMemo, useState } from 'react';
 import { saveDailyLog } from './DailyTrackerPage';
 import {
@@ -5,18 +6,8 @@ import {
 } from '../utils/specialMeals';
 import styles from './SpecialMealsPage.module.css';
 
-const DAILY_LOG_KEY = 'sunday-daily-log';
 const SLOT_LABELS = { breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner', snack: 'Snack' };
 
-function loadDailyLog() {
-  try {
-    const raw = localStorage.getItem(DAILY_LOG_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
 
 function todayKey() {
   const d = new Date();
@@ -44,7 +35,7 @@ const calsOf = e => Math.round(Number(e?.nutrition?.calories) || 0);
  * syncs exactly like any other edit. Only the `specialEvent` field changes.
  */
 export function SpecialMealsPage({ user, onClose }) {
-  const [log, setLog] = useState(loadDailyLog);
+  const [log, setLog] = useState(readDailyLog);
   const [date, setDate] = useState(todayKey);
   const [selected, setSelected] = useState(() => new Set());
   const [name, setName] = useState(() => holidayOn(todayKey()) || '');
@@ -52,7 +43,7 @@ export function SpecialMealsPage({ user, onClose }) {
 
   // Another view (or a Firestore pull) may change the log while this is open.
   useEffect(() => {
-    const refresh = () => setLog(loadDailyLog());
+    const refresh = () => setLog(readDailyLog());
     window.addEventListener('firestore-sync', refresh);
     window.addEventListener('storage', refresh);
     return () => {

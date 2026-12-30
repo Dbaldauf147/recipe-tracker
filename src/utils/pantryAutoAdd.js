@@ -10,6 +10,7 @@
 // actually coming into the house.
 import { eatenKey, isTrackedFood, lookupEatenDate } from './eatenMatch.js';
 import { inSeasonMonth } from './pantrySeasons.js';
+import { readDailyLog } from './dailyLogLocal.js';
 
 export function daysSinceDate(d) {
   if (!d) return null;
@@ -146,13 +147,6 @@ export function weeklyAutoPicks({ snacks, fruit, eatenMap, now = new Date(), ski
   return [findTopSnack(snacks, eatenMap, now, skipNames), findTopSince(fruit, eatenMap, now, skipNames)]
     .map(item => (item?.ingredient || '').trim())
     .filter(Boolean);
-}
-
-function readDailyLog() {
-  try {
-    const log = JSON.parse(localStorage.getItem('sunday-daily-log') || '{}');
-    return log && typeof log === 'object' ? log : {};
-  } catch { return {}; }
 }
 
 // Every ingredient name one daily-log entry stands for.

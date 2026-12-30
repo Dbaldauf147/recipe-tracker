@@ -1,3 +1,4 @@
+import { readDailyLog } from '../utils/dailyLogLocal';
 import { Fragment, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { RecipeCombobox, DailyTrackerPage, MealsTrackedChart, HistoryChart, ServingsChart, KpiAlerts, DailySupplementsPanel, saveDailyLog } from './DailyTrackerPage';
 import { workoutCalendarCategory, CAL_ICON } from './WorkoutPage';
@@ -761,13 +762,6 @@ function loadNutritionGoals() {
   return null;
 }
 
-function loadDailyLog() {
-  try {
-    const r = JSON.parse(localStorage.getItem('sunday-daily-log'));
-    if (r && typeof r === 'object') return r;
-  } catch { /* ignore */ }
-  return {};
-}
 
 // This browser's copy of the weeks the quick-map popup has opened for (the
 // user doc's `weekEventMapSeen` is the shared one).
@@ -861,7 +855,7 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
   const [workoutSkips, setWorkoutSkips] = useState(loadWorkoutSkips);
   const [typePaused, setTypePaused] = useState(loadTypePaused);
   const [nutritionGoals, setNutritionGoals] = useState(loadNutritionGoals);
-  const [dailyLog, setDailyLog] = useState(loadDailyLog);
+  const [dailyLog, setDailyLog] = useState(readDailyLog);
   // Stretch routines (user doc `stretchRoutines`), only so a session logged
   // before the `source` tag existed can still be recognized by its routine name
   // and kept off the workout row.
@@ -1382,7 +1376,7 @@ export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weekly
       setTypeSkipDates(loadTypeSkipDates());
       setWorkoutGoals(loadWorkoutGoals());
       setNutritionGoals(loadNutritionGoals());
-      setDailyLog(loadDailyLog());
+      setDailyLog(readDailyLog());
     }
     window.addEventListener('firestore-sync', refresh);
     window.addEventListener('storage', refresh);

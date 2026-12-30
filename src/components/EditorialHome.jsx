@@ -1,3 +1,4 @@
+import { readDailyLog } from '../utils/dailyLogLocal';
 import { useEffect, useMemo, useState } from 'react';
 import { getCachedMealImage } from '../utils/generateMealImage';
 import { dayTotals } from '../utils/dailyTotals';
@@ -105,7 +106,7 @@ export function EditorialHome({ user, getRecipe, weeklyPlan = [], weekMealPlan =
   const featuredEyebrow = featuredSlot ? `Today · ${featuredSlot.label}` : 'On this week’s menu';
 
   const goals = showNutrition ? readJson('sunday-nutrition-goals', null) : null;
-  const totals = showNutrition ? dayTotals(readJson('sunday-daily-log', {})[today]).totals : null;
+  const totals = showNutrition ? dayTotals(readDailyLog()[today]).totals : null;
   const calGoal = Number(goals?.calories) || 0;
 
   const firstName = (user?.displayName || '').trim().split(/\s+/)[0];

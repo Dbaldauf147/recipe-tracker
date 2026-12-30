@@ -1,3 +1,4 @@
+import { readDailyLog } from './utils/dailyLogLocal';
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRecipes } from './hooks/useRecipes';
 import { useAuth } from './contexts/AuthContext';
@@ -354,8 +355,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
   }, []);
   useEffect(() => {
     if (!recipes.length) return;
-    let log = {};
-    try { log = JSON.parse(localStorage.getItem('sunday-daily-log') || '{}') || {}; } catch { return; }
+    const log = readDailyLog();
     for (const id of recipesToStartFromLog(recipes, log, stageSince)) updateRecipeRef.current(id, { devStage: 'wip' });
   }, [stageSince, recipes, logTick]);
 
@@ -591,9 +591,8 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
     const uid = user.uid;
     lastShoppingSaveAt.current = Date.now();
     shoppingSaveChain.current = shoppingSaveChain.current.then(async () => {
-      let dailyLog = {};
       let extras = [];
-      try { dailyLog = JSON.parse(localStorage.getItem('sunday-daily-log') || '{}') || {}; } catch { /* empty */ }
+      const dailyLog = readDailyLog();
       try { extras = (JSON.parse(localStorage.getItem('sunday-shop-extras') || '[]') || []).map(e => e?.ingredient); } catch { /* empty */ }
       const autoPicks = currentAutoPicks(extras);
       const next = await runShoppingListAutoSave(uid, (history, since) => autoSaveShoppingList({
@@ -1460,7 +1459,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
         ) : view === 'profile' ? (
           <ProfilePage
             recipes={recipes}
-            dailyLog={JSON.parse(localStorage.getItem('sunday-daily-log') || '{}')}
+            dailyLog={readDailyLog()}
             planHistory={JSON.parse(localStorage.getItem('sunday-plan-history') || '[]')}
             onBack={goBack}
           />

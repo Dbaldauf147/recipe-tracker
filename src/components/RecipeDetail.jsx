@@ -1,3 +1,4 @@
+import { readDailyLog } from '../utils/dailyLogLocal';
 import React, { useState, useEffect, useRef, useMemo, useSyncExternalStore } from 'react';
 import { recipeFrequency } from '../utils/recipeFrequency';
 import { createPortal } from 'react-dom';
@@ -919,8 +920,7 @@ export function RecipeDetail({ recipe, allTags = [], onSave, onDelete, onBack, o
     } catch {}
     // Check daily tracker
     try {
-      const data = localStorage.getItem('sunday-daily-log');
-      const log = data ? JSON.parse(data) : {};
+      const log = readDailyLog();
       for (const [dateStr, dayData] of Object.entries(log)) {
         for (const entry of (dayData.entries || [])) {
           if (entry.type === 'recipe' && entry.recipeId === recipe.id) {

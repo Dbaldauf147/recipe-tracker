@@ -1,3 +1,4 @@
+import { readDailyLog } from '../utils/dailyLogLocal';
 import { useEffect, useMemo, useState } from 'react';
 import { loadDailyLogForMerge } from '../utils/firestoreSync';
 import { MAIN_MEALS } from '../utils/mealsTracked';
@@ -25,8 +26,7 @@ export function WeekPlanHabitCalendar({ habit, rule, uid, habitLog, weekKeyOf })
   const [back, setBack] = useState(0);
   useEffect(() => {
     let alive = true;
-    const local = () => { try { return JSON.parse(localStorage.getItem('sunday-daily-log')) || {}; } catch { return {}; } };
-    (uid ? loadDailyLogForMerge(uid) : Promise.resolve(local()))
+    (uid ? loadDailyLogForMerge(uid) : Promise.resolve(readDailyLog()))
       .then(l => { if (alive) setLog(l || {}); })
       .catch(() => { if (alive) setLog(false); });
     return () => { alive = false; };

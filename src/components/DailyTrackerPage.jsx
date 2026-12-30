@@ -1,3 +1,4 @@
+import { readDailyLog, writeDailyLog } from '../utils/dailyLogLocal';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { NUTRIENTS, fetchNutritionForIngredient, fetchNutritionForRecipe, effectiveCalorieGoal, whoopBudgetEnabled, whoopCaloriesForDate } from '../utils/nutrition';
 import { mealsLoggedBefore } from '../utils/mealsLoggedBefore';
@@ -17,7 +18,6 @@ import { isTravelDay, setTravelDay as withTravelDay } from '../utils/dayMarks';
 
 import { setEventTag, eventTagOf, suggestedEventNames } from '../utils/specialMeals';
 
-const DAILY_LOG_KEY = 'sunday-daily-log';
 const GOALS_KEY = 'sunday-nutrition-goals';
 const NUTRITION_CACHE_KEY = 'sunday-nutrition-cache';
 
@@ -175,14 +175,6 @@ function ordinal(n) {
   return s[(v - 20) % 10] || s[v] || s[0];
 }
 
-function loadDailyLog() {
-  try {
-    const raw = localStorage.getItem(DAILY_LOG_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
 
 /**
  * Save an edit to the meal log. Pass the copy you edited as `prevLog`: only
@@ -4282,7 +4274,7 @@ function WeeklyView({ dailyLog, date, recipes, onDayClick, onMoveEntry, onAddToS
                       </div>
                     </div>
                     {day.daySkipped ? (
-                      <span className={styles.weeklyColSkipped}>{day.travelDay && day.eatingOutMeals.includes(slot) ? '✈️ Eating out' : 'Not Tracked'}</span>
+                      <span className={styles.weeklyColSkipped}>{day.travelDay && slot !== 'snack' ? '✈️ Eating out' : 'Not Tracked'}</span>
                     ) : day.eatingOutMeals.includes(slot) ? (
                       (mode === 'prepare' && onPickEatOut) ? (
                         <button
@@ -5206,7 +5198,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
   const [addModal, setAddModal] = useState(null); // { targetDate, targetSlot, mode } or null
   const [quickPickRecipeId, setQuickPickRecipeId] = useState('');
   const [viewRecipeId, setViewRecipeId] = useState(null);
-  const [dailyLog, setDailyLog] = useState(loadDailyLog);
+  const [dailyLog, setDailyLog] = useState(readDailyLog);
   // True once the Firestore copy of the log has been merged in. Anything that
   // WRITES the whole log on its own (the visit fill below) waits for this, so
   // it can never save a stale local copy over newer meals from another device.
@@ -5331,7 +5323,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
           if (prev[date] === undefined) delete merged[date];
           else merged[date] = prev[date];
         }
-        try { localStorage.setItem(DAILY_LOG_KEY, JSON.stringify(merged)); } catch {}
+        writeDailyLog(merged, pendingDailyLogDates());
         // The Week Plan page and its goal tiles keep their own copy, read from
         // localStorage; without this they kept showing the pre-merge week.
         // Deferred: this runs inside a state updater.
@@ -5378,7 +5370,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
   useEffect(() => {
     function handleLogSynced() {
       setDailyLog(prev => {
-        const disk = loadDailyLog();
+        const disk = readDailyLog();
         return JSON.stringify(disk) === JSON.stringify(prev) ? prev : disk;
       });
     }

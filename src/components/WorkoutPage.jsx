@@ -1,3 +1,4 @@
+import { readDailyLog } from '../utils/dailyLogLocal';
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { todayKey } from '../utils/localDate';
 import { defaultGyms } from '../utils/gymDefaults';
@@ -1600,10 +1601,7 @@ const OVERVIEW_MAIN_SLOTS = ['breakfast', 'lunch', 'dinner'];
 // workouts directly from the in-memory workouts list. A single range
 // selector drives every chart so the day axis stays aligned.
 function OverviewBarCharts({ user, workouts }) {
-  const [log, setLog] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('sunday-daily-log') || '{}') || {}; }
-    catch { return {}; }
-  });
+  const [log, setLog] = useState(readDailyLog);
   const [range, setRange] = useState(30);
 
   useEffect(() => {

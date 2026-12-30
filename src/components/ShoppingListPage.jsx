@@ -1,3 +1,4 @@
+import { takeServerDailyLog } from '../utils/dailyLogSync';
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { ShoppingList } from './ShoppingList';
 import { GroceryStaples } from './GroceryStaples';
@@ -244,18 +245,7 @@ export function ShoppingListPage({ weeklyRecipes, weeklyServings = {}, getRecipe
     let cancelled = false;
     loadDailyLogFromFirestore(user.uid).then(remote => {
       if (cancelled || !remote) return;
-      try {
-        const localRaw = localStorage.getItem('sunday-daily-log');
-        const local = localRaw ? JSON.parse(localRaw) : {};
-        // Merge: prefer the side with more entries for each date.
-        const merged = { ...remote };
-        for (const date of Object.keys(local)) {
-          const le = local[date]?.entries || [];
-          const re = merged[date]?.entries || [];
-          if (le.length >= re.length) merged[date] = local[date];
-        }
-        localStorage.setItem('sunday-daily-log', JSON.stringify(merged));
-      } catch { /* ignore */ }
+      takeServerDailyLog(remote);
       setEatenMap(buildIngredientEatenMap(getRecipe));
     }).catch(() => { /* ignore */ });
     return () => { cancelled = true; };

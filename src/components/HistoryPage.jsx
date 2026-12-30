@@ -1,3 +1,4 @@
+import { readDailyLog } from '../utils/dailyLogLocal';
 import React, { useState, useEffect, useMemo } from 'react';
 import { auth } from '../firebase';
 import { saveField, listFullBackups, restoreFieldFromBackup } from '../utils/firestoreSync';
@@ -14,7 +15,6 @@ import styles from './HistoryPage.module.css';
 const HISTORY_KEY = 'sunday-plan-history';
 // Written by the Daily Tracker; read here so the Daily tab reports exactly
 // what was logged, without a second copy of the data.
-const DAILY_LOG_KEY = 'sunday-daily-log';
 const GOALS_KEY = 'sunday-nutrition-goals';
 
 function loadHistory() {
@@ -52,14 +52,6 @@ function getYear(dateStr) {
   return dateStr.split('-')[0];
 }
 
-function loadDailyLog() {
-  try {
-    const raw = localStorage.getItem(DAILY_LOG_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
 
 function loadGoals() {
   try {
@@ -234,7 +226,7 @@ function DailyRow({ date, day, goals, getRecipe, supplements = [], suppCarried =
 
 /** The Daily tab: one row per logged day, newest first. */
 function DailyNutritionHistory({ getRecipe }) {
-  const [log, setLog] = useState(loadDailyLog);
+  const [log, setLog] = useState(readDailyLog);
   const [goals, setGoals] = useState(loadGoals);
   const [limit, setLimit] = useState(DAYS_PER_PAGE);
 
@@ -242,7 +234,7 @@ function DailyNutritionHistory({ getRecipe }) {
   // another tab; without these the tab would show whatever was cached when
   // Meal History opened.
   useEffect(() => {
-    const refresh = () => { setLog(loadDailyLog()); setGoals(loadGoals()); };
+    const refresh = () => { setLog(readDailyLog()); setGoals(loadGoals()); };
     window.addEventListener('firestore-sync', refresh);
     window.addEventListener('storage', refresh);
     window.addEventListener('goals-updated', refresh);

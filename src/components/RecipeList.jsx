@@ -1,3 +1,5 @@
+import { readDailyLog } from '../utils/dailyLogLocal';
+import { takeServerDailyLog } from '../utils/dailyLogSync';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { CookbookShareButton } from './CookbookShareButton';
 import { searchSuggestions, recipeMatchesSearch } from '../utils/recipeSearch';
@@ -1050,19 +1052,7 @@ export function RecipeList({
     let cancelled = false;
     loadDailyLogFromFirestore(user.uid).then(remote => {
       if (cancelled || !remote) return;
-      try {
-        const localRaw = localStorage.getItem('sunday-daily-log');
-        const local = localRaw ? JSON.parse(localRaw) : {};
-        // Merge per date, keeping whichever side holds more entries — the same
-        // rule Shopping List uses, so neither copy can delete the other's.
-        const merged = { ...remote };
-        for (const date of Object.keys(local)) {
-          const localEntries = local[date]?.entries || [];
-          const remoteEntries = merged[date]?.entries || [];
-          if (localEntries.length >= remoteEntries.length) merged[date] = local[date];
-        }
-        localStorage.setItem('sunday-daily-log', JSON.stringify(merged));
-      } catch { /* a stale local copy is better than none */ }
+      takeServerDailyLog(remote);
       // Recompute the suggestions against what just arrived.
       setHistoryTick(t => t + 1);
     }).catch(() => { /* offline: keep whatever is cached */ });
@@ -1562,11 +1552,7 @@ export function RecipeList({
       }
     }
     // Daily tracker (may have more recent dates)
-    let dailyLog;
-    try {
-      const data = localStorage.getItem('sunday-daily-log');
-      dailyLog = data ? JSON.parse(data) : {};
-    } catch { dailyLog = {}; }
+    const dailyLog = readDailyLog();
     for (const [dateStr, dayData] of Object.entries(dailyLog)) {
       for (const entry of (dayData.entries || [])) {
         if (entry.type === 'recipe' && entry.recipeId) {
@@ -1822,13 +1808,7 @@ export function RecipeList({
     }
 
     // Also read daily tracker log for more granular "last eaten" data
-    let dailyLog;
-    try {
-      const data = localStorage.getItem('sunday-daily-log');
-      dailyLog = data ? JSON.parse(data) : {};
-    } catch {
-      dailyLog = {};
-    }
+    const dailyLog = readDailyLog();
 
     // Apply same filters as the recipe list
     let filtered = recipes.filter(r => {

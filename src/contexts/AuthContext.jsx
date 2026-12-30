@@ -1,3 +1,4 @@
+import { forgetDailyLog } from '../utils/dailyLogLocal';
 import { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, createUserWithEmailAndPassword, signInWithEmailAndPassword, updateProfile, sendPasswordResetEmail } from 'firebase/auth';
 import { auth, googleProvider, facebookProvider, appleProvider } from '../firebase';
@@ -49,6 +50,7 @@ function clearAppStorage() {
   for (const key of APP_STORAGE_KEYS) {
     localStorage.removeItem(key);
   }
+  forgetDailyLog();
 }
 
 /**

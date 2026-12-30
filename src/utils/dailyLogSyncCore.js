@@ -19,8 +19,9 @@
 // on load. This is the same contract as the mobile app's dailyLogStore flush.
 
 import { changedDates, overlayDates, refreshLocalFromRemote } from './dailyLogMerge.js';
+import { DAILY_LOG_KEY } from './dailyLogLocal.js';
 
-export const DAILY_LOG_KEY = 'sunday-daily-log';
+export { DAILY_LOG_KEY };
 export const PENDING_KEY = 'sunday-daily-log-pending';
 
 /** The server copy leaves out the per-ingredient nutrition breakdown (size). */
@@ -54,9 +55,10 @@ export function slimForServer(log) {
  * @param {string} [deps.pendingKey]  where its queue of unsaved dates lives
  * @param {(stored:any) => object} [deps.decode]  stored form → { date: value }
  * @param {(log:object) => any} [deps.encode]     and back
+ * @param {{read:() => object, write:(log:object, keepDates:string[]) => void}} [deps.local]  used in place of storage/logKey for the log
  * @param {(log:object) => any} [deps.toServer]   the form `save` is given
  */
-export function createDailyLogSync({ storage, load, save, notify = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, onError = () => {}, logKey = DAILY_LOG_KEY, pendingKey = PENDING_KEY, decode = v => v, encode = v => v, toServer = slimForServer }) {
+export function createDailyLogSync({ storage, load, save, notify = () => {}, setTimer = setTimeout, clearTimer = clearTimeout, onError = () => {}, logKey = DAILY_LOG_KEY, pendingKey = PENDING_KEY, decode = v => v, encode = v => v, toServer = slimForServer, local: localCopy = null }) {
   function readJson(key, fallback) {
     try {
       const raw = storage.getItem(key);
@@ -66,10 +68,12 @@ export function createDailyLogSync({ storage, load, save, notify = () => {}, set
     }
   }
   function readLocalLog() {
+    if (localCopy) return localCopy.read();
     const v = decode(readJson(logKey, {}));
     return v && typeof v === 'object' ? v : {};
   }
-  function writeLocalLog(log) {
+  function writeLocalLog(log, unsaved) {
+    if (localCopy) { localCopy.write(log, unsaved); return; }
     try { storage.setItem(logKey, JSON.stringify(encode(log))); } catch { /* quota: best-effort */ }
   }
   function pendingDates() {
@@ -103,8 +107,9 @@ export function createDailyLogSync({ storage, load, save, notify = () => {}, set
   function record(prevLog, nextLog, uid) {
     const dates = prevLog ? changedDates(prevLog, nextLog) : Object.keys(nextLog || {});
     if (dates.length === 0) return dates;
-    writeLocalLog(overlayDates(readLocalLog(), nextLog, dates));
-    writePending([...pendingDates(), ...dates]);
+    const unsaved = [...pendingDates(), ...dates];
+    writeLocalLog(overlayDates(readLocalLog(), nextLog, dates), unsaved);
+    writePending(unsaved);
     for (const d of dates) editVersion.set(d, ++versionCounter);
     // Deferred: callers run this inside a React state updater, where setting
     // another component's state is not allowed.
@@ -159,7 +164,7 @@ export function createDailyLogSync({ storage, load, save, notify = () => {}, set
           const local = readLocalLog();
           const refreshed = refreshLocalFromRemote(local, serverNow, still);
           if (changedDates(local, refreshed).length) {
-            writeLocalLog(refreshed);
+            writeLocalLog(refreshed, still);
             notify('firestore-sync');
           }
           notify('daily-log-synced');

@@ -3,11 +3,14 @@
 
 import { loadDailyLogForMerge, saveDailyLogToFirestore } from './firestoreSync';
 import { createDailyLogSync } from './dailyLogSyncCore.js';
+import { readDailyLog, writeDailyLog } from './dailyLogLocal.js';
+import { refreshLocalFromRemote } from './dailyLogMerge.js';
 
 export { DAILY_LOG_KEY } from './dailyLogSyncCore.js';
 
 const sync = createDailyLogSync({
   storage: typeof localStorage !== 'undefined' ? localStorage : { getItem: () => null, setItem() {}, removeItem() {} },
+  local: { read: readDailyLog, write: writeDailyLog },
   load: loadDailyLogForMerge,
   save: saveDailyLogToFirestore,
   notify: (name) => { try { window.dispatchEvent(new Event(name)); } catch { /* not in a browser */ } },
@@ -22,6 +25,12 @@ export function recordDailyLogEdit(prevLog, nextLog, user) {
 /** Push any dates still waiting to be saved. */
 export function flushDailyLog(uid) {
   return sync.flush(uid);
+}
+
+/** Bring a just-loaded server log into this browser's copy, keeping unsaved edits. */
+export function takeServerDailyLog(remote) {
+  const unsaved = sync.pendingDates();
+  writeDailyLog(refreshLocalFromRemote(readDailyLog(), remote, unsaved), unsaved);
 }
 
 /** Dates edited in this browser that no successful write has carried yet. */
