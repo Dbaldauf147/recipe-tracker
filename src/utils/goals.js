@@ -303,13 +303,13 @@ export const MIN_GROUP_WEEKS = 3;
 /** By how often a goal was met in the past ten weeks, at the percentages where
  *  the weekly email turns its figures green and amber. */
 const GROUPS = [
+  { key: 'weak', label: 'Weak', note: 'met in less than 50% of the past 10 weeks', has: r => r.pct < 50 },
+  { key: 'stable', label: 'Stable', note: 'met in 50–79% of the past 10 weeks', has: r => r.pct >= 50 && r.pct < 80 },
   { key: 'strong', label: 'Strong', note: 'met in at least 80% of the past 10 weeks', has: r => r.pct >= 80 },
-  { key: 'stable', label: 'Stable', note: 'met in 50–79%', has: r => r.pct >= 50 },
-  { key: 'weak', label: 'Weak', note: 'met in less than 50%', has: () => true },
 ];
 const TOO_NEW = { key: 'new', label: 'Too new to tell', note: `fewer than ${MIN_GROUP_WEEKS} finished weeks so far` };
 
-/** summarizeGoals' rows in groups, keeping their order. Empty groups are left out. */
+/** summarizeGoals' rows in groups, weakest group first, keeping their order inside. Empty groups are left out. */
 export function groupGoals(rows) {
   const groupOf = ({ tenWeeks }) => (!tenWeeks || tenWeeks.weeks < MIN_GROUP_WEEKS
     ? TOO_NEW : GROUPS.find(g => g.has(tenWeeks)));
