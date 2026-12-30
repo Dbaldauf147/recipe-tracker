@@ -311,7 +311,7 @@ async function buildEmail(uid, userData, todayKey, { force = false } = {}) {
   // arrive whole and need no widening; workouts are the one range query.
   // Without this the older weeks come back with no sessions in them, which
   // reads as a run of missed workout goals rather than as missing data.
-  // The 10-month column reaches further still, so take the earliest of all.
+  // The 12-month column reaches further still, so take the earliest of all.
   const trendStart = shiftKey(week.start, -7 * (TREND_WEEKS - 1));
   const monthWeeks = trendMonthWeeks(week);
   const monthStart = monthWeeks.length ? monthWeeks[monthWeeks.length - 1].start : week.start;

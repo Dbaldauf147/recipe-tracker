@@ -355,7 +355,7 @@ test('the goals table renders bars, values and a met count', () => {
   assert.match(html, /0 \/ 1<\/span> day</);
 });
 
-// ──────────────────────────────────────────── rolling met-rate (10 weeks)
+// ──────────────────────────────────────────── rolling met-rate (12 weeks)
 
 function weekBack(n) {
   let w = WEEK;
@@ -371,7 +371,7 @@ function weightsWeek(n, weightsDays) {
   }));
 }
 
-test('the rolling met-rate spans the reported week and the nine before it', () => {
+test('the rolling met-rate spans the reported week and the eleven before it', () => {
   // Weights goal is 3/week. Hit in the reported week and the two before it,
   // missed in the third — four weeks with anything logged in them at all.
   const workouts = [
@@ -386,7 +386,7 @@ test('the rolling met-rate spans the reported week and the nine before it', () =
 });
 
 test('weeks with nothing logged are dropped from the rate, not counted as misses', () => {
-  // Six of the ten weeks are blank. Counting them would report 3/10 = 30% for a
+  // Nine of the twelve weeks are blank. Counting them would report 3/12 = 25% for a
   // goal that was met every week it was actually tracked — and would score Rest
   // as met in each of them, since a week with no workouts is seven rest days.
   const workouts = [...weightsWeek(0, 3), ...weightsWeek(1, 3), ...weightsWeek(2, 3)];
@@ -416,7 +416,7 @@ test('the first ever week reports 1 of 1, not a percentage of nothing', () => {
 
 test('a user with no history at all gets no rate rather than 0%', () => {
   // Nothing logged anywhere means no week qualifies, so there is no denominator
-  // to divide by. A row of 0% would read as ten weeks of failure.
+  // to divide by. A row of 0% would read as twelve weeks of failure.
   const g = goalsFor({});
   assert.equal(g.trendWeeks, 0);
   assert.equal(goalNamed(g, 'Weights').trend, null);
@@ -427,15 +427,15 @@ test('the goals table carries the rolling met-rate column', () => {
   const stats = summarizeWeek({ ...emptyData(), workouts }, WEEK, { goalsConfig: GOALS_CONFIG });
   const prior = summarizeWeek(emptyData(), previousWeek(WEEK));
   const { html, text } = renderWeeklySummary({ stats, priorStats: prior });
-  assert.match(html, /10 wks/);
+  assert.match(html, /12 wks/);
   assert.match(html, />50%<\/span><br><span[^>]*>2\/4</);  // Weights: met 2 of 4 logged weeks
-  assert.match(html, /Percentages: weeks this goal was met out of the 4 logged weeks in the past 10 weeks/);
-  assert.match(text, /10wk 50% \(2\/4\)/);
+  assert.match(html, /Percentages: weeks this goal was met out of the 4 logged weeks in the past 12 weeks/);
+  assert.match(text, /12wk 50% \(2\/4\)/);
   assert.doesNotMatch(html, /NaN|undefined/);
   assert.doesNotMatch(text, /NaN|undefined/);
 });
 
-// ─────────────────────────────────────────── long-run met-rate (10 months)
+// ─────────────────────────────────────────── long-run met-rate (12 months)
 
 test('shiftMonthsKey moves whole months and clamps to the month end', () => {
   assert.equal(shiftMonthsKey('2026-08-01', -10), '2025-10-01');
@@ -443,46 +443,46 @@ test('shiftMonthsKey moves whole months and clamps to the month end', () => {
   assert.equal(shiftMonthsKey('2026-01-15', -2), '2025-11-15');
 });
 
-test('the 10-month window is the complete weeks starting inside it', () => {
-  // WEEK ends Sat Aug 1 2026, so the window opens Oct 2 2025. The first week
-  // starting on or after that is Sun Oct 5 2025: 43 weeks in all.
+test('the 12-month window is the complete weeks starting inside it', () => {
+  // WEEK ends Sat Aug 1 2026, so the window opens Aug 2 2025. The first week
+  // starting on or after that is Sun Aug 3 2025: 52 weeks in all.
   const weeks = trendMonthWeeks(WEEK);
-  assert.equal(TREND_MONTHS, 10);
-  assert.equal(weeks.length, 43);
+  assert.equal(TREND_MONTHS, 12);
+  assert.equal(weeks.length, 52);
   assert.equal(weeks[0].start, WEEK.start);
-  assert.equal(weeks[weeks.length - 1].start, '2025-10-05');
+  assert.equal(weeks[weeks.length - 1].start, '2025-08-03');
 });
 
-test('the 10-month rate reaches past the 10-week one', () => {
-  // Weights met this week and 20 weeks ago, missed 30 weeks ago; the 10-week
-  // column only sees this week, the 10-month one sees all three.
+test('the 12-month rate reaches past the 12-week one', () => {
+  // Weights met this week and 20 weeks ago, missed 30 weeks ago; the 12-week
+  // column only sees this week, the 12-month one sees all three.
   const workouts = [...weightsWeek(0, 3), ...weightsWeek(20, 3), ...weightsWeek(30, 1)];
   const g = goalsFor({ workouts });
   assert.deepEqual(goalNamed(g, 'Weights').trend, { met: 1, weeks: 1, pct: 100 });
   assert.deepEqual(goalNamed(g, 'Weights').trendMonths, { met: 2, weeks: 3, pct: 67 });
   assert.equal(g.trendMonthsWeeks, 3);
   assert.equal(g.trendMonthsSpan, TREND_MONTHS);
-  // A week outside the window (50 back) doesn't count at all.
-  const g2 = goalsFor({ workouts: [...workouts, ...weightsWeek(50, 3)] });
+  // A week outside the window (60 back) doesn't count at all.
+  const g2 = goalsFor({ workouts: [...workouts, ...weightsWeek(60, 3)] });
   assert.deepEqual(goalNamed(g2, 'Weights').trendMonths, { met: 2, weeks: 3, pct: 67 });
 });
 
-test('a user with no history gets no 10-month rate rather than 0%', () => {
+test('a user with no history gets no 12-month rate rather than 0%', () => {
   const g = goalsFor({});
   assert.equal(g.trendMonthsWeeks, 0);
   assert.equal(goalNamed(g, 'Weights').trendMonths, null);
 });
 
-test('the goals table carries the 10-month column after the 10-week one', () => {
+test('the goals table carries the 12-month column after the 12-week one', () => {
   const workouts = [...weightsWeek(0, 3), ...weightsWeek(20, 3), ...weightsWeek(30, 1)];
   const stats = summarizeWeek({ ...emptyData(), workouts }, WEEK, { goalsConfig: GOALS_CONFIG });
   const prior = summarizeWeek(emptyData(), previousWeek(WEEK));
   const { html, text } = renderWeeklySummary({ stats, priorStats: prior });
-  // Header order: … 10 wks, 10 mos, then Trend last.
-  assert.match(html, /10 wks<\/th><th[^>]*>10 mos<\/th><th[^>]*>Trend<\/th><\/tr>/);
-  assert.match(html, />67%<\/span><br><span[^>]*>2\/3<\/span><\/td><td[^>]*>/); // Weights 10-mo cell, Trend follows
-  assert.match(html, /out of the 3 logged weeks in the past 10 months/);
-  assert.match(text, /10mo 67% \(2\/3\)/);
+  // Header order: … 12 wks, 12 mos, then Trend last.
+  assert.match(html, /12 wks<\/th><th[^>]*>12 mos<\/th><th[^>]*>Trend<\/th><\/tr>/);
+  assert.match(html, />67%<\/span><br><span[^>]*>2\/3<\/span><\/td><td[^>]*>/); // Weights 12-mo cell, Trend follows
+  assert.match(html, /out of the 3 logged weeks in the past 12 months/);
+  assert.match(text, /12mo 67% \(2\/3\)/);
   assert.doesNotMatch(html, /NaN|undefined/);
   assert.doesNotMatch(text, /NaN|undefined/);
 });
@@ -503,9 +503,9 @@ test('week goals run least complete first, ties by how rarely they are hit', () 
   assert.deepEqual(g2.rows.map(r => r.label).slice(-2), ['Weights', 'Rest']);
 });
 
-test('each goal carries its last ten weeks, oldest first, with unlogged weeks null', () => {
+test('each goal carries its last twelve weeks, oldest first, with unlogged weeks null', () => {
   const g = goalsFor({ workouts: [...weightsWeek(0, 3), ...weightsWeek(1, 1), ...weightsWeek(3, 2)] });
-  assert.deepEqual(goalNamed(g, 'Weights').history, [null, null, null, null, null, null, 2, null, 1, 3]);
+  assert.deepEqual(goalNamed(g, 'Weights').history, [null, null, null, null, null, null, null, null, 2, null, 1, 3]);
 });
 
 test('the Trend column is a line per goal, with bars when images cannot be drawn', () => {
@@ -516,14 +516,14 @@ test('the Trend column is a line per goal, with bars when images cannot be drawn
   const email = renderWeeklySummary({ stats, priorStats: prior, rasterize: (svg, w) => { drawn.push({ svg, w }); return Buffer.from('png'); } });
   const sparks = drawn.filter(d => d.w === 64);
   assert.equal(sparks.length, stats.weekGoals.rows.length);
-  assert.match(email.html, /alt="Weights by week: –, –, –, –, –, –, 2, –, 1, 3"/);
+  assert.match(email.html, /alt="Weights by week: –, –, –, –, –, –, –, –, 2, –, 1, 3"/);
   assert.ok(sparks.every(d => !/NaN|undefined|Infinity/.test(d.svg)));
   for (const { cid } of email.attachments) assert.ok(email.html.includes(`cid:${cid}`));
 
   const plain = renderWeeklySummary({ stats, priorStats: prior });
   assert.match(plain.html, /<th[^>]*>Trend<\/th><\/tr><\/thead>/);
   assert.doesNotMatch(plain.html, /cid:|▲|▼|NaN|undefined/);
-  assert.match(plain.text, /······▆·▃█/);
+  assert.match(plain.text, /········▆·▃█/);
   assert.doesNotMatch(plain.text, /NaN|undefined/);
 });
 

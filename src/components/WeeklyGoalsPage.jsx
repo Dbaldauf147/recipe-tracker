@@ -1,5 +1,5 @@
 // The Goals page: every weekly goal in one table — this week's result, how often
-// each has been met over the past 10 weeks and 10 months, and the ten-week line.
+// each has been met over the past 12 weeks and 12 months, and the twelve-week line.
 // Click a goal to change it or see its weeks, months and days. The figures all come from utils/goals.js; the phone
 // app has the same page (GoalsScreen.tsx).
 //
@@ -64,7 +64,7 @@ function sleepByDay(...sources) {
   return out;
 }
 
-/** Ten weeks as a line with the goal dashed across it. A week with nothing
+/** Twelve weeks as a line with the goal dashed across it. A week with nothing
  *  logged is a gap, not a zero. Hover a point for its week. */
 function Sparkline({ row, weekStart }) {
   const { history, target, def } = row;
@@ -317,8 +317,8 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
                       {goalValueText(def, r.actual, r.target)}
                       <span className={`${styles.status} ${r.met ? styles.statusMet : ''}`}>{goalStatusText(r)}</span>
                     </td>
-                    <td className={styles.num} data-label={`${TREND_WEEKS} wks`}><Rate rate={r.tenWeeks} /></td>
-                    <td className={styles.num} data-label={`${TREND_MONTHS} mos`}><Rate rate={r.tenMonths} /></td>
+                    <td className={styles.num} data-label={`${TREND_WEEKS} wks`}><Rate rate={r.weekRate} /></td>
+                    <td className={styles.num} data-label={`${TREND_MONTHS} mos`}><Rate rate={r.monthRate} /></td>
                     <td className={`${styles.num} ${styles.trendCell}`}><Sparkline row={r} weekStart={weekStart} /></td>
                   </tr>
                   {isOpen && <tr className={styles.editorRow}><td colSpan={6}>{renderEditor(def, r)}</td></tr>}

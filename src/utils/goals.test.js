@@ -91,24 +91,24 @@ test('the rates skip empty weeks, and a running week does not count yet', () => 
   const yoga = [{ label: 'Yoga', category: 'yoga' }];
   const lift = [{ label: 'Legs', category: 'weights' }];
   const at = (weeksAgo) => isoDate(addDays(START, -7 * weeksAgo));
-  const workoutsByDate = new Map([[at(0), lift], [at(1), yoga], [at(2), lift], [at(12), yoga]]);
+  const workoutsByDate = new Map([[at(0), lift], [at(1), yoga], [at(2), lift], [at(15), yoga]]);
   const t = goalTargets({}, {});
   const done = row(summarizeGoals(START, data({ workoutsByDate }), t), 'yoga');
-  assert.deepEqual(done.tenWeeks, { met: 1, weeks: 3, pct: 33 });
-  assert.deepEqual(done.tenMonths, { met: 2, weeks: 4, pct: 50 });
-  assert.deepEqual(done.history, [null, null, null, null, null, null, null, 0, 1, 0]);
+  assert.deepEqual(done.weekRate, { met: 1, weeks: 3, pct: 33 });
+  assert.deepEqual(done.monthRate, { met: 2, weeks: 4, pct: 50 });
+  assert.deepEqual(done.history, [null, null, null, null, null, null, null, null, null, 0, 1, 0]);
   const live = row(summarizeGoals(START, data({ workoutsByDate, todayKey: WEEK[2] }), t), 'yoga');
-  assert.deepEqual(live.tenWeeks, { met: 1, weeks: 2, pct: 50 });
-  assert.equal(live.history.length, 10);
+  assert.deepEqual(live.weekRate, { met: 1, weeks: 2, pct: 50 });
+  assert.equal(live.history.length, 12);
   // Saturday itself is still running.
   assert.equal(summarizeGoals(START, data({ todayKey: WEEK[6] }), t).running, true);
 });
 
-test('ten months is about 43 weeks, all starting inside the window', () => {
+test('twelve months is about 52 weeks, all starting inside the window', () => {
   const weeks = monthWeeks(START);
   assert.equal(weeks[0][0], WEEK[0]);
-  assert.equal(weeks.length, 43);
-  assert.equal(weeks[42][0], '2026-03-01');
+  assert.equal(weeks.length, 52);
+  assert.equal(weeks[51][0], '2025-12-28');
 });
 
 test('least complete first; a goal of 0 is off, not met', () => {
@@ -135,7 +135,7 @@ test('a finished week reads the same here as in the weekly email', () => {
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const dailyLog = {};
   const workouts = [];
-  for (let i = 0; i < 330; i++) {
+  for (let i = 0; i < 400; i++) {
     const d = isoDate(addDays(START, 6 - i));
     if (i > 40 && i < 60) continue; // a gap: weeks both should leave out
     dailyLog[d] = { entries: ['breakfast', 'lunch', 'dinner'].filter(() => rnd() < 0.5)
@@ -146,7 +146,7 @@ test('a finished week reads the same here as in the weekly email', () => {
   const week = { start: WEEK[0], end: WEEK[6], days: WEEK };
   const email = { dailyLog, workouts };
   const now = emailGoals(email, week, config).rows;
-  const ten = summarizeGoalTrend(email, week, config).byLabel;
+  const recent = summarizeGoalTrend(email, week, config).byLabel;
   const months = summarizeGoalTrendMonths(email, week, config).byLabel;
   const page = summarizeGoals(START, data({
     dailyLog, workoutsByDate: buildWorkoutsByDate(workouts, {}), saunaDates: saunaDatesOf(workouts),
@@ -155,16 +155,16 @@ test('a finished week reads the same here as in the weekly email', () => {
   for (const e of now) {
     const r = page.rows.find(x => x.def.label === e.label);
     assert.deepEqual([r.actual, r.target, r.met], [e.actual, e.target, e.met], e.label);
-    const { met, weeks, actuals } = ten.get(e.label);
-    assert.deepEqual([r.tenWeeks.met, r.tenWeeks.weeks], [met, weeks], e.label);
+    const { met, weeks, actuals } = recent.get(e.label);
+    assert.deepEqual([r.weekRate.met, r.weekRate.weeks], [met, weeks], e.label);
     assert.deepEqual(r.history, [...actuals].reverse(), e.label);
     const m = months.get(e.label);
-    assert.deepEqual([r.tenMonths.met, r.tenMonths.weeks], [m.met, m.weeks], e.label);
+    assert.deepEqual([r.monthRate.met, r.monthRate.weeks], [m.met, m.weeks], e.label);
   }
 });
 
-test('groups go by the past ten weeks, and a few weeks is too new to tell', () => {
-  const r = (key, met, weeks) => ({ def: { key }, tenWeeks: weeks ? { met, weeks, pct: Math.round((met / weeks) * 100) } : null });
+test('groups go by the past twelve months, not the past weeks, and a few weeks is too new to tell', () => {
+  const r = (key, met, weeks) => ({ def: { key }, weekRate: { met: 0, weeks: 12, pct: 0 }, monthRate: weeks ? { met, weeks, pct: Math.round((met / weeks) * 100) } : null });
   const groups = groupGoals([r('a', 4, 10), r('b', 8, 10), r('c', 5, 10), r('d', 0, 2), r('e', 10, 10), r('f', 0, 0), r('g', 7, 10)]);
   assert.deepEqual(groups.map(g => [g.key, g.rows.map(x => x.def.key).join('')]),
     [['weak', 'a'], ['stable', 'cg'], ['strong', 'be'], ['new', 'df']]);

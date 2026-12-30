@@ -56,7 +56,7 @@
 .viewSwitch { display: inline-flex; border: 1px solid var(--color-border); border-radius: var(--radius-full); overflow: hidden; background: var(--color-surface); }
 .viewSwitch button { min-height: 36px; padding: 0 var(--space-4); border: none; background: none; color: var(--color-text-secondary); font-size: var(--font-size-sm); font-weight: 600; cursor: pointer; }
 .viewSwitch button[aria-pressed="true"] { background: var(--color-accent-light); color: var(--color-accent); }
-.weeks { display: grid; grid-template-columns: repeat(10, 1fr); gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.weeks { display: grid; grid-template-columns: repeat(12, 1fr); gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
 .weeks button { display: flex; flex-direction: column; align-items: center; width: 100%; min-height: 44px; padding: var(--space-1) 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--color-text); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
 .weeks button:hover { background: var(--color-accent-light); }
 .weeks button[aria-expanded="true"] { border-color: var(--color-accent); background: var(--color-accent-light); }
@@ -95,5 +95,5 @@
   .table td[data-label]::before { content: attr(data-label); display: block; font-size: var(--font-size-xs); color: var(--color-text-secondary); }
   .table td[data-label] .count { display: inline; margin-left: 0.4em; }
   .editorRow, .editorRow td { display: block; }
-  .weeks { grid-template-columns: repeat(5, 1fr); }
+  .weeks { grid-template-columns: repeat(6, 1fr); }
 }

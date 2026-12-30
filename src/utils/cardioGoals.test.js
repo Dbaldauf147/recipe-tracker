@@ -45,9 +45,9 @@ test('the cardio goals are rows like any other, and only when asked for', () => 
   const { rows } = summarizeGoals(start, data, targets);
   const long = rows.find(r => r.def.key === 'cardioLong');
   assert.equal(rows.length, 15);
-  assert.deepEqual([long.actual, long.target, long.met, long.tenWeeks.weeks], [50, 45, true, 1]);
+  assert.deepEqual([long.actual, long.target, long.met, long.weekRate.weeks], [50, 45, true, 1]);
   // A month is an average week: 50 minutes over December's one counted week.
-  assert.equal(goalPeriods(long.def, 'month', start, data)[9].value, 50);
+  assert.equal(goalPeriods(long.def, 'month', start, data)[11].value, 50);
 });
 
 test('changing one cardio goal keeps the other two', () => {
