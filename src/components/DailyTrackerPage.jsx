@@ -5633,9 +5633,8 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
   // `autoSuggested:true` entries across the run, then for each cook-day
   // (chronological), drop each recipe's servings into empty slots starting on
   // that day and carrying into the following week if need be — breakfast
-  // recipes fill breakfasts, lunch-dinner recipes fill lunches first, then
-  // dinners. On the cook day itself a lunch-dinner recipe takes whichever of
-  // the two is free. Manually-added entries and skipped slots are never touched.
+  // recipes fill breakfasts, lunch-dinner recipes fill each day's lunch, or its
+  // dinner when lunch is taken. Manually-added entries and skipped slots are never touched.
   // Idempotent: stable IDs let us no-op when nothing meaningfully changed.
   const lastRebuildKeyRef = useRef('');
   useEffect(() => {
@@ -5742,59 +5741,53 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
         }
         const nutrition = perServing ? scaleNutrition(perServing, 1) : {};
 
-        // Breakfast recipes only fill breakfasts. Lunch-dinner recipes take
-        // the cook day's free lunch, or its dinner when lunch is taken — you
-        // eat it the day you make it. The leftovers then go to lunches, and to
-        // dinners only if no lunch could take any. PrepDay's cookFill.ts has
-        // the same rule and must stay in step, entry ids included.
+        // Breakfast recipes only fill breakfasts. Anything else takes the next
+        // free lunch, or that day's dinner when lunch is taken, one serving a
+        // day from the cook day on. PrepDay's cookFill.ts has the same rule and
+        // must stay in step, entry ids included.
         const cookDaySkips = autoSkips[cookDay] || [];
         let placedTotal = 0;
-        const placeIntoSlot = (slot, from = startIdx, to = fillDays.length) => {
-          let placedHere = 0;
-          for (let i = from; i < to && placedTotal < servingsToPlace; i++) {
-            const d = fillDays[i];
-            if (!next[d]) next[d] = { entries: [] };
-            const dayData = next[d];
-            if (dayData.daySkipped) continue;
-            const skipped = dayData.skippedMeals || [];
-            if (skipped.includes(slot)) continue;
-            // Eating-out (not-tracked) slots are jumped over by the auto-spread.
-            if ((dayData.eatingOutMeals || []).includes(slot)) continue;
-            if ((dayData.entries || []).some(e => (e.mealSlot || 'snack') === slot)) continue;
-            // Honor user vacates: the user removed or moved an auto entry out
-            // of this exact (recipe, date, slot) — don't refill it.
-            if (cookDaySkips.some(s => s.recipeId === recipeId && s.date === d && s.slot === slot)) continue;
+        const placeOn = (i, slot) => {
+          const d = fillDays[i];
+          if (!next[d]) next[d] = { entries: [] };
+          const dayData = next[d];
+          if (dayData.daySkipped) return false;
+          if ((dayData.skippedMeals || []).includes(slot)) return false;
+          // Eating-out (not-tracked) slots are jumped over by the auto-spread.
+          if ((dayData.eatingOutMeals || []).includes(slot)) return false;
+          if ((dayData.entries || []).some(e => (e.mealSlot || 'snack') === slot)) return false;
+          // Honor user vacates: the user removed or moved an auto entry out
+          // of this exact (recipe, date, slot) — don't refill it.
+          if (cookDaySkips.some(s => s.recipeId === recipeId && s.date === d && s.slot === slot)) return false;
 
-            const stableId = `auto-${cookDay}-${recipeId}-${slot}-${ordinalCounter++}`;
-            dayData.entries = [...(dayData.entries || []), {
-              id: stableId,
-              type: 'recipe',
-              recipeId,
-              recipeName: recipe.title,
-              servings: 1,
-              customWeight: null,
-              mealSlot: slot,
-              timestamp: new Date().toISOString(),
-              nutrition,
-              autoSuggested: true,
-              cookDate: cookDay,
-            }];
-            placedHere++;
-            placedTotal++;
-          }
-          return placedHere;
+          const stableId = `auto-${cookDay}-${recipeId}-${slot}-${ordinalCounter++}`;
+          dayData.entries = [...(dayData.entries || []), {
+            id: stableId,
+            type: 'recipe',
+            recipeId,
+            recipeName: recipe.title,
+            servings: 1,
+            customWeight: null,
+            mealSlot: slot,
+            timestamp: new Date().toISOString(),
+            nutrition,
+            autoSuggested: true,
+            cookDate: cookDay,
+          }];
+          placedTotal++;
+          return true;
         };
 
-        if (category === 'breakfast') {
-          placeIntoSlot('breakfast');
-        } else {
-          let intoLunch = placeIntoSlot('lunch', startIdx, startIdx + 1);
+        for (let i = startIdx; i < fillDays.length && placedTotal < servingsToPlace; i++) {
+          if (category === 'breakfast') { placeOn(i, 'breakfast'); continue; }
+          if (placeOn(i, 'lunch')) continue;
+          const d = fillDays[i];
           // A lunch the user cleared this recipe out of isn't "taken": don't
           // answer the removal by putting the serving back at dinner.
-          const lunchCleared = cookDaySkips.some(s => s.recipeId === recipeId && s.date === cookDay && s.slot === 'lunch');
-          if (intoLunch === 0 && !lunchCleared) placeIntoSlot('dinner', startIdx, startIdx + 1);
-          intoLunch += placeIntoSlot('lunch', startIdx + 1);
-          if (intoLunch === 0) placeIntoSlot('dinner', startIdx + 1);
+          if (cookDaySkips.some(s => s.recipeId === recipeId && s.date === d && s.slot === 'lunch')) continue;
+          // Leftovers don't repeat a day whose lunch is already this recipe.
+          if (i > startIdx && (next[d]?.entries || []).some(e => e.mealSlot === 'lunch' && e.recipeId === recipeId)) continue;
+          placeOn(i, 'dinner');
         }
       }
     }
