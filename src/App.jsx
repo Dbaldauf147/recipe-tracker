@@ -54,6 +54,7 @@ import { RecipeSetupPage } from './components/RecipeSetupPage';
 import { ProfilePage } from './components/ProfilePage';
 import { WorkoutPage } from './components/WorkoutPage';
 import { WeekPlanPage } from './components/WeekPlanPage';
+import { WeeklyGoalsPage } from './components/WeeklyGoalsPage';
 import { HabitsPage } from './components/HabitsPage';
 import { WearablesPage } from './components/WearablesPage';
 import { BiomarkersPage } from './components/BiomarkersPage';
@@ -936,7 +937,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
   const ALL_NAV_ITEMS = [
     { label: 'Recipes', id: 'weekly-menu', icon: 'restaurant_menu' },
     ...(showNutrition ? [{ label: 'Nutrition', icon: 'clinical_notes', submenu: [
-      { label: 'Goals', action: 'nutrition-goals' },
+      { label: 'Nutrition Goals', action: 'nutrition-goals' },
       // Track Meals page hidden (its Daily Supplements panel moved to Week Plan).
       { label: 'Design a Meal', action: 'design-meal' },
       ...(showWeightTab ? [{ label: 'Weight', action: 'weight-tracker' }] : []),
@@ -944,6 +945,7 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
       ...(showRotateHealthy ? [{ label: 'Healthy Foods', action: 'key-ingredients' }] : []),
     ] }] : []),
     { label: 'Week Plan', action: 'week-plan', icon: 'calendar_month' },
+    { label: 'Goals', action: 'goals', icon: 'trophy' },
     { label: 'Shopping List', action: 'shopping', icon: 'shopping_cart' },
     { label: 'Eating Out', action: 'eating-out', icon: 'restaurant' },
     { label: 'Air Fryer', action: 'air-fryer', icon: 'local_fire_department' },
@@ -987,6 +989,8 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
       navigateTo('air-fryer');
     } else if (item.action === 'week-plan') {
       navigateTo('week-plan');
+    } else if (item.action === 'goals') {
+      navigateTo('goals');
     } else if (item.action === 'history') {
       navigateTo('history');
     } else if (item.action === 'key-ingredients') {
@@ -1456,6 +1460,8 @@ function AppContent({ user, logOut, isNewUser, restartOnboarding, showGoalsModal
             onOpenWorkout={() => navigateTo('workout')}
             onClose={goBack}
           />
+        ) : view === 'goals' ? (
+          <WeeklyGoalsPage user={user} onClose={goBack} />
         ) : view === 'habits' ? (
           <HabitsPage onBack={goBack} user={user} />
         ) : view === 'profile' ? (

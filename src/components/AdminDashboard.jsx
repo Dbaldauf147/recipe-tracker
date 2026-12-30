@@ -283,7 +283,7 @@ const WEB_PAGE_LABELS = {
   history: 'Meal History', wearables: 'Whoop & Oura', whoop: 'Whoop', oura: 'Oura', profile: 'Profile', 'account-settings': 'Account Settings',
   friends: 'Friends', admin: 'Admin', features: 'Features', 'design-meal': 'Design a Meal',
   'barcode-scanner': 'Barcode Scanner', 'seasonal-guide': 'Seasonal Guide', sources: 'Sources',
-  'week-plan': 'Week Plan',
+  'week-plan': 'Week Plan', goals: 'Goals',
 };
 const APP_SCREEN_LABELS = {
   menu: 'Shopping List', recipes: 'Recipes', tracker: 'Log Meals', ingredients: 'Scan',
