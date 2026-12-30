@@ -13,6 +13,7 @@ import { WORKOUT_CATS, DEFAULT_WORKOUT_GOALS, addDays, countSaunaDays, isoDate, 
 import { DEFAULT_SAUNA_GOAL, MAX_SAUNA_GOAL, normalizeSaunaGoal } from './saunaPlan.js';
 import { MAIN_MEALS, mealStatsForDays, mealsTrackedGoalOf } from './mealsTracked.js';
 import { produceAveragePerDay } from './produceServings.js';
+import { CARDIO_GOALS } from './cardioGoals.js';
 
 const days = { unit: ' days', unitOne: ' day' };
 
@@ -29,6 +30,13 @@ export const GOAL_DEFS = [
   { key: 'fruit', icon: '🍎', label: 'Fruit', per: 'Servings a day, averaged over the week', unit: ' servings/day', kind: 'min', step: 1, max: 20 },
   { key: 'proteinMeal', icon: '🍗', label: 'Protein per meal', per: 'Grams per breakfast, lunch and dinner, averaged over the week', unit: ' g', kind: 'min', step: 5, max: 100 },
   { key: 'fiberMeal', icon: '🌾', label: 'Fiber per meal', per: 'Grams per breakfast, lunch and dinner, averaged over the week', unit: ' g', kind: 'min', step: 1, max: 30 },
+  // Only shown when the page passes `data.cardioMinutes`. The website only: the
+  // phone app doesn't have these three.
+  ...CARDIO_GOALS.map(g => ({
+    key: g.goalKey, icon: g.icon, label: g.label, needs: 'cardioMinutes',
+    per: 'Minutes a week in this heart rate range, from your Oura workouts. Strength, yoga and stretching aren’t counted',
+    unit: ' min', kind: 'min', step: g.step, max: g.max,
+  })),
   { key: 'eatingOut', icon: '🍔', label: 'Eating out', per: 'The most meals out you want in a week', unit: ' meals', unitOne: ' meal', kind: 'max', step: 1, max: 21 },
 ];
 
@@ -36,6 +44,7 @@ export const GOAL_DEFS = [
  *  are shared with the Week Plan and the phone. */
 export const GOAL_FIELDS = [
   'workoutWeeklyGoals', 'saunaGoal', 'sleepGoalHours', 'fiberPerMealGoal', 'eatingOutWeeklyMax',
+  'cardioMinuteGoals',
 ];
 
 /** 7 hours is the usual minimum advised for adults. */
@@ -79,6 +88,7 @@ export function goalTargets(fields, nutritionGoals) {
     proteinMeal: saved(n.proteinPerMeal) ?? perMeal(n.protein) ?? DEFAULT_PROTEIN_PER_MEAL,
     fiberMeal: saved(fields?.fiberPerMealGoal) ?? perMeal(n.fiber) ?? DEFAULT_FIBER_PER_MEAL,
     eatingOut: saved(fields?.eatingOutWeeklyMax) ?? DEFAULT_EATING_OUT_MAX,
+    ...Object.fromEntries(CARDIO_GOALS.map(g => [g.goalKey, saved(fields?.cardioMinuteGoals?.[g.key]) ?? g.minutes])),
   };
 }
 
@@ -97,6 +107,15 @@ export function goalWrite(key, value, targets) {
     case 'sleep': return { store: 'user', field: 'sleepGoalHours', value };
     case 'fiberMeal': return { store: 'user', field: 'fiberPerMealGoal', value };
     case 'eatingOut': return { store: 'user', field: 'eatingOutWeeklyMax', value };
+    case 'cardioLong':
+    case 'cardioTempo':
+    case 'cardioIntervals': {
+      const next = { ...targets, [key]: value };
+      return {
+        store: 'user', field: 'cardioMinuteGoals',
+        value: Object.fromEntries(CARDIO_GOALS.map(g => [g.key, next[g.goalKey]])),
+      };
+    }
     case 'tracked': return { store: 'nutrition', field: 'dailyMealsTrackedPct', value };
     case 'veg': return { store: 'nutrition', field: 'vegServings', value };
     case 'fruit': return { store: 'nutrition', field: 'fruitServings', value };
@@ -148,6 +167,14 @@ function perMealAverages(week, dailyLog) {
   return { protein: avg(protein), fiber: avg(fiber) };
 }
 
+/** Minutes in each cardio range, null when the ring has nothing for these days. */
+function cardioTotals(week, cardioMinutes) {
+  const days = week.map(d => cardioMinutes?.[d]).filter(Boolean);
+  return Object.fromEntries(CARDIO_GOALS.map(({ goalKey }) => [
+    goalKey, days.length ? days.reduce((sum, d) => sum + d[goalKey], 0) : null,
+  ]));
+}
+
 /** Each goal's figure for one Sun→Sat week; null = nothing recorded to judge. */
 export function weekActuals(week, data) {
   const meals = mealStatsForDays(week, data.dailyLog);
@@ -155,6 +182,7 @@ export function weekActuals(week, data) {
   const perMealAvg = perMealAverages(week, data.dailyLog);
   return {
     ...tallyWorkouts(week, data.workoutsByDate, data.todayKey),
+    ...cardioTotals(week, data.cardioMinutes),
     sauna: countSaunaDays(week, data.saunaDates),
     tracked: meals.pct,
     veg: produce.veg,
@@ -243,7 +271,8 @@ export function summarizeGoals(weekStart, data, targets) {
   const tenMonths = monthWeeks(lastDone);
   const trend = weeksBack(start, TREND_WEEKS).reverse();
   const now = weekActuals(week, data);
-  const rows = GOAL_DEFS.filter(d => isGoalOn(d, targets[d.key])).map(def => {
+  const defs = GOAL_DEFS.filter(d => !d.needs || data[d.needs]);
+  const rows = defs.filter(d => isGoalOn(d, targets[d.key])).map(def => {
     const target = targets[def.key];
     const actual = now[def.key];
     const good = isMet(def, actual, target);
@@ -263,7 +292,7 @@ export function summarizeGoals(weekStart, data, targets) {
   return {
     rows, running,
     met: rows.filter(r => r.met).length,
-    off: GOAL_DEFS.filter(d => !isGoalOn(d, targets[d.key])),
+    off: defs.filter(d => !isGoalOn(d, targets[d.key])),
   };
 }
 

@@ -1,7 +1,7 @@
 // One goal's past ten weeks or months. Click one for its days.
 import { useMemo, useState } from 'react';
 import { goalStatusText, goalValueText, isMet } from '../utils/goals';
-import { goalDays, goalPeriods, isDayCount } from '../utils/goalPeriods';
+import { addsUp, goalDays, goalPeriods, isDayCount } from '../utils/goalPeriods';
 import { parseDate } from '../utils/weekGoals';
 import styles from './WeeklyGoalsPage.module.css';
 
@@ -32,7 +32,7 @@ export function GoalHistory({ def, target, weekStart, data }) {
   const open = periods.find(p => p.key === openKey);
   const days = useMemo(() => (open ? goalDays(def, open.dates, target, data) : []), [def, open, target, data]);
   const pct = def.unit === '%' ? '%' : '';
-  const perWeek = view === 'month' && (isDayCount(def) || def.kind === 'max');
+  const perWeek = view === 'month' && addsUp(def);
 
   const periodName = p => (view === 'month'
     ? fmt(p.key, { month: 'long', year: 'numeric' })

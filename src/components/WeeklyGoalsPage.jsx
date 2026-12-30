@@ -11,13 +11,16 @@ import { loadFields, saveField } from '../utils/firestoreSync';
 import { loadWorkoutsMirror, subscribeWorkouts } from '../utils/workoutsSync';
 import { cachedWhoopDaily } from '../utils/whoopDaily';
 import { loadWhoopHistory } from '../utils/whoopHistory';
-import { loadOuraHistory } from '../utils/ouraClient';
+import { fetchOuraRecent, loadOuraHistory, loadOuraWorkouts } from '../utils/ouraClient';
 import { addDays, buildWorkoutsByDate, isoDate, saunaDatesOf, sundayOf } from '../utils/weekGoals';
 import {
   GOAL_DEFS, GOAL_FIELDS, TREND_MONTHS, TREND_WEEKS,
   goalStatusText, goalTargets, goalValueText, goalWrite, summarizeGoals,
 } from '../utils/goals';
-import { CardioGoals } from './CardioGoals';
+import { CARDIO_GOALS, cardioMinutesByDay, cardioRange } from '../utils/cardioGoals';
+import { mergeOuraWorkouts } from '../utils/ouraLinks';
+import { useMaxHeartRate } from '../hooks/useMaxHeartRate';
+import { CardioGoalInfo } from './CardioGoalInfo';
 import { GoalHistory } from './GoalHistory';
 import styles from './WeeklyGoalsPage.module.css';
 
@@ -112,6 +115,8 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
   const [load, setLoad] = useState(uid ? 'loading' : 'ready');
   const [saveFailed, setSaveFailed] = useState(false);
   const [wearableSleep, setWearableSleep] = useState(() => sleepByDay(cachedWhoopDaily()));
+  const [ring, setRing] = useState({ days: [], workouts: [] });
+  const maxHr = useMaxHeartRate(user);
   const [openKey, setOpenKey] = useState(null);
 
   useEffect(() => {
@@ -141,6 +146,30 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
     });
     return () => { cancelled = true; };
   }, [uid]);
+
+  // Cardio minutes: what's stored, then the last few days straight from Oura so
+  // today's workout is in.
+  useEffect(() => {
+    if (!uid || !showCardio) return undefined;
+    let cancelled = false;
+    (async () => {
+      const [daily, workouts] = await Promise.all([loadOuraHistory(uid), loadOuraWorkouts(uid)]);
+      const days = Object.keys(daily);
+      if (cancelled || !days.length) return;
+      setRing({ days, workouts });
+      const recent = await fetchOuraRecent(user, 3, { heartRate: true });
+      if (cancelled || !recent.connected) return;
+      setRing({
+        days: [...new Set([...days, ...Object.keys(recent.daily || {})])],
+        workouts: mergeOuraWorkouts(workouts, recent.workouts),
+      });
+    })().catch(err => console.warn('Oura workouts unavailable:', err.message));
+    return () => { cancelled = true; };
+  }, [uid, user, showCardio]);
+  const cardioMinutes = useMemo(
+    () => (showCardio ? cardioMinutesByDay(ring.workouts, ring.days, maxHr.value) : undefined),
+    [showCardio, ring, maxHr.value],
+  );
 
   const targets = useMemo(() => goalTargets(fields, local.nutritionGoals), [fields, local.nutritionGoals]);
   // Quick clicks on + each build on the last, before a re-render.
@@ -181,9 +210,10 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
       workoutsByDate: buildWorkoutsByDate(workouts, fields.workoutTypeCategories, stretchNames),
       saunaDates: saunaDatesOf(workouts),
       wearableSleep,
+      cardioMinutes,
       todayKey,
     };
-  }, [local, workouts, fields.stretchRoutines, fields.workoutTypeCategories, wearableSleep, todayKey]);
+  }, [local, workouts, fields.stretchRoutines, fields.workoutTypeCategories, wearableSleep, cardioMinutes, todayKey]);
   const summary = useMemo(() => summarizeGoals(weekStart, data, targets), [weekStart, data, targets]);
 
   const isThisWeek = isoDate(weekStart) === isoDate(sundayOf(new Date()));
@@ -211,6 +241,7 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
             ? 'Your saved goals haven’t loaded yet, so this can’t be changed right now.'
             : `Saves as you go.${def.kind === 'min' ? ' Set it to 0 to turn it off.' : ''}`}
         </p>
+        <CardioGoalInfo goalKey={def.key} maxHr={maxHr} />
         {row && <GoalHistory def={def} target={target} weekStart={weekStart} data={data} />}
       </div>
     );
@@ -258,6 +289,7 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
                     <button type="button" className={styles.goalBtn} aria-expanded={isOpen} title={`${def.label}: change the goal or see past results`}>
                       <span aria-hidden="true">{def.icon}</span> {def.label}
                     </button>
+                    {def.needs === 'cardioMinutes' && <span className={styles.count}>{cardioRange(CARDIO_GOALS.find(g => g.goalKey === def.key), maxHr.value)}</span>}
                   </td>
                   <td className={styles.barCell}>
                     <div className={styles.track}><div className={`${styles.fill} ${color}`} style={{ width: `${width}%` }} /></div>
@@ -294,8 +326,6 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
         and {TREND_MONTHS} months, judged against today’s goal and leaving out weeks with nothing logged for it. The
         line is the past {TREND_WEEKS} weeks; the dashes are the goal.
       </p>
-
-      {showCardio && <CardioGoals user={user} />}
     </div>
   );
 }
