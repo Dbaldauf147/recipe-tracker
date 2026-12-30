@@ -183,7 +183,7 @@ export const TREND_MONTHS = 10;
 
 /** A week with nothing recorded is left out of the rates rather than counted as
  *  a miss — it would also score seven rest days. */
-function weekHasActivity(week, data) {
+export function weekHasActivity(week, data) {
   return week.some(d => {
     const day = data.dailyLog[d];
     return !!day?.daySkipped
