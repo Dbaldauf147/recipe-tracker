@@ -525,6 +525,14 @@ export async function loadField(uid, field) {
   }
 }
 
+/** Several user-doc fields in one read. Unlike loadField it throws when the read
+ *  fails, for callers that mustn't mistake that for "nothing saved". */
+export async function loadFields(uid, fields) {
+  const snap = await getDoc(doc(db, 'users', uid));
+  const data = snap.exists() ? snap.data() : {};
+  return Object.fromEntries(fields.map(f => [f, data[f]]));
+}
+
 // ── Workout v2: per-day subcollection ───────────────────────────────────
 // Storage: users/{uid}/workouts/{id} → one doc per workout. Mirrors the
 // mobile app's schema in PrepDay/src/services/firestoreSync.ts so the same

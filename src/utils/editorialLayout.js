@@ -54,7 +54,7 @@ const SUB_ICONS = {
 const GROUPS = [
   { key: 'eat', label: 'Eat', members: ['weekly-menu', 'design-meal', 'key-ingredients', 'air-fryer'] },
   { key: 'plan', label: 'Plan', members: ['week-plan', 'shopping', 'eating-out'] },
-  { key: 'track', label: 'Track', members: ['nutrition-goals', 'weight-tracker', 'biomarkers', 'daily-tracker', 'workout', 'habits'] },
+  { key: 'track', label: 'Track', members: ['goals', 'nutrition-goals', 'weight-tracker', 'biomarkers', 'daily-tracker', 'workout', 'habits'] },
 ];
 
 const navKey = item => item.action || item.id;

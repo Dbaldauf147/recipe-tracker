@@ -1,0 +1,295 @@
+// The Goals page: every weekly goal, how this week is going, and how often each
+// one has been hit.
+//
+// The first eight rows (workouts, rest, sauna, meals tracked, veg, fruit) and
+// both "how often" columns are the weekly summary email's WEEK GOALS table —
+// see summarizeGoals / summarizeGoalTrend in lib/weeklySummary.js.
+// Keep the two in step: for a finished week this page and the email must agree.
+// Sleep, protein per meal, fiber per meal and eating out aren't in the email.
+//
+// MIRRORED with the phone app's src/utils/goals.ts (PrepDay repo). Pure, so
+// `npm test` can load it: no Firebase, no CSS modules.
+import { WORKOUT_CATS, DEFAULT_WORKOUT_GOALS, addDays, countSaunaDays, isoDate, normalizeWorkoutGoals, parseDate, sundayOf, tallyWorkouts, weekDates, } from './weekGoals.js';
+import { DEFAULT_SAUNA_GOAL, MAX_SAUNA_GOAL, normalizeSaunaGoal } from './saunaPlan.js';
+import { MAIN_MEALS, mealStatsForDays, mealsTrackedGoalOf } from './mealsTracked.js';
+import { produceAveragePerDay } from './produceServings.js';
+
+const days = { unit: ' days', unitOne: ' day' };
+
+export const GOAL_DEFS = [
+  { key: 'sleep', icon: '🛌', label: 'Sleep', per: 'Hours asleep a night, averaged over the week', unit: ' h/night', kind: 'min', step: 0.5, max: 12 },
+  ...WORKOUT_CATS.map((c) => ({
+    key: c.key, icon: c.icon, label: c.label,
+    per: c.key === 'rest' ? 'Days a week with no workout' : `Days a week with a ${c.label.toLowerCase()} workout`,
+    ...days, kind: 'min', step: 1, max: 7,
+  })),
+  { key: 'sauna', icon: '🧖', label: 'Sauna', per: 'Days a week with a sauna', ...days, kind: 'min', step: 1, max: MAX_SAUNA_GOAL },
+  { key: 'tracked', icon: '🍽️', label: 'Meals tracked', per: 'Share of the week’s main meals tracked', unit: '%', kind: 'min', step: 5, max: 100 },
+  { key: 'veg', icon: '🥦', label: 'Veg', per: 'Servings a day, averaged over the week', unit: ' servings/day', kind: 'min', step: 1, max: 20 },
+  { key: 'fruit', icon: '🍎', label: 'Fruit', per: 'Servings a day, averaged over the week', unit: ' servings/day', kind: 'min', step: 1, max: 20 },
+  { key: 'proteinMeal', icon: '🍗', label: 'Protein per meal', per: 'Grams per breakfast, lunch and dinner, averaged over the week', unit: ' g', kind: 'min', step: 5, max: 100 },
+  { key: 'fiberMeal', icon: '🌾', label: 'Fiber per meal', per: 'Grams per breakfast, lunch and dinner, averaged over the week', unit: ' g', kind: 'min', step: 1, max: 30 },
+  { key: 'eatingOut', icon: '🍔', label: 'Eating out', per: 'The most meals out you want in a week', unit: ' meals', unitOne: ' meal', kind: 'max', step: 1, max: 21 },
+];
+
+/** User-doc fields the targets live in, besides `nutritionGoals`. The first two
+ *  are shared with the Week Plan and the phone. */
+export const GOAL_FIELDS = [
+  'workoutWeeklyGoals', 'saunaGoal', 'sleepGoalHours', 'fiberPerMealGoal', 'eatingOutWeeklyMax',
+];
+
+/** 7 hours is the usual minimum advised for adults. */
+export const DEFAULT_SLEEP_HOURS = 7;
+
+export const DEFAULT_EATING_OUT_MAX = 3;
+
+const DEFAULT_PROTEIN_PER_MEAL = 30;
+
+const DEFAULT_FIBER_PER_MEAL = 9;
+
+/** A saved number ≥ 0, or null when there isn't one (0 is a real answer). */
+function saved(v) {
+  if (v == null || v === '')
+    return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+const round1 = (n) => Math.round(n * 10) / 10;
+
+/** A daily goal split over the three main meals — what the weekly email's
+ *  per-meal charts fall back to as well. */
+function perMeal(daily) {
+  const n = saved(daily);
+  return n ? Math.round(n / MAIN_MEALS.length) : null;
+}
+
+export function goalTargets(fields, nutritionGoals) {
+  const n = nutritionGoals || {};
+  const workout = normalizeWorkoutGoals({
+    ...DEFAULT_WORKOUT_GOALS, ...(fields?.workoutWeeklyGoals || {}),
+  });
+  return {
+    ...workout,
+    sauna: fields?.saunaGoal == null ? DEFAULT_SAUNA_GOAL : normalizeSaunaGoal(fields.saunaGoal),
+    tracked: mealsTrackedGoalOf(n),
+    veg: round1(saved(n.vegServings) ?? 5),
+    fruit: round1(saved(n.fruitServings) ?? 2),
+    sleep: saved(fields?.sleepGoalHours) ?? DEFAULT_SLEEP_HOURS,
+    proteinMeal: saved(n.proteinPerMeal) ?? perMeal(n.protein) ?? DEFAULT_PROTEIN_PER_MEAL,
+    fiberMeal: saved(fields?.fiberPerMealGoal) ?? perMeal(n.fiber) ?? DEFAULT_FIBER_PER_MEAL,
+    eatingOut: saved(fields?.eatingOutWeeklyMax) ?? DEFAULT_EATING_OUT_MAX,
+  };
+}
+
+/** Where a changed target is saved, and the whole value to write there. */
+export function goalWrite(key, value, targets) {
+  switch (key) {
+    case 'weights':
+    case 'cardio':
+    case 'yoga':
+    case 'rest':
+      return {
+        store: 'user', field: 'workoutWeeklyGoals',
+        value: normalizeWorkoutGoals({ ...targets, [key]: value }),
+      };
+    case 'sauna': return { store: 'user', field: 'saunaGoal', value: normalizeSaunaGoal(value) };
+    case 'sleep': return { store: 'user', field: 'sleepGoalHours', value };
+    case 'fiberMeal': return { store: 'user', field: 'fiberPerMealGoal', value };
+    case 'eatingOut': return { store: 'user', field: 'eatingOutWeeklyMax', value };
+    case 'tracked': return { store: 'nutrition', field: 'dailyMealsTrackedPct', value };
+    case 'veg': return { store: 'nutrition', field: 'vegServings', value };
+    case 'fruit': return { store: 'nutrition', field: 'fruitServings', value };
+    case 'proteinMeal': return { store: 'nutrition', field: 'proteinPerMeal', value };
+  }
+}
+
+/** Average hours over the nights that have a reading. Apple Health writes 0 for
+ *  a night it knows nothing about, so 0 is missing, not a sleepless night. */
+function sleepAverage(week, data) {
+  const nights = [];
+  for (const d of week) {
+    const own = Number(data.dailyLog[d]?.sleep);
+    const hours = own > 0 ? own : Number(data.wearableSleep?.[d]);
+    if (hours > 0)
+      nights.push(hours);
+  }
+  return nights.length ? round1(nights.reduce((a, b) => a + b, 0) / nights.length) : null;
+}
+
+/** Average protein and fiber per main meal. Two lunch items make one lunch, and
+ *  snacks are left out. A meal with no protein figure is 0 g; one with no fiber
+ *  figure is unknown and left out, because estimates often don't carry fiber. */
+function perMealAverages(week, dailyLog) {
+  const protein = [];
+  const fiber = [];
+  for (const d of week) {
+    const day = dailyLog[d];
+    if (!day || day.daySkipped)
+      continue;
+    const slots = new Map();
+    for (const e of Array.isArray(day.entries) ? day.entries : []) {
+      if (!e?.nutrition || !MAIN_MEALS.includes(e.mealSlot))
+        continue;
+      const row = slots.get(e.mealSlot) || { protein: 0, fiber: null };
+      row.protein += Number(e.nutrition.protein) || 0;
+      const f = saved(e.nutrition.fiber);
+      if (f != null)
+        row.fiber = (row.fiber || 0) + f;
+      slots.set(e.mealSlot, row);
+    }
+    for (const m of slots.values()) {
+      protein.push(m.protein);
+      if (m.fiber != null)
+        fiber.push(m.fiber);
+    }
+  }
+  const avg = (xs) => (xs.length ? round1(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
+  return { protein: avg(protein), fiber: avg(fiber) };
+}
+
+/** Each goal's figure for one Sun→Sat week; null = nothing recorded to judge. */
+export function weekActuals(week, data) {
+  const meals = mealStatsForDays(week, data.dailyLog);
+  const produce = produceAveragePerDay(week, data.dailyLog, data.todayKey);
+  const perMealAvg = perMealAverages(week, data.dailyLog);
+  return {
+    ...tallyWorkouts(week, data.workoutsByDate, data.todayKey),
+    sauna: countSaunaDays(week, data.saunaDates),
+    tracked: meals.pct,
+    veg: produce.veg,
+    fruit: produce.fruit,
+    sleep: sleepAverage(week, data),
+    proteinMeal: perMealAvg.protein,
+    fiberMeal: perMealAvg.fiber,
+    // With no meals recorded at all, "0 meals out" would be a win nobody earned.
+    eatingOut: meals.pct > 0 || meals.ateOut > 0 ? meals.ateOut : null,
+  };
+}
+
+export function isMet(def, actual, target) {
+  if (actual == null)
+    return false;
+  return def.kind === 'max' ? actual <= target : actual >= target;
+}
+
+/** A target of 0 switches a goal off — except a limit, where 0 means none. */
+export const isGoalOn = (def, target) => def.kind === 'max' || target > 0;
+
+// ── Weeks ──────────────────────────────────────────────────────────────────
+export const TREND_WEEKS = 10;
+
+export const TREND_MONTHS = 10;
+
+/** A week with nothing recorded is left out of the rates rather than counted as
+ *  a miss — it would also score seven rest days. */
+function weekHasActivity(week, data) {
+  return week.some(d => {
+    const day = data.dailyLog[d];
+    return !!day?.daySkipped
+      || ['entries', 'skippedMeals', 'eatingOutMeals'].some(f => Array.isArray(day?.[f]) && day[f].length > 0)
+      || data.workoutsByDate.has(d) || data.saunaDates.has(d) || data.weighInDates.has(d);
+  });
+}
+
+/** `n` weeks ending with the one starting `start`, newest first. */
+function weeksBack(start, n) {
+  return Array.from({ length: n }, (_, i) => weekDates(addDays(start, -7 * i)));
+}
+
+/** Weeks that START inside the ten months ending with this week, newest first
+ *  (about 43). */
+export function monthWeeks(start, months = TREND_MONTHS) {
+  const end = addDays(start, 6);
+  const lastDay = new Date(end.getFullYear(), end.getMonth() - months + 1, 0).getDate();
+  const cutoff = isoDate(new Date(end.getFullYear(), end.getMonth() - months, Math.min(end.getDate(), lastDay) + 1));
+  return weeksBack(start, Math.ceil((months * 31) / 7) + 1).filter(w => w[0] >= cutoff);
+}
+
+function goalPct(def, actual, target) {
+  if (actual == null)
+    return 0;
+  if (def.kind === 'max')
+    return actual <= target ? 100 : Math.round((target / actual) * 100);
+  return Math.max(0, Math.min(100, Math.round((actual / target) * 100)));
+}
+
+/**
+ * Every goal for the week starting `weekStart`, least complete first.
+ *
+ * Every week is judged against today's targets; no history of old ones is kept.
+ * The rates count finished weeks only, so while this week is running they end
+ * with last week.
+ */
+export function summarizeGoals(weekStart, data, targets) {
+  const start = sundayOf(weekStart);
+  const week = weekDates(start);
+  const running = week[6] >= data.todayKey;
+  const lastDone = running ? addDays(start, -7) : start;
+  const cache = new Map();
+  const actualsOf = (w) => {
+    if (!cache.has(w[0]))
+      cache.set(w[0], weekHasActivity(w, data) ? weekActuals(w, data) : null);
+    return cache.get(w[0]);
+  };
+  const rate = (def, weeks) => {
+    const got = weeks.map(w => actualsOf(w)?.[def.key]).filter((v) => v != null);
+    if (!got.length)
+      return null;
+    const met = got.filter(v => isMet(def, v, targets[def.key])).length;
+    return { met, weeks: got.length, pct: Math.round((met / got.length) * 100) };
+  };
+  const tenWeeks = weeksBack(lastDone, TREND_WEEKS);
+  const tenMonths = monthWeeks(lastDone);
+  const trend = weeksBack(start, TREND_WEEKS).reverse();
+  const now = weekActuals(week, data);
+  const rows = GOAL_DEFS.filter(d => isGoalOn(d, targets[d.key])).map(def => {
+    const target = targets[def.key];
+    const actual = now[def.key];
+    const good = isMet(def, actual, target);
+    const onTrack = good && running && def.kind === 'max';
+    return {
+      def, target, actual, onTrack,
+      met: good && !onTrack,
+      pct: goalPct(def, actual, target),
+      tenWeeks: rate(def, tenWeeks),
+      tenMonths: rate(def, tenMonths),
+      history: trend.map(w => actualsOf(w)?.[def.key] ?? null),
+    };
+  });
+  const order = (r) => (r ? r.pct : 101);
+  rows.sort((a, b) => a.pct - b.pct
+    || order(a.tenWeeks) - order(b.tenWeeks) || order(a.tenMonths) - order(b.tenMonths));
+  return {
+    rows, running,
+    met: rows.filter(r => r.met).length,
+    off: GOAL_DEFS.filter(d => !isGoalOn(d, targets[d.key])),
+  };
+}
+
+// ── Words ──────────────────────────────────────────────────────────────────
+const num = (n) => String(round1(n));
+
+/** "2 / 3 days", "57% / 50%", "— / 7 h/night". */
+export function goalValueText(def, actual, target) {
+  const pct = def.unit === '%' ? '%' : '';
+  const got = actual == null ? '—' : `${num(actual)}${pct}`;
+  const suffix = target === 1 && def.unitOne ? def.unitOne : def.unit;
+  return `${got} / ${num(target)}${pct}${suffix === '%' ? '' : suffix}${def.kind === 'max' ? ' max' : ''}`;
+}
+
+export function goalStatusText(r) {
+  if (r.met)
+    return '✓ met';
+  if (r.onTrack)
+    return 'on track';
+  if (r.actual == null)
+    return 'nothing logged';
+  const pct = r.def.unit === '%' ? '%' : '';
+  return r.def.kind === 'max'
+    ? `${num(r.actual - r.target)}${pct} over`
+    : `${num(r.target - r.actual)}${pct} to go`;
+}
+
+/** The week's start as a Date, from any day key in it. */
+export const weekStartOf = (dateKey) => sundayOf(parseDate(dateKey));

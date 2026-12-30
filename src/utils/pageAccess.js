@@ -38,6 +38,7 @@ const CACHE_KEY = 'sunday-page-access';
  */
 export const TOGGLEABLE_PAGES = [
   { key: 'week-plan', label: 'Week Plan' },
+  { key: 'goals', label: 'Goals' },
   { key: 'shopping', label: 'Shopping List' },
   { key: 'eating-out', label: 'Eating Out' },
   { key: 'air-fryer', label: 'Air Fryer' },

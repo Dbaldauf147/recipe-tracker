@@ -16,13 +16,16 @@ import {
   DEFAULT_SAUNA_GOAL, MAX_SAUNA_GOAL, normalizeSaunaGoal, normalizeSaunaOverrides,
   pruneSaunaOverrides, resolveSaunaDates, spreadIndices,
 } from '../utils/saunaPlan';
-import { isStretchWorkout } from '../utils/stretchRoutine';
 import { subscribeWorkouts, writeWorkoutsMirror } from '../utils/workoutsSync';
 import { typesInRotation, normalizeTypePaused } from '../utils/workoutTypeRotation';
 import { MAIN_MEALS, mealStatsForDay, mealStatsForDays, mealsTrackedGoalOf } from '../utils/mealsTracked';
 import { produceForDay, produceAveragePerDay } from '../utils/produceServings';
 import { isTravelDay } from '../utils/dayMarks';
 import { mappableEvents, shouldOfferMap, HOLIDAY_SOURCE, normalizeSeenWeeks, withSeenWeek, MAP_MEAL_SLOTS } from '../utils/weekEventMapping';
+import {
+  WORKOUT_CATS, DEFAULT_WORKOUT_GOALS, normalizeWorkoutGoals, isoDate, addDays, sundayOf,
+  parseDate, tallyWorkouts, countSaunaDays, buildWorkoutsByDate,
+} from '../utils/weekGoals';
 import styles from './WeekPlanPage.module.css';
 
 const SLOTS = [
@@ -37,15 +40,7 @@ const DAY_LABELS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Sat
 const RALLY_COLOR = '#4f46e5';
 const VOTE_COLOR = '#16a34a';
 
-// Workout categories mirror the Workout page calendar view (CAL_CATS).
-const WORKOUT_CATS = [
-  { key: 'weights', icon: '🏋️', label: 'Weights' },
-  { key: 'cardio', icon: '🏃', label: 'Cardio' },
-  { key: 'yoga', icon: '🧘', label: 'Yoga' },
-  { key: 'rest', icon: '😴', label: 'Rest' },
-];
 const WORKOUT_CAT_META = Object.fromEntries(WORKOUT_CATS.map(c => [c.key, c]));
-const DEFAULT_WORKOUT_GOALS = { weights: 3, cardio: 1, yoga: 1, rest: 2 };
 // The trainable categories — everything in WORKOUT_CATS except rest. These are
 // what the day suggester fills against; rest is the leftover, not a thing you do.
 const WORKOUT_KIND_KEYS = ['weights', 'cardio', 'yoga'];
@@ -85,29 +80,6 @@ function fmtServings(n) {
 // The produce tallies live in utils/produceServings.js for the same reason: one
 // definition, importable by a test that can't load a component full of CSS
 // modules and Firebase.
-
-/** Days with each workout category; rest = workout-free days up to today. */
-function tallyWorkouts(days, workoutsByDate, todayKey) {
-  const out = { weights: 0, cardio: 0, yoga: 0, rest: 0 };
-  for (const date of days) {
-    const items = workoutsByDate.get(date);
-    if (items && items.length) {
-      const cats = new Set(items.map(it => it.category));
-      if (cats.has('weights')) out.weights += 1;
-      if (cats.has('cardio')) out.cardio += 1;
-      if (cats.has('yoga')) out.yoga += 1;
-    } else if (date <= todayKey) {
-      out.rest += 1;
-    }
-  }
-  return out;
-}
-
-function countSaunaDays(days, saunaDates) {
-  let n = 0;
-  for (const d of days) if (saunaDates.has(d)) n += 1;
-  return n;
-}
 
 // mealStatsForDay / mealStatsForDays / the goal live in utils/mealsTracked.js.
 // The habit-automation engine evaluates the "meals tracked ≥ goal" trigger from
@@ -312,17 +284,6 @@ function loadWorkoutGoals() {
     if (r && typeof r === 'object') return { ...DEFAULT_WORKOUT_GOALS, ...r };
   } catch { /* ignore */ }
   return DEFAULT_WORKOUT_GOALS;
-}
-
-// Goals drive the day suggestions now, so a junk value can't be waved through:
-// coerce to whole days in 0..7 and fall back to the default per category.
-function normalizeWorkoutGoals(goals) {
-  const out = { ...DEFAULT_WORKOUT_GOALS };
-  for (const k of Object.keys(out)) {
-    const n = Math.round(Number(goals?.[k]));
-    if (Number.isFinite(n)) out[k] = Math.min(7, Math.max(0, n));
-  }
-  return out;
 }
 
 // The weekly sauna goal lives on the user doc (`saunaGoal`, edited in the ⚙
@@ -627,16 +588,6 @@ function resolveWorkoutPlan(rankedTypes, overrides, workoutTypes, recordedIdxs =
 
 // Local YYYY-MM-DD (never toISOString — that shifts by timezone and would
 // mis-bucket days/workouts near midnight). Matches how workout docs store dates.
-function isoDate(d) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function addDays(d, n) {
-  const next = new Date(d);
-  next.setDate(next.getDate() + n);
-  return next;
-}
-
 // Every calendar day from start..end inclusive (for multi-day all-day events).
 function eachDay(start, end) {
   const out = [];
@@ -665,14 +616,6 @@ function mondayOf(d) {
   const m = addDays(d, -back);
   m.setHours(0, 0, 0, 0);
   return m;
-}
-
-// Sunday that starts the week containing `d`. The Prepare table is Sun-anchored,
-// so week navigation tracks this (not Monday) to stay aligned across all weeks.
-function sundayOf(d) {
-  const s = addDays(d, -d.getDay()); // getDay() 0 = Sunday
-  s.setHours(0, 0, 0, 0);
-  return s;
 }
 
 function loadWorkoutsRaw() {
@@ -769,11 +712,6 @@ function loadNutritionGoals() {
 const SEEN_MAP_KEY = 'sunday-week-event-map-seen-web';
 
 /** 'YYYY-MM-DD' → local midnight (new Date('YYYY-MM-DD') would be UTC). */
-function parseDate(s) {
-  const [y, m, d] = String(s).split('-').map(Number);
-  return new Date(y, m - 1, d);
-}
-
 const LOG_MEAL_SLOTS = ['breakfast', 'lunch', 'dinner', 'snack'];
 const MACROS = [
   { key: 'calories', label: 'Cal', unit: '' },
@@ -807,38 +745,6 @@ function dayMacroRows(day, goals) {
     const pct = adj > 0 && val > 0 ? Math.round((val / adj) * 100) : null;
     return { ...m, value: val, pct, has: val > 0 };
   });
-}
-
-// Aggregate logged workouts into date -> [{ label, category }], mirroring the
-// Workout page calendar's byDate so the Week Plan shows recorded days the same way.
-// A stretch session isn't a workout day here: the player logs a finished
-// routine as a workout (so it lands in History and Charts), but the Prepare
-// table's workout row is about what you trained. Showing "🧘 Stretch" there
-// reads as a logged workout AND makes the day count as already-trained, which
-// suppresses the day's suggestion. Skipped in both — the cell falls through to
-// the planned dropdown. `stretchRoutineNames` catches sessions logged before
-// the `source` tag existed (see isStretchWorkout).
-function buildWorkoutsByDate(workouts, typeCategories, stretchRoutineNames) {
-  const m = new Map();
-  for (const w of workouts || []) {
-    if (!w?.date) continue;
-    if (isStretchWorkout(w, stretchRoutineNames)) continue;
-    // A sauna-only day (logged sauna with no exercises and no workout type) is a
-    // placeholder that just carries the `sauna` flag — the 🧖 chip renders it from
-    // saunaDates. It isn't a strength session, so skip it here; otherwise
-    // workoutCalendarCategory would default the typeless record to "weights" and
-    // the cell would show a phantom "🏋️ Weights".
-    const hasEntries = Array.isArray(w.entries) && w.entries.length > 0;
-    const hasType = (w.workoutType || '').trim().length > 0;
-    if (!hasEntries && !hasType) continue;
-    const cat = workoutCalendarCategory(w, typeCategories);
-    const label = (w.workoutType || '').trim();
-    const key = `${cat}|${label.toLowerCase()}`;
-    if (!m.has(w.date)) m.set(w.date, []);
-    const items = m.get(w.date);
-    if (!items.some(it => it._key === key)) items.push({ _key: key, label, category: cat });
-  }
-  return m;
 }
 
 export function WeekPlanPage({ recipes, getRecipe, user, weeklyPlan = [], weeklyServings = {}, weekMealPlan = {}, weekWorkoutPlan = {}, onChangeMealPlan, onSetMealPlan, onChangeWorkoutPlan, onViewRecipe, onImportRecipe = () => {}, onOpenWorkout, onClose }) {
