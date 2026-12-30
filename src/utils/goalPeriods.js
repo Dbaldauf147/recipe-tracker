@@ -7,7 +7,7 @@ import { addDays, isoDate, parseDate, sundayOf, weekDates } from './weekGoals.js
 export const PERIOD_COUNT = 12;
 
 /** Goals that tick once per day (weights, rest, sauna…): a day is yes or no. */
-export const isDayCount = (def) => def.unit === ' days';
+export const isDayCount = (def) => def.unit === ' days' || def.unit === ' times';
 
 /** Goals that add up over the week, so a month has to be scaled to compare. */
 export const addsUp = (def) => isDayCount(def) || def.unit === ' min' || def.unit === '$' || def.key === 'eatingOut';
