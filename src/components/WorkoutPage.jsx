@@ -27,7 +27,7 @@ import { SetPainPopover } from './SetPainPopover';
 import { setPainFor, withSetPain } from '../utils/setPain';
 import { isCardio } from '../utils/ouraLinks';
 import { useOuraLinks } from '../hooks/useOuraLinks';
-import { OuraLinkButton, OuraLinkDialog } from './OuraLink';
+import { OuraLinkButton, OuraLinkPanel } from './OuraLink';
 import { isWarmUpName as isWarmUp, withSetKind } from '../utils/setKind';
 import { detectPersonalRecord, priorHistory } from '../utils/personalRecord';
 import { galpinRateFor, withGalpinGoal, GALPIN_WEIGHT_PCT, GALPIN_VOLUME_PCT } from '../utils/galpinGoals';
@@ -2977,7 +2977,16 @@ export function WorkoutPage({ onBack, user }) {
     setDemoName(name);
     setDemoTab('notes');
   }
+  // From a History row: the same popup, on that day's heart rate.
+  const [demoHrDate, setDemoHrDate] = useState(null);
+  function openExerciseHeartRate(date, name) {
+    setDemoRowIdx(null);
+    setDemoName(name);
+    setDemoTab('heart');
+    setDemoHrDate(date);
+  }
   function closeExerciseInfo() {
+    setDemoHrDate(null);
     setDemoName(null);
     setDemoRowIdx(null);
   }
@@ -4329,14 +4338,13 @@ export function WorkoutPage({ onBack, user }) {
   // Per-set pain (utils/setPain.js), from the ! button's popover. `target` is
   // { entryIdx } on the log table or { wkey, originalIdx } on History.
   const [painPopover, setPainPopover] = useState(null);
-  // Cardio exercise ↔ Oura workout. { date, exercise } while its dialog is open.
+  // Cardio exercise ↔ Oura workout, on the exercise popup's Heart rate tab.
   const ouraLinks = useOuraLinks(user);
-  const [ouraLinkOpen, setOuraLinkOpen] = useState(null);
   const ouraLinkButton = (date, entry) => (ouraLinks.enabled && isCardio(entry) ? (
     <OuraLinkButton
       exercise={entry.exercise}
       linked={!!ouraLinks.linkFor(date, entry.exercise)}
-      onClick={() => setOuraLinkOpen({ date, exercise: entry.exercise })}
+      onClick={() => openExerciseHeartRate(date, entry.exercise)}
     />
   ) : null);
   function setSetPain(target, setIdx, pain) {
@@ -6050,7 +6058,6 @@ export function WorkoutPage({ onBack, user }) {
                               ⓘ
                             </button>
                           )}
-                          {ouraLinkButton(selectedDate, entry)}
                         </div>
                       </td>
                       <td>
@@ -7957,11 +7964,22 @@ export function WorkoutPage({ onBack, user }) {
         }
         pastNotes.sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
+        // Heart rate tab: cardio only, with Oura connected.
+        const showHeart = ouraLinks.enabled && (demoHrDate ? true : isCardio(editableRow));
+        const heartDate = demoHrDate || selectedDate;
+        const heartDates = !showHeart ? [] : [...new Set([
+          heartDate,
+          ...(workouts || [])
+            .filter(w => w?.date && (w.entries || []).some(e => String(e?.exercise || '').trim().toLowerCase() === lower))
+            .map(w => w.date),
+        ])].sort().reverse();
+
         const TABS = [
           ['notes', `Notes${pastNotes.length ? ` (${pastNotes.length})` : ''}`],
           ['videos', `Videos${videos.length ? ` (${videos.length})` : ''}`],
           ['muscles', 'Muscles'],
           ['charts', 'Charts'],
+          ...(showHeart ? [['heart', 'Heart rate']] : []),
         ];
 
         return (
@@ -8069,6 +8087,16 @@ export function WorkoutPage({ onBack, user }) {
                 />
               )}
 
+              {demoTab === 'heart' && showHeart && (
+                <OuraLinkPanel
+                  user={user}
+                  exercise={demoName}
+                  dates={heartDates}
+                  initialDate={heartDate}
+                  links={ouraLinks}
+                />
+              )}
+
               {demoTab === 'charts' && (
                 <ExerciseChart workouts={workouts} exercise={demoName} weightUnit={weightUnit} height={260} />
               )}
@@ -8079,16 +8107,6 @@ export function WorkoutPage({ onBack, user }) {
 
       {/* Nothing to click, takes itself away — see PrCelebration. */}
       <PrCelebration record={prRecord} onDone={() => setPrRecord(null)} />
-      {ouraLinkOpen && (
-        <OuraLinkDialog
-          user={user}
-          date={ouraLinkOpen.date}
-          exercise={ouraLinkOpen.exercise}
-          linkedId={ouraLinks.linkFor(ouraLinkOpen.date, ouraLinkOpen.exercise)}
-          onLink={id => ouraLinks.setLink(ouraLinkOpen.date, ouraLinkOpen.exercise, id)}
-          onClose={() => setOuraLinkOpen(null)}
-        />
-      )}
       {painPopover && (() => {
         const { target, setIdx } = painPopover;
         const entry = target.wkey == null
