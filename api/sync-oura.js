@@ -21,7 +21,7 @@ export default async function handler(req, res) {
     const result = { synced: 0, disconnected: 0, failed: 0 };
     for (const { id } of snap.docs) {
       try {
-        result[await syncRecent(id, SYNC_DAYS) ? 'synced' : 'disconnected'] += 1;
+        result[await syncRecent(id, SYNC_DAYS, { workouts: true, heartRate: true }) ? 'synced' : 'disconnected'] += 1;
       } catch (err) {
         result.failed += 1;
         console.error(`sync-oura failed for ${id}:`, err.message);

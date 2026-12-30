@@ -1,8 +1,9 @@
 // The browser's side of the Oura integration: calls to api/oura/* and reads of
-// the stored history, users/{uid}/ouraDaily/{year}.
+// the stored history, users/{uid}/ouraDaily/{year} and ouraWorkouts/{year}.
 
 import { collection, getDocs } from 'firebase/firestore';
 import { db } from '../firebase';
+import { decodeStoredWorkout } from './ouraRollup';
 
 async function call(user, path, { method = 'GET', params = {} } = {}) {
   const qs = new URLSearchParams({ uid: user.uid, ...params });
@@ -26,15 +27,24 @@ export async function loadOuraHistory(uid) {
   return Object.assign({}, ...snap.docs.map(d => d.data().daily || {}));
 }
 
-// Repeats api/oura/backfill.js until it says it's done. `onProgress` gets the
-// date reached so far. Bounded, so a server bug can't loop forever.
+// Every stored workout, with its heart rate.
+export async function loadOuraWorkouts(uid) {
+  const snap = await getDocs(collection(db, 'users', uid, 'ouraWorkouts'));
+  return snap.docs.flatMap(d => Object.values(d.data().workouts || {})).map(decodeStoredWorkout);
+}
+
+// Repeats api/oura/backfill.js until it says it's done: the days, then the
+// workouts. `onProgress` gets the date reached so far. Bounded, so a server bug
+// can't loop forever.
 export async function runOuraBackfill(user, onProgress) {
-  let params = {};
-  for (let i = 0; i < 60; i++) {
-    const json = await call(user, 'backfill', { params });
-    if (!json.connected) throw new Error('Oura is not connected');
-    if (json.done) return;
-    onProgress?.(json.nextBefore);
-    params = { before: json.nextBefore, empty: json.empty };
+  for (const what of [{}, { what: 'workouts' }]) {
+    let params = what;
+    for (let i = 0; i < 400; i++) {
+      const json = await call(user, 'backfill', { params });
+      if (!json.connected) throw new Error('Oura is not connected');
+      if (json.done) break;
+      onProgress?.(json.nextBefore, what.what);
+      params = { ...what, before: json.nextBefore, empty: json.empty };
+    }
   }
 }
