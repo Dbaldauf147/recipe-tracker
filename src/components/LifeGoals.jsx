@@ -1,0 +1,224 @@
+// The Relationships and Finance tabs of the Goals page. Open a goal to log a day,
+// change it, or see its history.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { TREND_MONTHS, TREND_WEEKS, isGoalOn, summarizeGoals } from '../utils/goals';
+import { LIFE_TYPES, lifeGoalList, lifeGoals, lifeNumber, withLog } from '../utils/lifeGoals';
+import { loadLifeGoals, saveLifeGoalList, saveLifeGoalLog } from '../utils/lifeGoalsStore';
+import { isoDate, parseDate, weekDates } from '../utils/weekGoals';
+import { GoalHistory } from './GoalHistory';
+import { GoalsTable } from './GoalsTable';
+import styles from './WeeklyGoalsPage.module.css';
+
+/** A text box that saves when you leave it or press Enter. `parse` returns null
+ *  for something unusable, which puts the old value back. */
+function CommitInput({ value, parse, onCommit, ...props }) {
+  const [draft, setDraft] = useState(null);
+  function commit() {
+    if (draft == null) return;
+    const next = parse(draft);
+    setDraft(null);
+    if (next != null && next !== value) onCommit(next);
+  }
+  return (
+    <input
+      {...props}
+      value={draft ?? value}
+      onChange={e => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+    />
+  );
+}
+
+const cleanName = text => text.trim().slice(0, 60) || null;
+
+function LogDays({ goal, days, weekStart, todayKey, onLog }) {
+  const money = goal.type !== 'days';
+  return (
+    <fieldset className={styles.logDays}>
+      <legend>{money ? 'Dollars each day' : 'Tick the days you did it'}</legend>
+      <div className={`${styles.logGrid} ${money ? styles.money : ''}`}>
+        {weekDates(weekStart).map(date => {
+          const d = parseDate(date);
+          const day = d.toLocaleDateString('en-US', { weekday: 'short' });
+          const full = d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+          const future = date > todayKey;
+          if (!money) {
+            const on = days[date] > 0;
+            return (
+              <button key={date} type="button" aria-pressed={on} aria-label={full} disabled={future} onClick={() => onLog(date, on ? 0 : 1)}>
+                <span>{day} {d.getDate()}</span>{on ? '✓' : '·'}
+              </button>
+            );
+          }
+          return (
+            <label key={date}>
+              <span>{day} {d.getDate()}</span>
+              <CommitInput
+                inputMode="decimal" placeholder="$0" aria-label={`${goal.name}, ${full}`} disabled={future}
+                value={days[date] ?? ''} parse={text => (text.trim() === '' ? 0 : lifeNumber(text))} onCommit={v => onLog(date, v)}
+              />
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+function AddGoal({ area, disabled, onAdd }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const [type, setType] = useState('days');
+  const [target, setTarget] = useState('1');
+  const amount = lifeNumber(target, LIFE_TYPES[type].max);
+  const ready = cleanName(name) && amount != null && (amount > 0 || type === 'limit');
+
+  if (!open) return <button type="button" className={styles.plainBtn} disabled={disabled} onClick={() => setOpen(true)}>+ Add a goal</button>;
+  return (
+    <form
+      className={styles.fields}
+      onSubmit={e => {
+        e.preventDefault();
+        if (!ready) return;
+        onAdd({ name: cleanName(name), type, target: type === 'days' ? Math.round(amount) || 1 : amount });
+        setName('');
+        setOpen(false);
+      }}
+    >
+      <label>Goal<input autoFocus value={name} maxLength={60} placeholder={area === 'finance' ? 'Pay down the card' : 'Write to Grandma'} onChange={e => setName(e.target.value)} /></label>
+      <label>Counts
+        <select value={type} onChange={e => { setType(e.target.value); setTarget(String(LIFE_TYPES[e.target.value].target)); }}>
+          {Object.entries(LIFE_TYPES).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}
+        </select>
+      </label>
+      <label>{type === 'days' ? 'Days' : 'Dollars'}<input className={styles.target} inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} /></label>
+      <button type="submit" className={styles.addBtn} disabled={!ready}>Add goal</button>
+      <button type="button" className={styles.plainBtn} onClick={() => setOpen(false)}>Cancel</button>
+    </form>
+  );
+}
+
+export function LifeGoals({ area, user, weekStart }) {
+  const uid = user?.uid;
+  const [saved, setSaved] = useState({});
+  const [load, setLoad] = useState('loading');
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [openKey, setOpenKey] = useState(null);
+  // Quick changes each build on the last, before a re-render.
+  const savedRef = useRef(saved);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadLifeGoals(uid).then(all => {
+      if (cancelled) return;
+      savedRef.current = all;
+      setSaved(all);
+      setLoad('ready');
+    }).catch(err => {
+      console.warn('Could not load goals', err);
+      if (!cancelled) setLoad('failed');
+    });
+    return () => { cancelled = true; };
+  }, [uid]);
+
+  function change(next, save) {
+    savedRef.current = next;
+    setSaved(next);
+    save(next).then(() => setSaveFailed(false)).catch(err => {
+      console.warn('Failed to save goals', err);
+      setSaveFailed(true);
+    });
+  }
+  const log = (id, date, value) => change(
+    withLog(savedRef.current, id, date, value), all => saveLifeGoalLog(uid, id, date, all),
+  );
+  const changeList = edit => {
+    const now = savedRef.current;
+    change(
+      { ...now, goals: { ...now.goals, [area]: edit(lifeGoalList(now, area)) } },
+      all => saveLifeGoalList(uid, area, all),
+    );
+  };
+  const patch = (id, fields) => changeList(list => list.map(g => (g.id === id ? { ...g, ...fields } : g)));
+
+  const todayKey = isoDate(new Date());
+  const goals = lifeGoalList(saved, area);
+  const { defs, data, targets } = useMemo(() => lifeGoals(saved, area, todayKey), [saved, area, todayKey]);
+  const summary = useMemo(() => {
+    const s = summarizeGoals(weekStart, data, targets, defs);
+    // In your own order: ticking a day would otherwise move the row you're in.
+    return { ...s, rows: defs.map(d => s.rows.find(r => r.def === d)).filter(Boolean) };
+  }, [weekStart, data, targets, defs]);
+
+  function renderEditor(def) {
+    const goal = goals.find(g => g.id === def.key);
+    const target = targets[def.key];
+    const step = n => patch(goal.id, { target: Math.min(def.max, Math.max(0, target + n)) });
+    return (
+      <div className={styles.editor}>
+        <p className={styles.goalNote}>{def.per}.</p>
+        {isGoalOn(def, target) && (
+          <LogDays goal={goal} days={saved.logs?.[goal.id] || {}} weekStart={weekStart} todayKey={todayKey} onLog={(date, v) => log(goal.id, date, v)} />
+        )}
+        {isGoalOn(def, target) && <GoalHistory def={def} target={target} weekStart={weekStart} data={data} />}
+        <div className={styles.fields}>
+          {goal.type === 'days' ? (
+            <div className={styles.stepper}>
+              <button type="button" onClick={() => step(-1)} disabled={target <= 0} aria-label={`Lower the ${def.label} goal`}>−</button>
+              <output aria-label={`${def.label} goal`}>{target}</output>
+              <button type="button" onClick={() => step(1)} disabled={target >= def.max} aria-label={`Raise the ${def.label} goal`}>+</button>
+            </div>
+          ) : (
+            <label>{LIFE_TYPES[goal.type].label}
+              <CommitInput className={styles.target} inputMode="decimal" value={target} parse={lifeNumber} onCommit={v => patch(goal.id, { target: v })} />
+            </label>
+          )}
+          <label>Name<CommitInput value={goal.name} maxLength={60} parse={cleanName} onCommit={name => patch(goal.id, { name })} /></label>
+          <button
+            type="button" className={styles.plainBtn}
+            onClick={() => { if (window.confirm(`Remove “${goal.name}” from your goals?`)) { setOpenKey(null); changeList(list => list.filter(g => g.id !== goal.id)); } }}
+          >Remove goal</button>
+        </div>
+        <p className={styles.goalNote}>Saves as you go.{def.kind === 'min' ? ' Set the goal to 0 to turn it off.' : ''}</p>
+      </div>
+    );
+  }
+
+  // Changes on top of a list that hasn't arrived would replace it.
+  if (load === 'loading') return <p className={styles.loadingNote} role="status">Loading your goals…</p>;
+  if (load === 'failed') return <p className={styles.notice}>Couldn’t load your goals. Check your connection and reload.</p>;
+
+  const openOff = summary.off.find(d => d.key === openKey);
+  return (
+    <>
+      <p className={styles.headline}>
+        <strong>{summary.met} of {summary.rows.length}</strong> goals met{summary.running ? ' so far' : ''}
+      </p>
+      {saveFailed && <p className={styles.notice} role="alert">Your last change didn’t save. Check your connection and make it again.</p>}
+      {summary.rows.length > 0 && <GoalsTable rows={summary.rows} weekStart={weekStart} openKey={openKey} setOpenKey={setOpenKey} renderEditor={renderEditor} />}
+      {summary.off.length > 0 && (
+        <div className={styles.off}>
+          <span>Turned off:</span>
+          {summary.off.map(d => (
+            <button key={d.key} type="button" onClick={() => setOpenKey(openKey === d.key ? null : d.key)} aria-expanded={openKey === d.key}>
+              {d.icon} {d.label}
+            </button>
+          ))}
+          {openOff && renderEditor(openOff)}
+        </div>
+      )}
+      <div className={styles.addArea}>
+        <AddGoal
+          area={area}
+          onAdd={g => changeList(list => [...list, { ...g, id: `g${Date.now().toString(36)}`, icon: '🎯', since: todayKey }])}
+        />
+      </div>
+      <p className={styles.footnote}>
+        Click a goal to log it, change it or see past results. The percentages are how many finished weeks met it in the
+        past {TREND_WEEKS} weeks and {TREND_MONTHS} months, judged against today’s goal. Once you’ve started, a week with nothing
+        logged counts as a miss, except for a spending limit, which is left out.
+      </p>
+    </>
+  );
+}
