@@ -34,13 +34,18 @@ export function zoneOf(bpm, maxHr) {
   return zone;
 }
 
+/** Each reading with the minutes it stands for. */
+export function minutesAtEach(points) {
+  return (points || []).map((p, i) => {
+    const next = points[i + 1];
+    return { bpm: p.bpm, minutes: next ? Math.min(next.min - p.min, MAX_GAP_MIN) : 1 };
+  });
+}
+
 /** Minutes in zones 0 to 5, as an array of six. */
 export function zoneMinutes(points, maxHr) {
   const out = [0, 0, 0, 0, 0, 0];
-  (points || []).forEach((p, i) => {
-    const next = points[i + 1];
-    out[zoneOf(p.bpm, maxHr)] += next ? Math.min(next.min - p.min, MAX_GAP_MIN) : 1;
-  });
+  for (const { bpm, minutes } of minutesAtEach(points)) out[zoneOf(bpm, maxHr)] += minutes;
   return out;
 }
 
