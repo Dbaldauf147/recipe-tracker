@@ -3,7 +3,7 @@
 // twelve-week line. A row opens to whatever `renderEditor` gives.
 import { Fragment } from 'react';
 import { addDays } from '../utils/weekGoals';
-import { TREND_MONTHS, TREND_WEEKS, goalStatusText, goalValueText, groupGoals } from '../utils/goals';
+import { TREND_MONTHS, TREND_WEEKS, goalResultText, goalStatusText, goalValueText, groupGoals } from '../utils/goals';
 import styles from './WeeklyGoalsPage.module.css';
 
 const SPARK_W = 120;
@@ -84,7 +84,7 @@ export function GoalsTable({ rows, weekStart, openKey, setOpenKey, renderEditor,
                     <div className={styles.track}><div className={`${styles.fill} ${color}`} style={{ width: `${width}%` }} /></div>
                   </td>
                   <td className={`${styles.num} ${styles.resultCell}`}>
-                    {goalValueText(def, r.actual, r.target)}
+                    {goalResultText(r)}
                     <span className={`${styles.status} ${r.met ? styles.statusMet : ''}`}>{goalStatusText(r)}</span>
                   </td>
                   <td className={styles.num} data-label={`${TREND_WEEKS} wks`}><Rate rate={r.weekRate} /></td>

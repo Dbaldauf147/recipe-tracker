@@ -63,6 +63,9 @@ export function goalPeriods(def, view, weekStart, data) {
   });
 }
 
+/** The four weeks of days ending with the week starting `weekStart`. */
+export const recentDays = (weekStart) => [3, 2, 1, 0].flatMap(i => weekDates(addDays(sundayOf(weekStart), -7 * i)));
+
 /** One entry per day. `good` is whether the day by itself reached the goal; a
  *  weekly limit (meals out) can't be judged on one day, so it stays null. */
 export function goalDays(def, dates, target, data) {
