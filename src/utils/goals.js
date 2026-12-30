@@ -14,7 +14,7 @@ import { DEFAULT_SAUNA_GOAL, MAX_SAUNA_GOAL, normalizeSaunaGoal } from './saunaP
 import { MAIN_MEALS, mealStatsForDays, mealsTrackedGoalOf } from './mealsTracked.js';
 import { produceAveragePerDay } from './produceServings.js';
 import { CARDIO_GOALS } from './cardioGoals.js';
-import { lifeActuals } from './lifeGoals.js';
+import { dailyCounts, lifeActuals } from './lifeGoals.js';
 
 const days = { unit: ' days', unitOne: ' day' };
 
@@ -273,6 +273,29 @@ function goalPct(def, actual, target) {
   return Math.max(0, Math.min(100, Math.round((actual / target) * 100)));
 }
 
+/** A daily goal's row. Its rates count days, not weeks, up to and including this
+ *  week, and in the running week it's met once today is done. */
+function dailyRow(def, target, { start, week, running, data, history }) {
+  const count = dates => dailyCounts(def, dates, data.life);
+  const rate = weeks => {
+    const { done, due } = count(weeks.flat());
+    return due ? { met: done, weeks: due, pct: Math.round((done / due) * 100), enough: due >= MIN_GROUP_WEEKS * 7 } : null;
+  };
+  const daily = count(week);
+  const all = daily.due + (daily.pending ? 1 : 0);
+  const today = running ? count([data.todayKey]) : null;
+  const allDone = daily.due > 0 && daily.done === daily.due && !daily.pending;
+  return {
+    def, target, onTrack: false, daily: { ...daily, today: today?.done > 0 },
+    actual: daily.due ? Math.round((daily.done / daily.due) * 100) : null,
+    met: allDone || today?.done > 0,
+    pct: all ? Math.round((daily.done / all) * 100) : 0,
+    weekRate: rate(weeksBack(start, TREND_WEEKS)),
+    monthRate: rate(monthWeeks(start)),
+    history,
+  };
+}
+
 /**
  * Every goal for the week starting `weekStart`, least complete first.
  *
@@ -305,6 +328,8 @@ export function summarizeGoals(weekStart, data, targets, allDefs = GOAL_DEFS) {
   const defs = allDefs.filter(d => !d.needs || data[d.needs]);
   const rows = defs.filter(d => isGoalOn(d, targets[d.key])).map(def => {
     const target = targets[def.key];
+    const history = trend.map(w => actualsOf(w)?.[def.key] ?? null);
+    if (def.byDay) return dailyRow(def, target, { start, week, running, data, history });
     const actual = now[def.key];
     const good = isMet(def, actual, target);
     const onTrack = good && running && def.kind === 'max';
@@ -314,7 +339,7 @@ export function summarizeGoals(weekStart, data, targets, allDefs = GOAL_DEFS) {
       pct: goalPct(def, actual, target),
       weekRate: rate(def, rateWeeks),
       monthRate: rate(def, rateMonths),
-      history: trend.map(w => actualsOf(w)?.[def.key] ?? null),
+      history,
     };
   });
   const order = (r) => (r ? r.pct : 101);
@@ -334,15 +359,15 @@ export const MIN_GROUP_WEEKS = 3;
 /** By how often a goal was met in the past twelve months, at the percentages where
  *  the weekly email turns its figures green and amber. */
 const GROUPS = [
-  { key: 'weak', label: 'Weak', note: `met in less than 50% of weeks in the past ${TREND_MONTHS} months`, has: r => r.pct < 50 },
-  { key: 'stable', label: 'Stable', note: `met in 50–79% of weeks in the past ${TREND_MONTHS} months`, has: r => r.pct >= 50 && r.pct < 80 },
-  { key: 'strong', label: 'Strong', note: `met in at least 80% of weeks in the past ${TREND_MONTHS} months`, has: r => r.pct >= 80 },
+  { key: 'weak', label: 'Weak', note: `met in less than 50% of the time in the past ${TREND_MONTHS} months`, has: r => r.pct < 50 },
+  { key: 'stable', label: 'Stable', note: `met in 50–79% of the time in the past ${TREND_MONTHS} months`, has: r => r.pct >= 50 && r.pct < 80 },
+  { key: 'strong', label: 'Strong', note: `met in at least 80% of the time in the past ${TREND_MONTHS} months`, has: r => r.pct >= 80 },
 ];
 const TOO_NEW = { key: 'new', label: 'Too new to tell', note: `fewer than ${MIN_GROUP_WEEKS} finished weeks so far` };
 
 /** summarizeGoals' rows in groups, weakest group first, keeping their order inside. Empty groups are left out. */
 export function groupGoals(rows) {
-  const groupOf = ({ monthRate }) => (!monthRate || monthRate.weeks < MIN_GROUP_WEEKS
+  const groupOf = ({ monthRate }) => (!monthRate || !(monthRate.enough ?? monthRate.weeks >= MIN_GROUP_WEEKS)
     ? TOO_NEW : GROUPS.find(g => g.has(monthRate)));
   return [...GROUPS, TOO_NEW]
     .map(({ key, label, note }) => ({ key, label, note, rows: rows.filter(r => groupOf(r).key === key) }))
@@ -366,7 +391,21 @@ export function goalValueText(def, actual, target) {
   return `${got} / ${goalNumber(def, target)}${suffix === '%' || suffix === '$' ? '' : suffix}${def.kind === 'max' ? ' max' : ''}`;
 }
 
+/** A row's result: goalValueText, or days done out of days due for a daily goal. */
+export function goalResultText(r) {
+  if (!r.daily) return goalValueText(r.def, r.actual, r.target);
+  const { done, due, pending } = r.daily;
+  const all = due + (pending ? 1 : 0);
+  return all ? `${done} / ${all} ${all === 1 ? 'day' : 'days'}` : '—';
+}
+
 export function goalStatusText(r) {
+  if (r.daily) {
+    if (r.daily.today) return '✓ done today';
+    if (r.met) return '✓ met';
+    if (r.daily.pending) return 'not done yet today';
+    return r.daily.due ? `${r.daily.due - r.daily.done} missed` : 'nothing logged';
+  }
   if (r.met)
     return '✓ met';
   if (r.onTrack)

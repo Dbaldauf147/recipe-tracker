@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { habitDays, habitGoal, withMark } from './habitGoals.js';
 import { STARTER_GOALS, lifeGoalList, lifeGoals, withLog } from './lifeGoals.js';
-import { summarizeGoals, weekStartOf } from './goals.js';
+import { goalResultText, goalStatusText, summarizeGoals, weekStartOf } from './goals.js';
 import { goalDays, goalPeriods } from './goalPeriods.js';
 import { periodKey } from './habitOutstanding.js';
 import { addDays, isoDate, parseDate } from './weekGoals.js';
@@ -75,6 +75,45 @@ test('marking a habit from the Goals page changes only that cell', () => {
   assert.deepEqual(withMark(done, { key: TODAY, habitId: 'r1', mark: null })[TODAY], { other: 'done' });
   assert.equal(log[TODAY].r1, 'missed');
   assert.deepEqual(withMark({}, { key: TODAY, habitId: 'r1', mark: 'done' }), { [TODAY]: { r1: 'done' } });
+});
+
+test('a daily goal is judged a day at a time', () => {
+  const day = i => isoDate(addDays(parseDate(TODAY), -i));
+  const saved = { goals: { relationships: [{ ...habitGoal(habits.find(h => h.id === 'r1')), daily: true }] }, habitsPulled: { relationships: true } };
+  const habitLog = {};
+  for (let i = 1; i <= 30; i++) if (i !== 9) habitLog[day(i)] = { r1: i === 5 ? 'missed' : i === 6 ? 'skipped' : 'done' };
+  const rowOf = (log, start = TODAY) => {
+    const { defs, data, targets } = lifeGoals(saved, 'relationships', TODAY, { habits, habitLog: log });
+    return { ...summarizeGoals(weekStartOf(start), data, targets, defs).rows[0], data };
+  };
+
+  // 30 days: one missed, one left blank, one skipped and so not counted.
+  const before = rowOf(habitLog);
+  assert.deepEqual([before.monthRate.met, before.monthRate.weeks], [27, 29]);
+  assert.equal(before.met, false);
+  assert.equal(goalStatusText(before), 'not done yet today');
+  // Dec 27 to 29 were done, and today isn't a miss while it's still open.
+  assert.deepEqual(before.daily, { done: 3, due: 3, pending: true, today: false });
+  assert.equal(before.actual, 100);
+
+  const after = rowOf({ ...habitLog, [TODAY]: { r1: 'done' } });
+  assert.equal(after.met, true);
+  assert.equal(goalStatusText(after), '✓ done today');
+  assert.deepEqual([after.monthRate.met, after.monthRate.weeks], [28, 30]);
+  assert.equal(goalResultText(after).split(' / ')[0], String(before.daily.done + 1));
+
+  const days = goalDays(after.def, [day(9), day(6), day(1), TODAY], 100, after.data);
+  assert.deepEqual(days.map(d => d.good), [false, null, true, true]);
+  assert.equal(rowOf(habitLog, day(28)).met, true);
+});
+
+test('a new daily goal has nothing to judge before it began', () => {
+  const saved = { goals: { finance: [{ id: 'g1', name: 'Budget', type: 'days', target: 7, daily: true, since: TODAY }] } };
+  const { defs, data, targets } = lifeGoals(saved, 'finance', TODAY);
+  const s = summarizeGoals(weekStartOf(TODAY), data, targets, defs);
+  assert.equal(s.rows[0].monthRate, null);
+  assert.equal(goalResultText(s.rows[0]), '0 / 1 day');
+  assert.equal(s.met, 0);
 });
 
 test('a meditation habit shows up in Personal Development', () => {

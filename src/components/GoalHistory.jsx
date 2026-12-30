@@ -1,11 +1,13 @@
-// One goal's past twelve weeks or months. Click one for its days.
+// One goal's past twelve weeks or months (click one for its days), or its past
+// four weeks of days.
 import { useMemo, useState } from 'react';
 import { goalNumber, goalStatusText, goalValueText, isMet } from '../utils/goals';
-import { addsUp, goalDays, goalPeriods, isDayCount } from '../utils/goalPeriods';
+import { addsUp, goalDays, goalPeriods, isDayCount, recentDays } from '../utils/goalPeriods';
 import { parseDate } from '../utils/weekGoals';
 import styles from './WeeklyGoalsPage.module.css';
 
-const VIEWS = [['week', 'Weekly'], ['month', 'Monthly']];
+const VIEWS = [['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']];
+const isTick = def => def.byDay || isDayCount(def);
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const fmt = (key, opts) => parseDate(key).toLocaleDateString('en-US', opts);
 const shortDate = key => fmt(key, { month: 'short', day: 'numeric' });
@@ -13,7 +15,7 @@ const shortDate = key => fmt(key, { month: 'short', day: 'numeric' });
 function dayText(def, { value, future }) {
   if (future) return '';
   if (value == null) return '—';
-  if (isDayCount(def)) return value > 0 ? '✓' : '·';
+  if (isTick(def)) return value > 0 ? '✓' : '·';
   return goalNumber(def, value);
 }
 
@@ -21,14 +23,36 @@ function dayLabel(def, day) {
   const date = fmt(day.date, { weekday: 'long', month: 'long', day: 'numeric' });
   if (day.future) return `${date}: still to come`;
   if (day.value == null) return `${date}: nothing logged`;
-  if (isDayCount(def)) return `${date}: ${day.value > 0 ? 'yes' : 'no'}`;
+  if (isTick(def)) return `${date}: ${day.value > 0 ? 'yes' : 'no'}`;
   return `${date}: ${dayText(def, day)}`;
 }
 
+function DayGrid({ def, days }) {
+  return (
+    <ol className={styles.dayGrid}>
+      {WEEKDAYS.map(d => <li key={d} className={styles.weekday} aria-hidden="true">{d}</li>)}
+      {days.map((d, i) => (
+        <li
+          key={d.date}
+          className={`${styles.day} ${d.good ? styles.dayGood : ''} ${d.future ? styles.dayFuture : ''}`}
+          style={i === 0 ? { gridColumnStart: parseDate(d.date).getDay() + 1 } : undefined}
+          title={dayLabel(def, d)}
+        >
+          <span>{parseDate(d.date).getDate()}</span>
+          <strong>{dayText(def, d)}</strong>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function GoalHistory({ def, target, weekStart, data }) {
-  const [view, setView] = useState('week');
+  const [view, setView] = useState(def.byDay ? 'day' : 'week');
   const [openKey, setOpenKey] = useState(null);
-  const periods = useMemo(() => goalPeriods(def, view, weekStart, data), [def, view, weekStart, data]);
+  // A goal made of ticks has a day view; the others open a week to see its days.
+  const views = VIEWS.filter(([id]) => id !== 'day' || def.byDay || def.unit === ' days');
+  const recent = useMemo(() => (view === 'day' ? goalDays(def, recentDays(weekStart), target, data) : []), [def, view, weekStart, target, data]);
+  const periods = useMemo(() => (view === 'day' ? [] : goalPeriods(def, view, weekStart, data)), [def, view, weekStart, data]);
   const open = periods.find(p => p.key === openKey);
   const days = useMemo(() => (open ? goalDays(def, open.dates, target, data) : []), [def, open, target, data]);
   const perWeek = view === 'month' && addsUp(def);
@@ -41,13 +65,14 @@ export function GoalHistory({ def, target, weekStart, data }) {
     <div className={styles.history}>
       <div className={styles.historyHead}>
         <div className={styles.viewSwitch} role="group" aria-label="Show results by">
-          {VIEWS.map(([id, label]) => (
+          {views.map(([id, label]) => (
             <button key={id} type="button" aria-pressed={view === id} onClick={() => { setView(id); setOpenKey(null); }}>{label}</button>
           ))}
         </div>
-        <span>Click a {view} to see its days.{perWeek ? ' Months show the average per week.' : ''}</span>
+        <span>{view === 'day' ? `${shortDate(recent[0].date)} – ${shortDate(recent[27].date)}` : `Click a ${view} to see its days.`}{perWeek ? ' Months show the average per week.' : ''}</span>
       </div>
 
+      {view === 'day' && <DayGrid def={def} days={recent} />}
       <ol className={styles.weeks}>
         {periods.map(p => (
           <li key={p.key}>
@@ -72,20 +97,7 @@ export function GoalHistory({ def, target, weekStart, data }) {
               ? goalStatusText({ def, actual: null })
               : `${goalValueText(def, open.value, target)}${perWeek ? ', average per week' : ''}`}
           </p>
-          <ol className={styles.dayGrid}>
-            {WEEKDAYS.map(d => <li key={d} className={styles.weekday} aria-hidden="true">{d}</li>)}
-            {days.map((d, i) => (
-              <li
-                key={d.date}
-                className={`${styles.day} ${d.good ? styles.dayGood : ''} ${d.future ? styles.dayFuture : ''}`}
-                style={i === 0 ? { gridColumnStart: parseDate(d.date).getDay() + 1 } : undefined}
-                title={dayLabel(def, d)}
-              >
-                <span>{parseDate(d.date).getDate()}</span>
-                <strong>{dayText(def, d)}</strong>
-              </li>
-            ))}
-          </ol>
+          <DayGrid def={def} days={days} />
         </div>
       )}
     </div>

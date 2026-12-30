@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { TREND_MONTHS, TREND_WEEKS, isGoalOn, summarizeGoals } from '../utils/goals';
 import { canBeGoal, habitGoal, isDoneMark, withMark } from '../utils/habitGoals';
 import { periodKey, tracksDate } from '../utils/habitOutstanding';
-import { LIFE_TYPES, SCREEN_GOAL, hasScreenTime, lifeGoalList, lifeGoals, lifeNumber, pullVersion, withLog } from '../utils/lifeGoals';
+import { LIFE_TYPES, SCREEN_GOAL, hasScreenTime, isDaily, lifeGoalList, lifeGoals, lifeNumber, pullVersion, withLog } from '../utils/lifeGoals';
 import { loadHabitMarks, loadLifeGoals, loadScreenDays, saveHabitMark, saveLifeGoalList, saveLifeGoalLog } from '../utils/lifeGoalsStore';
 import { isoDate, parseDate, weekDates } from '../utils/weekGoals';
 import { GoalHistory } from './GoalHistory';
@@ -121,7 +121,8 @@ function AddGoal({ area, disabled, habits, onAdd, onAddHabit, onAddScreen }) {
   const [habitId, setHabitId] = useState('');
   const fromHabit = type === 'habit';
   const habit = habits.find(h => h.id === habitId);
-  const amount = fromHabit ? null : lifeNumber(target, LIFE_TYPES[type].max);
+  const everyDay = type === 'daily';
+  const amount = fromHabit || everyDay ? 7 : lifeNumber(target, LIFE_TYPES[type].max);
   const ready = fromHabit ? !!habit : type === 'screen' ? amount != null : cleanName(name) && amount != null && (amount > 0 || type === 'limit');
 
   if (!open) return <button type="button" className={styles.plainBtn} disabled={disabled} onClick={() => setOpen(true)}>+ Add a goal</button>;
@@ -133,6 +134,7 @@ function AddGoal({ area, disabled, habits, onAdd, onAddHabit, onAddScreen }) {
         if (!ready) return;
         if (type === 'screen') onAddScreen(Math.round(amount));
         else if (fromHabit) onAddHabit(habit);
+        else if (everyDay) onAdd({ name: cleanName(name), type: 'days', target: 7, daily: true });
         else onAdd({ name: cleanName(name), type, target: type === 'days' ? Math.round(amount) || 1 : amount });
         setName('');
         setHabitId('');
@@ -144,6 +146,7 @@ function AddGoal({ area, disabled, habits, onAdd, onAddHabit, onAddScreen }) {
       {!fromHabit && type !== 'screen' && <label>Goal<input autoFocus value={name} maxLength={60} placeholder={NAME_HINT[area]} onChange={e => setName(e.target.value)} /></label>}
       <label>Counts
         <select value={type} onChange={e => { setType(e.target.value); setTarget(String(LIFE_TYPES[e.target.value]?.target ?? 1)); }}>
+          <option value="daily">Every day</option>
           {ADD_TYPES.map(k => <option key={k} value={k}>{LIFE_TYPES[k].label}</option>)}
           {onAddScreen && <option value="screen">Instagram minutes a day, at most</option>}
           {habits.length > 0 && <option value="habit">One of your habits</option>}
@@ -157,7 +160,7 @@ function AddGoal({ area, disabled, habits, onAdd, onAddHabit, onAddScreen }) {
           </select>
         </label>
       )}
-      {!fromHabit && <label>{type === 'days' ? 'Days' : type === 'screen' ? 'Minutes' : 'Dollars'}<input className={styles.target} inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} /></label>}
+      {!fromHabit && !everyDay && <label>{type === 'days' ? 'Days' : type === 'screen' ? 'Minutes' : 'Dollars'}<input className={styles.target} inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} /></label>}
       <button type="submit" className={styles.addBtn} disabled={!ready}>Add goal</button>
       <button type="button" className={styles.plainBtn} onClick={() => setOpen(false)}>Cancel</button>
     </form>
@@ -280,10 +283,21 @@ export function LifeGoals({ area, user, weekStart }) {
   function renderEditor(def) {
     const goal = goals.find(g => g.id === def.key);
     const target = targets[def.key];
+    const daily = isDaily(goal);
     const step = n => patch(goal.id, { target: Math.min(def.max, Math.max(0, target + n)) });
     return (
       <div className={styles.editor}>
         <p className={styles.goalNote}>{def.per}.</p>
+        {goal.type === 'days' && (
+          <div className={styles.goalKind}>
+            <div className={styles.viewSwitch} role="group" aria-label={`Judge ${def.label}`}>
+              {[[true, 'Daily goal'], [false, 'Weekly goal']].map(([value, label]) => (
+                <button key={label} type="button" aria-pressed={daily === value} onClick={() => { if (daily !== value) patch(goal.id, { daily: value }); }}>{label}</button>
+              ))}
+            </div>
+            <span>{daily ? 'Met or missed each day.' : 'Met or missed each week, by how many days you did it.'}</span>
+          </div>
+        )}
         {isGoalOn(def, target) && !goal.habitId && goal.type !== 'screen' && (
           <LogDays goal={goal} days={saved.logs?.[goal.id] || {}} weekStart={weekStart} todayKey={todayKey} onLog={(date, v) => log(goal.id, date, v)} />
         )}
@@ -293,9 +307,9 @@ export function LifeGoals({ area, user, weekStart }) {
             onMark={(key, mark) => markHabit(goal.habitId, key, mark)}
           />
         )}
-        {isGoalOn(def, target) && <GoalHistory def={def} target={target} weekStart={weekStart} data={data} />}
+        {isGoalOn(def, target) && <GoalHistory key={`${def.key}-${daily}`} def={def} target={target} weekStart={weekStart} data={data} />}
         <div className={styles.fields}>
-          {LIFE_TYPES[goal.type].unit !== '$' ? (
+          {daily ? null : LIFE_TYPES[goal.type].unit !== '$' ? (
             <div className={styles.stepper}>
               <button type="button" onClick={() => step(-def.step)} disabled={target <= 0} aria-label={`Lower the ${def.label} goal`}>−</button>
               <output aria-label={`${def.label} goal`}>{target}</output>
@@ -312,7 +326,7 @@ export function LifeGoals({ area, user, weekStart }) {
             onClick={() => { if (window.confirm(`Remove “${goal.name}” from your goals?`)) { setOpenKey(null); changeList(list => list.filter(g => g.id !== goal.id)); } }}
           >Remove goal</button>
         </div>
-        <p className={styles.goalNote}>Saves as you go.{def.kind === 'min' ? ' Set the goal to 0 to turn it off.' : ''}</p>
+        <p className={styles.goalNote}>Saves as you go.{def.kind === 'min' && !daily ? ' Set the goal to 0 to turn it off.' : ''}</p>
       </div>
     );
   }
@@ -354,7 +368,7 @@ export function LifeGoals({ area, user, weekStart }) {
       </div>
       <p className={styles.footnote}>
         Click a goal to log it, change it or see past results. The percentages are how many finished weeks met it in the
-        past {TREND_WEEKS} weeks and {TREND_MONTHS} months, judged against today’s goal. Once you’ve started, a week with nothing
+        past {TREND_WEEKS} weeks and {TREND_MONTHS} months, judged against today’s goal; a daily goal counts days instead. Once you’ve started, a week with nothing
         logged counts as a miss, except for a spending limit, or a habit you skipped all week, which are left out.
       </p>
     </>

@@ -7,11 +7,14 @@
 // (habitGoals.js), and a `screen` goal reads the Instagram time the phone tracks
 // (lib/screenTime.js), averaged per day.
 //
+// A 'days' goal with `daily: true` is judged a day at a time instead of by the
+// week. Its figure is the share of days done, so its target is 100%.
+//
 // Saved as { goals: { [area]: [goal] }, logs: { [goalId]: { 'YYYY-MM-DD': n } },
 // habitsPulled: { [area]: n } }. The last says the goals that add themselves to the
 // tab are already in the saved list, so one you removed stays removed.
 import { habitDays, habitNote, isOffWeek, withPulledHabits } from './habitGoals.js';
-import { periodKey } from './habitOutstanding.js';
+import { periodKey, tracksDate } from './habitOutstanding.js';
 import { isoDate, parseDate, sundayOf } from './weekGoals.js';
 
 export const GOAL_AREAS = [
@@ -68,6 +71,9 @@ export const STARTER_GOALS = {
   ],
 };
 
+/** Judged a day at a time. */
+export const isDaily = (g) => g.type === 'days' && !!g.daily;
+
 export function lifeGoalList(saved, area, habits = [], screenDays = null) {
   const list = saved?.goals?.[area];
   const goals = (Array.isArray(list) ? list : STARTER_GOALS[area]).filter(g => g?.id && LIFE_TYPES[g.type]);
@@ -114,18 +120,38 @@ export function lifeGoals(saved, area, todayKey, { habits = [], habitLog = {}, s
     const { unit, unitOne, kind, step, max } = LIFE_TYPES[g.type];
     const first = earliest(Object.keys(logs[g.id]));
     const start = g.habitId ? marks[g.id].since : byHand(g) ? earliest([g.since || tabStart, first]) : first;
+    const byDay = isDaily(g);
     return {
+      ...(byDay ? { byDay, start: start || null } : {}),
       key: g.id, icon: g.icon || '🎯', label: g.name, per: (g.habitId ? habitNote(g.type === 'times') : g.note) || LIFE_TYPES[g.type].label,
-      unit, unitOne, kind, step, max, habit: g.habitId ? habitOf(g) : undefined, marks: marks[g.id],
+      unit: byDay ? '%' : unit, unitOne: byDay ? undefined : unitOne, kind, step, max, habit: g.habitId ? habitOf(g) : undefined, marks: marks[g.id],
       daily: g.type === 'screen' ? { from: first, to: todayKey } : undefined,
       since: start ? isoDate(sundayOf(parseDate(start))) : null,
     };
   });
   return {
     defs,
-    data: { life: { defs, logs }, todayKey },
-    targets: Object.fromEntries(list.map(g => [g.id, Number(g.target) || 0])),
+    data: { life: { defs, logs, todayKey }, todayKey },
+    targets: Object.fromEntries(list.map(g => [g.id, isDaily(g) ? 100 : Number(g.target) || 0])),
   };
+}
+
+/**
+ * A daily goal over `dates`: days `done`, days `due` that are settled, and
+ * whether today is still `pending`. A day the habit was skipped or isn't tracked
+ * on isn't due, and today isn't a miss until it's over.
+ */
+export function dailyCounts(def, dates, { logs, todayKey }) {
+  const out = { done: 0, due: 0, pending: false };
+  for (const d of dates) {
+    if (!def.start || d < def.start || d > todayKey) continue;
+    if (logs[def.key][d] > 0) { out.done++; out.due++; continue; }
+    const missed = def.marks?.missed[d];
+    if (!missed && (def.marks?.skipped[d] || (def.habit && !tracksDate(def.habit, parseDate(d))))) continue;
+    if (d === todayKey && !missed) out.pending = true;
+    else out.due++;
+  }
+  return out;
 }
 
 /** A habit that was only skipped on these dates, or wasn't due, isn't a miss. */
@@ -143,10 +169,15 @@ function perDay({ from, to }, dates, minutes) {
 }
 
 /** Each goal's total over `dates`; null where there's nothing to judge. */
-export function lifeActuals(dates, { defs, logs }) {
+export function lifeActuals(dates, life) {
+  const { defs, logs } = life;
   // Nothing entered in the tab at all isn't proof of having spent nothing.
   const used = defs.some(def => !def.marks && !def.daily && dates.some(d => logs[def.key][d] > 0));
   return Object.fromEntries(defs.map(def => {
+    if (def.byDay) {
+      const { done, due } = dailyCounts(def, dates, life);
+      return [def.key, due ? Math.round((done / due) * 100) : null];
+    }
     if (!def.since || dates[dates.length - 1] < def.since) return [def.key, null];
     if (def.daily) return [def.key, perDay(def.daily, dates, logs[def.key])];
     // Work goals arrive already counted; a week without a count is unknown, not 0.
