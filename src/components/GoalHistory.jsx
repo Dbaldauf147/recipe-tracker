@@ -1,4 +1,4 @@
-// One goal's past ten weeks or months. Click one for its days.
+// One goal's past twelve weeks or months. Click one for its days.
 import { useMemo, useState } from 'react';
 import { goalStatusText, goalValueText, isMet } from '../utils/goals';
 import { addsUp, goalDays, goalPeriods, isDayCount } from '../utils/goalPeriods';

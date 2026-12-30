@@ -205,9 +205,9 @@ export function isMet(def, actual, target) {
 export const isGoalOn = (def, target) => def.kind === 'max' || target > 0;
 
 // ── Weeks ──────────────────────────────────────────────────────────────────
-export const TREND_WEEKS = 10;
+export const TREND_WEEKS = 12;
 
-export const TREND_MONTHS = 10;
+export const TREND_MONTHS = 12;
 
 /** A week with nothing recorded is left out of the rates rather than counted as
  *  a miss — it would also score seven rest days. */
@@ -225,8 +225,8 @@ function weeksBack(start, n) {
   return Array.from({ length: n }, (_, i) => weekDates(addDays(start, -7 * i)));
 }
 
-/** Weeks that START inside the ten months ending with this week, newest first
- *  (about 43). */
+/** Weeks that START inside the twelve months ending with this week, newest
+ *  first (about 52). */
 export function monthWeeks(start, months = TREND_MONTHS) {
   const end = addDays(start, 6);
   const lastDay = new Date(end.getFullYear(), end.getMonth() - months + 1, 0).getDate();
@@ -267,8 +267,8 @@ export function summarizeGoals(weekStart, data, targets) {
     const met = got.filter(v => isMet(def, v, targets[def.key])).length;
     return { met, weeks: got.length, pct: Math.round((met / got.length) * 100) };
   };
-  const tenWeeks = weeksBack(lastDone, TREND_WEEKS);
-  const tenMonths = monthWeeks(lastDone);
+  const rateWeeks = weeksBack(lastDone, TREND_WEEKS);
+  const rateMonths = monthWeeks(lastDone);
   const trend = weeksBack(start, TREND_WEEKS).reverse();
   const now = weekActuals(week, data);
   const defs = GOAL_DEFS.filter(d => !d.needs || data[d.needs]);
@@ -281,14 +281,14 @@ export function summarizeGoals(weekStart, data, targets) {
       def, target, actual, onTrack,
       met: good && !onTrack,
       pct: goalPct(def, actual, target),
-      tenWeeks: rate(def, tenWeeks),
-      tenMonths: rate(def, tenMonths),
+      weekRate: rate(def, rateWeeks),
+      monthRate: rate(def, rateMonths),
       history: trend.map(w => actualsOf(w)?.[def.key] ?? null),
     };
   });
   const order = (r) => (r ? r.pct : 101);
   rows.sort((a, b) => a.pct - b.pct
-    || order(a.tenWeeks) - order(b.tenWeeks) || order(a.tenMonths) - order(b.tenMonths));
+    || order(a.weekRate) - order(b.weekRate) || order(a.monthRate) - order(b.monthRate));
   return {
     rows, running,
     met: rows.filter(r => r.met).length,
@@ -300,10 +300,10 @@ export function summarizeGoals(weekStart, data, targets) {
 /** Fewer finished weeks than this is too little to call a goal strong or weak. */
 export const MIN_GROUP_WEEKS = 3;
 
-/** By how often a goal was met in the past ten weeks, at the percentages where
+/** By how often a goal was met in the past twelve months, at the percentages where
  *  the weekly email turns its figures green and amber. */
 const GROUPS = [
-  { key: 'strong', label: 'Strong', note: 'met in at least 80% of the past 10 weeks', has: r => r.pct >= 80 },
+  { key: 'strong', label: 'Strong', note: `met in at least 80% of weeks in the past ${TREND_MONTHS} months`, has: r => r.pct >= 80 },
   { key: 'stable', label: 'Stable', note: 'met in 50–79%', has: r => r.pct >= 50 },
   { key: 'weak', label: 'Weak', note: 'met in less than 50%', has: () => true },
 ];
@@ -311,8 +311,8 @@ const TOO_NEW = { key: 'new', label: 'Too new to tell', note: `fewer than ${MIN_
 
 /** summarizeGoals' rows in groups, keeping their order. Empty groups are left out. */
 export function groupGoals(rows) {
-  const groupOf = ({ tenWeeks }) => (!tenWeeks || tenWeeks.weeks < MIN_GROUP_WEEKS
-    ? TOO_NEW : GROUPS.find(g => g.has(tenWeeks)));
+  const groupOf = ({ monthRate }) => (!monthRate || monthRate.weeks < MIN_GROUP_WEEKS
+    ? TOO_NEW : GROUPS.find(g => g.has(monthRate)));
   return [...GROUPS, TOO_NEW]
     .map(({ key, label, note }) => ({ key, label, note, rows: rows.filter(r => groupOf(r).key === key) }))
     .filter(g => g.rows.length > 0);

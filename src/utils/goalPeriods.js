@@ -1,10 +1,10 @@
-// The Goals page's history for one goal: ten weeks or ten months, and the days
+// The Goals page's history for one goal: twelve weeks or twelve months, and the days
 // inside any one of them. Every figure goes through weekActuals, so a week here
 // always reads the same as that week in the table.
 import { isMet, weekActuals, weekHasActivity } from './goals.js';
 import { addDays, isoDate, parseDate, sundayOf, weekDates } from './weekGoals.js';
 
-export const PERIOD_COUNT = 10;
+export const PERIOD_COUNT = 12;
 
 /** Goals that tick once per day (weights, rest, sauna…): a day is yes or no. */
 export const isDayCount = (def) => def.unit === ' days';
@@ -39,7 +39,7 @@ function monthValue(def, dates, data) {
   return Math.round((v / Math.max(1, counted.length / 7)) * 10) / 10;
 }
 
-/** The ten weeks or months ending with the week starting `weekStart`, oldest
+/** The twelve weeks or months ending with the week starting `weekStart`, oldest
  *  first. `value` is null when nothing was logged. */
 export function goalPeriods(def, view, weekStart, data) {
   const start = sundayOf(weekStart);

@@ -34,27 +34,27 @@ test('weeks read the same as the table, for every goal', () => {
 test('months end with the current one and average their own nights', () => {
   const d = data({ dailyLog: log('2026-11-01', '2026-12-30', k => ({ sleep: k < '2026-12' ? 6 : 8 })) });
   const months = goalPeriods(def('sleep'), 'month', START, d);
-  assert.equal(months.length, 10);
-  assert.deepEqual([months[0].key, months[9].key], ['2026-03-01', '2026-12-01']);
+  assert.equal(months.length, 12);
+  assert.deepEqual([months[0].key, months[11].key], ['2026-01-01', '2026-12-01']);
   assert.deepEqual(months.slice(-3).map(m => m.value), [null, 6, 8]);
-  assert.equal(months[9].dates.length, 31);
+  assert.equal(months[11].dates.length, 31);
 });
 
 test('a month of a days-a-week goal is a weekly average', () => {
   // November 2026 is 30 days; 9 lifting days is 2.1 a week.
   const lifts = Array.from({ length: 9 }, (_, i) => [`2026-11-${String(i * 3 + 1).padStart(2, '0')}`, lift]);
   const d = data({ dailyLog: log('2026-11-01', '2026-11-30'), workoutsByDate: new Map(lifts) });
-  assert.equal(goalPeriods(def('weights'), 'month', START, d)[8].value, 2.1);
+  assert.equal(goalPeriods(def('weights'), 'month', START, d)[10].value, 2.1);
 });
 
 test('one workout on the 1st is not seven a week', () => {
   const d = data({ todayKey: '2026-12-01', workoutsByDate: new Map([['2026-12-01', lift]]) });
-  assert.equal(goalPeriods(def('weights'), 'month', weekStartOf('2026-12-01'), d)[9].value, 1);
+  assert.equal(goalPeriods(def('weights'), 'month', weekStartOf('2026-12-01'), d)[11].value, 1);
 });
 
 test('weeks with nothing logged do not turn into rest days', () => {
   const d = data({ dailyLog: log('2026-11-01', '2026-11-07') });
-  assert.equal(goalPeriods(def('rest'), 'month', START, d)[8].value, 7);
+  assert.equal(goalPeriods(def('rest'), 'month', START, d)[10].value, 7);
   assert.equal(goalDays(def('rest'), ['2026-11-07', '2026-11-08'], 2, d)[1].value, null);
 });
 
