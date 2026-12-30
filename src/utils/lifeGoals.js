@@ -3,14 +3,16 @@
 // there they go through goals.js like the Health goals, for the same table,
 // rates and history.
 //
-// Goals with a `habitId` are the exception: they read a habit's marks (habitGoals.js).
+// Two kinds are the exception. A goal with a `habitId` reads that habit's marks
+// (habitGoals.js), and a `screen` goal reads the Instagram time the phone tracks
+// (lib/screenTime.js), averaged per day.
 //
 // A 'days' goal with `daily: true` is judged a day at a time instead of by the
 // week. Its figure is the share of days done, so its target is 100%.
 //
 // Saved as { goals: { [area]: [goal] }, logs: { [goalId]: { 'YYYY-MM-DD': n } },
-// habitsPulled: { [area]: true } }. The last says the tab's habits are already in
-// the saved list, so one you removed stays removed.
+// habitsPulled: { [area]: n } }. The last says the goals that add themselves to the
+// tab are already in the saved list, so one you removed stays removed.
 import { habitDays, habitNote, isOffWeek, withPulledHabits } from './habitGoals.js';
 import { periodKey, tracksDate } from './habitOutstanding.js';
 import { isoDate, parseDate, sundayOf } from './weekGoals.js';
@@ -29,7 +31,21 @@ export const LIFE_TYPES = {
   times: { label: 'Times a week', unit: ' times', unitOne: ' time', kind: 'min', step: 1, max: 1, target: 1 },
   save: { label: 'Dollars a week, at least', unit: '$', kind: 'min', step: 25, max: 100000, target: 100 },
   limit: { label: 'Dollars a week, at most', unit: '$', kind: 'max', step: 25, max: 100000, target: 100 },
+  screen: { label: 'Minutes a day, at most', unit: ' min/day', kind: 'max', step: 5, max: 600, target: 30 },
 };
+
+/** Raise a tab's number when a goal starts adding itself there, or anyone who has
+ *  already changed that tab never gets it. `true` is an old 1. */
+const PULL_VERSION = { personal: 2 };
+export const pullVersion = (area) => PULL_VERSION[area] || 1;
+const hasPulled = (saved, area) => Number(saved?.habitsPulled?.[area] || 0) >= pullVersion(area);
+
+/** The Instagram time goal, for anyone whose phone tracks it. */
+export const SCREEN_GOAL = {
+  id: 'instagram-time', icon: '📱', name: 'Instagram time', type: 'screen', target: 30,
+  note: 'The most minutes a day you want on Instagram, averaged over the week. Counted by the phone app, as in Settings → Instagram Usage',
+};
+export const hasScreenTime = (screenDays) => Object.values(screenDays || {}).some(d => d?.instagram > 0);
 
 /** What each tab starts with, until you change it. */
 export const STARTER_GOALS = {
@@ -58,10 +74,12 @@ export const STARTER_GOALS = {
 /** Judged a day at a time. */
 export const isDaily = (g) => g.type === 'days' && !!g.daily;
 
-export function lifeGoalList(saved, area, habits = []) {
+export function lifeGoalList(saved, area, habits = [], screenDays = null) {
   const list = saved?.goals?.[area];
   const goals = (Array.isArray(list) ? list : STARTER_GOALS[area]).filter(g => g?.id && LIFE_TYPES[g.type]);
-  return saved?.habitsPulled?.[area] ? goals : withPulledHabits(goals, area, habits, saved?.logs);
+  if (hasPulled(saved, area)) return goals;
+  const out = withPulledHabits(goals, area, habits, saved?.logs);
+  return area === 'personal' && hasScreenTime(screenDays) && !out.some(g => g.type === 'screen') ? [...out, SCREEN_GOAL] : out;
 }
 
 /** A typed target or amount as a number the goal can use, or null. */
@@ -87,22 +105,27 @@ export function withLog(saved, id, date, value) {
  * From then on a week with no entry is a miss. Null: never used, nothing to judge.
  * A goal that follows a habit counts from the habit's first mark.
  */
-export function lifeGoals(saved, area, todayKey, { habits = [], habitLog = {} } = {}) {
-  const list = lifeGoalList(saved, area, habits);
+export function lifeGoals(saved, area, todayKey, { habits = [], habitLog = {}, screenDays = null } = {}) {
+  const list = lifeGoalList(saved, area, habits, screenDays);
+  const minutes = Object.fromEntries(Object.entries(screenDays || {})
+    .filter(([d, apps]) => apps?.instagram > 0 && d <= todayKey).map(([d, apps]) => [d, apps.instagram / 60]));
   const habitOf = g => habits.find(h => h.id === g.habitId);
   const marks = Object.fromEntries(list.filter(g => g.habitId).map(g => [g.id, habitDays(habitOf(g), habitLog, todayKey)]));
-  const logs = Object.fromEntries(list.map(g => [g.id, marks[g.id]?.days || saved?.logs?.[g.id] || {}]));
+  const logs = Object.fromEntries(list.map(g => [g.id, g.type === 'screen' ? minutes : marks[g.id]?.days || saved?.logs?.[g.id] || {}]));
   const earliest = days => days.filter(Boolean).sort()[0];
+  const byHand = g => !g.habitId && g.type !== 'screen';
   // A habit's history says nothing about when you began logging the others.
-  const tabStart = earliest(list.filter(g => !g.habitId).flatMap(g => Object.keys(logs[g.id])));
+  const tabStart = earliest(list.filter(byHand).flatMap(g => Object.keys(logs[g.id])));
   const defs = list.map(g => {
     const { unit, unitOne, kind, step, max } = LIFE_TYPES[g.type];
-    const start = g.habitId ? marks[g.id].since : earliest([g.since || tabStart, ...Object.keys(logs[g.id])]);
-    const daily = isDaily(g);
+    const first = earliest(Object.keys(logs[g.id]));
+    const start = g.habitId ? marks[g.id].since : byHand(g) ? earliest([g.since || tabStart, first]) : first;
+    const byDay = isDaily(g);
     return {
-      ...(daily ? { daily, start: start || null } : {}),
+      ...(byDay ? { byDay, start: start || null } : {}),
       key: g.id, icon: g.icon || '🎯', label: g.name, per: (g.habitId ? habitNote(g.type === 'times') : g.note) || LIFE_TYPES[g.type].label,
-      unit: daily ? '%' : unit, unitOne: daily ? undefined : unitOne, kind, step, max, habit: g.habitId ? habitOf(g) : undefined, marks: marks[g.id],
+      unit: byDay ? '%' : unit, unitOne: byDay ? undefined : unitOne, kind, step, max, habit: g.habitId ? habitOf(g) : undefined, marks: marks[g.id],
+      daily: g.type === 'screen' ? { from: first, to: todayKey } : undefined,
       since: start ? isoDate(sundayOf(parseDate(start))) : null,
     };
   });
@@ -137,17 +160,26 @@ function habitExcused({ marks, habit }, dates) {
   return dates.some(d => marks.skipped[d]) || dates.every(d => isOffWeek(habit, periodKey('Weekly', parseDate(d))));
 }
 
+/** Minutes a day over the days tracked, a day with none counting as 0. A whole week
+ *  with none is more likely tracking that was off. */
+function perDay({ from, to }, dates, minutes) {
+  const days = dates.filter(d => d >= from && d <= to);
+  if (!days.length || (dates.length >= 7 && !days.some(d => minutes[d] > 0))) return null;
+  return Math.round(days.reduce((sum, d) => sum + (minutes[d] || 0), 0) / days.length);
+}
+
 /** Each goal's total over `dates`; null where there's nothing to judge. */
 export function lifeActuals(dates, life) {
   const { defs, logs } = life;
   // Nothing entered in the tab at all isn't proof of having spent nothing.
-  const used = defs.some(def => !def.marks && dates.some(d => logs[def.key][d] > 0));
+  const used = defs.some(def => !def.marks && !def.daily && dates.some(d => logs[def.key][d] > 0));
   return Object.fromEntries(defs.map(def => {
-    if (def.daily) {
+    if (def.byDay) {
       const { done, due } = dailyCounts(def, dates, life);
       return [def.key, due ? Math.round((done / due) * 100) : null];
     }
     if (!def.since || dates[dates.length - 1] < def.since) return [def.key, null];
+    if (def.daily) return [def.key, perDay(def.daily, dates, logs[def.key])];
     // Work goals arrive already counted; a week without a count is unknown, not 0.
     if (def.counted && !dates.some(d => d in logs[def.key])) return [def.key, null];
     if (def.kind === 'max' && !used) return [def.key, null];

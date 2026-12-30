@@ -12,7 +12,7 @@ import { fetchOuraRecent, loadOuraHistory, loadOuraWorkouts } from '../utils/our
 import { buildWorkoutsByDate, isoDate, saunaDatesOf } from '../utils/weekGoals';
 import {
   GOAL_DEFS, GOAL_FIELDS, TREND_MONTHS, TREND_WEEKS,
-  goalTargets, goalWrite, summarizeGoals,
+  goalNumber, goalTargets, goalWrite, stepsByDay, summarizeGoals,
 } from '../utils/goals';
 import { CARDIO_GOALS, cardioMinutesByDay, cardioRange } from '../utils/cardioGoals';
 import { mergeOuraWorkouts } from '../utils/ouraLinks';
@@ -74,6 +74,7 @@ export function HealthGoals({ user, weekStart, showCardio }) {
   const [mealsLoad, setMealsLoad] = useState(uid ? 'loading' : 'ready');
   const [saveFailed, setSaveFailed] = useState(false);
   const [wearableSleep, setWearableSleep] = useState(() => sleepByDay(cachedWhoopDaily()));
+  const [ouraDaily, setOuraDaily] = useState({});
   const [ring, setRing] = useState({ days: [], workouts: [] });
   const maxHr = useMaxHeartRate(user);
   const [openKey, setOpenKey] = useState(null);
@@ -110,7 +111,9 @@ export function HealthGoals({ user, weekStart, showCardio }) {
     });
     // Whoop over Oura where both have a night, as on the Sleep tab.
     Promise.all([loadOuraHistory(uid).catch(() => ({})), loadWhoopHistory(uid)]).then(([oura, whoop]) => {
-      if (!cancelled) setWearableSleep(sleepByDay(oura, cachedWhoopDaily(), whoop));
+      if (cancelled) return;
+      setWearableSleep(sleepByDay(oura, cachedWhoopDaily(), whoop));
+      setOuraDaily(oura);
     });
     return () => { cancelled = true; };
   }, [uid]);
@@ -178,16 +181,16 @@ export function HealthGoals({ user, weekStart, showCardio }) {
       workoutsByDate: buildWorkoutsByDate(workouts, fields.workoutTypeCategories, stretchNames),
       saunaDates: saunaDatesOf(workouts),
       wearableSleep,
+      steps: stepsByDay(local.dailyLog, ouraDaily),
       cardioMinutes,
       todayKey,
     };
-  }, [local, workouts, fields.stretchRoutines, fields.workoutTypeCategories, wearableSleep, cardioMinutes, todayKey]);
+  }, [local, workouts, fields.stretchRoutines, fields.workoutTypeCategories, wearableSleep, ouraDaily, cardioMinutes, todayKey]);
   const summary = useMemo(() => summarizeGoals(weekStart, data, targets), [weekStart, data, targets]);
 
   function renderEditor(def, row) {
     const target = targets[def.key];
     const locked = load !== 'ready' && goalWrite(def.key, 0, targets).store === 'user';
-    const pct = def.unit === '%' ? '%' : '';
     const step = dir => {
       // From an in-between figure (48 g, stepping by 5) go to the next round one.
       const n = target / def.step;
@@ -198,7 +201,7 @@ export function HealthGoals({ user, weekStart, showCardio }) {
       <div className={styles.editor}>
         <div className={styles.stepper}>
           <button type="button" onClick={() => step(-1)} disabled={locked || target <= 0} aria-label={`Lower the ${def.label} goal`}>−</button>
-          <output aria-label={`${def.label} goal`}>{target}{pct}</output>
+          <output aria-label={`${def.label} goal`}>{goalNumber(def, target)}</output>
           <button type="button" onClick={() => step(1)} disabled={locked || target >= def.max} aria-label={`Raise the ${def.label} goal`}>+</button>
         </div>
         <p className={styles.editorHint}>

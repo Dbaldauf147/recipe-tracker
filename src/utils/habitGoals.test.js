@@ -115,3 +115,9 @@ test('a new daily goal has nothing to judge before it began', () => {
   assert.equal(goalResultText(s.rows[0]), '0 / 1 day');
   assert.equal(s.met, 0);
 });
+
+test('a meditation habit shows up in Personal Development', () => {
+  const list = [{ id: 'm1', name: 'Meditation', cadence: 'Daily' }, ...habits];
+  assert.equal(lifeGoalList({}, 'personal', list).find(g => g.habitId)?.id, 'habit-m1');
+  assert.equal(lifeGoalList({}, 'relationships', list).some(g => g.habitId === 'm1'), false);
+});

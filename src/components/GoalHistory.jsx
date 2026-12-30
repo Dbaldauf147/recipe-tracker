@@ -7,7 +7,7 @@ import { parseDate } from '../utils/weekGoals';
 import styles from './WeeklyGoalsPage.module.css';
 
 const VIEWS = [['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']];
-const isTick = def => def.daily || isDayCount(def);
+const isTick = def => def.byDay || isDayCount(def);
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const fmt = (key, opts) => parseDate(key).toLocaleDateString('en-US', opts);
 const shortDate = key => fmt(key, { month: 'short', day: 'numeric' });
@@ -47,10 +47,10 @@ function DayGrid({ def, days }) {
 }
 
 export function GoalHistory({ def, target, weekStart, data }) {
-  const [view, setView] = useState(def.daily ? 'day' : 'week');
+  const [view, setView] = useState(def.byDay ? 'day' : 'week');
   const [openKey, setOpenKey] = useState(null);
   // A goal made of ticks has a day view; the others open a week to see its days.
-  const views = VIEWS.filter(([id]) => id !== 'day' || def.daily || def.unit === ' days');
+  const views = VIEWS.filter(([id]) => id !== 'day' || def.byDay || def.unit === ' days');
   const recent = useMemo(() => (view === 'day' ? goalDays(def, recentDays(weekStart), target, data) : []), [def, view, weekStart, target, data]);
   const periods = useMemo(() => (view === 'day' ? [] : goalPeriods(def, view, weekStart, data)), [def, view, weekStart, data]);
   const open = periods.find(p => p.key === openKey);

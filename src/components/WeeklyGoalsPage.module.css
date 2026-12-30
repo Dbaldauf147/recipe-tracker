@@ -117,6 +117,8 @@
 .yearHead strong { font-size: var(--font-size-2xl); font-variant-numeric: tabular-nums; }
 .yearTrack { position: relative; height: 14px; border-radius: 7px; background: var(--color-surface-alt); }
 .yearTrack .fill { border-radius: 7px; }
+.yearTrack .fillBooked { opacity: 0.35; }
+.yearTrack .fill + .fill { position: absolute; top: 0; left: 0; }
 .paceMark { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--color-text); box-shadow: 0 0 0 2px var(--color-surface); }
 .yearNote { margin: var(--space-3) 0 0; font-size: var(--font-size-sm); line-height: 1.5; color: var(--color-text-secondary); }
 .yearStats { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-8); margin: var(--space-4) 0 0; }

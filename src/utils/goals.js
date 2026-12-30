@@ -5,7 +5,7 @@
 // both "how often" columns are the weekly summary email's WEEK GOALS table —
 // see summarizeGoals / summarizeGoalTrend in lib/weeklySummary.js.
 // Keep the two in step: for a finished week this page and the email must agree.
-// Sleep, protein per meal, fiber per meal and eating out aren't in the email.
+// Sleep, steps, protein per meal, fiber per meal and eating out aren't in the email.
 //
 // MIRRORED with the phone app's src/utils/goals.ts (PrepDay repo). Pure, so
 // `npm test` can load it: no Firebase, no CSS modules.
@@ -20,6 +20,8 @@ const days = { unit: ' days', unitOne: ' day' };
 
 export const GOAL_DEFS = [
   { key: 'sleep', icon: '🛌', label: 'Sleep', per: 'Hours asleep a night, averaged over the week', unit: ' h/night', kind: 'min', step: 0.5, max: 12 },
+  // Only shown once there are steps to count, and on the website only.
+  { key: 'steps', icon: '👟', label: 'Steps', per: 'Steps a day, averaged over the week’s finished days. From Apple Health, or your Oura ring', needs: 'steps', unit: '', kind: 'min', step: 500, max: 50000 },
   ...WORKOUT_CATS.map((c) => ({
     key: c.key, icon: c.icon, label: c.label,
     per: c.key === 'rest' ? 'Days a week with no workout' : `Days a week with a ${c.label.toLowerCase()} workout`,
@@ -45,11 +47,13 @@ export const GOAL_DEFS = [
  *  are shared with the Week Plan and the phone. */
 export const GOAL_FIELDS = [
   'workoutWeeklyGoals', 'saunaGoal', 'sleepGoalHours', 'fiberPerMealGoal', 'eatingOutWeeklyMax',
-  'cardioMinuteGoals',
+  'cardioMinuteGoals', 'stepGoal',
 ];
 
 /** 7 hours is the usual minimum advised for adults. */
 export const DEFAULT_SLEEP_HOURS = 7;
+
+export const DEFAULT_STEPS = 10000;
 
 export const DEFAULT_EATING_OUT_MAX = 3;
 
@@ -86,6 +90,7 @@ export function goalTargets(fields, nutritionGoals) {
     veg: round1(saved(n.vegServings) ?? 5),
     fruit: round1(saved(n.fruitServings) ?? 2),
     sleep: saved(fields?.sleepGoalHours) ?? DEFAULT_SLEEP_HOURS,
+    steps: saved(fields?.stepGoal) ?? DEFAULT_STEPS,
     proteinMeal: saved(n.proteinPerMeal) ?? perMeal(n.protein) ?? DEFAULT_PROTEIN_PER_MEAL,
     fiberMeal: saved(fields?.fiberPerMealGoal) ?? perMeal(n.fiber) ?? DEFAULT_FIBER_PER_MEAL,
     eatingOut: saved(fields?.eatingOutWeeklyMax) ?? DEFAULT_EATING_OUT_MAX,
@@ -106,6 +111,7 @@ export function goalWrite(key, value, targets) {
       };
     case 'sauna': return { store: 'user', field: 'saunaGoal', value: normalizeSaunaGoal(value) };
     case 'sleep': return { store: 'user', field: 'sleepGoalHours', value };
+    case 'steps': return { store: 'user', field: 'stepGoal', value };
     case 'fiberMeal': return { store: 'user', field: 'fiberPerMealGoal', value };
     case 'eatingOut': return { store: 'user', field: 'eatingOutWeeklyMax', value };
     case 'cardioLong':
@@ -135,6 +141,27 @@ function sleepAverage(week, data) {
       nights.push(hours);
   }
   return nights.length ? round1(nights.reduce((a, b) => a + b, 0) / nights.length) : null;
+}
+
+/** Steps by day: Apple Health's, or the ring's where it has none. The phone
+ *  writes 0 for a day it knows nothing about. Undefined when there are none. */
+export function stepsByDay(dailyLog, ouraDaily) {
+  const out = {};
+  for (const source of [ouraDaily, dailyLog]) {
+    for (const [date, d] of Object.entries(source || {})) {
+      if (Number(d?.steps) > 0) out[date] = Math.round(Number(d.steps));
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Average over the days with a count. Today is still adding up, so it's left out
+ *  unless it's all there is. */
+function stepsAverage(week, data) {
+  const days = week.filter(d => data.steps?.[d]);
+  const done = days.filter(d => d < data.todayKey);
+  const use = done.length ? done : days;
+  return use.length ? Math.round(use.reduce((sum, d) => sum + data.steps[d], 0) / use.length) : null;
 }
 
 /** Average protein and fiber per main meal. Two lunch items make one lunch, and
@@ -190,6 +217,7 @@ export function weekActuals(week, data) {
     veg: produce.veg,
     fruit: produce.fruit,
     sleep: sleepAverage(week, data),
+    steps: stepsAverage(week, data),
     proteinMeal: perMealAvg.protein,
     fiberMeal: perMealAvg.fiber,
     // With no meals recorded at all, "0 meals out" would be a win nobody earned.
@@ -301,7 +329,7 @@ export function summarizeGoals(weekStart, data, targets, allDefs = GOAL_DEFS) {
   const rows = defs.filter(d => isGoalOn(d, targets[d.key])).map(def => {
     const target = targets[def.key];
     const history = trend.map(w => actualsOf(w)?.[def.key] ?? null);
-    if (def.daily) return dailyRow(def, target, { start, week, running, data, history });
+    if (def.byDay) return dailyRow(def, target, { start, week, running, data, history });
     const actual = now[def.key];
     const good = isMet(def, actual, target);
     const onTrack = good && running && def.kind === 'max';
@@ -347,7 +375,7 @@ export function groupGoals(rows) {
 }
 
 // ── Words ──────────────────────────────────────────────────────────────────
-const num = (n) => String(round1(n));
+const num = (n) => round1(n).toLocaleString('en-US', { maximumFractionDigits: 1 });
 
 /** A goal's figure with its sign, if it has one: "57%", "$1,250", "2.5". */
 export function goalNumber(def, n) {

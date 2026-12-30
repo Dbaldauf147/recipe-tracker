@@ -12,6 +12,7 @@ const PULLED = {
     { match: /^daily reach[ -]?out$/i, icon: '💌', replaces: 'reach-out' },
     { match: /\bnext week(['’]?s)? plans?\b/i, icon: '🗓️' },
   ],
+  personal: [{ match: /\bmeditat/i, icon: '🧘' }],
 };
 
 /** Only these can be judged week by week. */
