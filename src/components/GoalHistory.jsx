@@ -49,8 +49,6 @@ function DayGrid({ def, days }) {
 export function GoalHistory({ def, target, weekStart, data }) {
   const [view, setView] = useState(def.byDay ? 'day' : 'week');
   const [openKey, setOpenKey] = useState(null);
-  // A goal made of ticks has a day view; the others open a week to see its days.
-  const views = VIEWS.filter(([id]) => id !== 'day' || def.byDay || def.unit === ' days');
   const recent = useMemo(() => (view === 'day' ? goalDays(def, recentDays(weekStart), target, data) : []), [def, view, weekStart, target, data]);
   const periods = useMemo(() => (view === 'day' ? [] : goalPeriods(def, view, weekStart, data)), [def, view, weekStart, data]);
   const open = periods.find(p => p.key === openKey);
@@ -65,7 +63,7 @@ export function GoalHistory({ def, target, weekStart, data }) {
     <div className={styles.history}>
       <div className={styles.historyHead}>
         <div className={styles.viewSwitch} role="group" aria-label="Show results by">
-          {views.map(([id, label]) => (
+          {VIEWS.map(([id, label]) => (
             <button key={id} type="button" aria-pressed={view === id} onClick={() => { setView(id); setOpenKey(null); }}>{label}</button>
           ))}
         </div>
