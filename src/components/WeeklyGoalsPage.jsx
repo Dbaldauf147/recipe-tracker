@@ -1,13 +1,16 @@
-// The Goals page: weekly goals in four tabs. Health is worked out from what the
-// app already records; the others are logged by hand or follow a habit.
+// The Goals page: goals in tabs. Health is worked out from what the app already
+// records, Work (the owner's only) comes from Prospect Tracker, and the others are
+// logged by hand or follow a habit.
 //
 // (GoalsPage.jsx is something else: the what-do-you-want-to-use-this-for step
 // of onboarding.)
 import { useState } from 'react';
 import { addDays, isoDate, sundayOf } from '../utils/weekGoals';
 import { GOAL_AREAS } from '../utils/lifeGoals';
+import { OWNER_EMAIL } from '../utils/pageAccess';
 import { HealthGoals } from './HealthGoals';
 import { LifeGoals } from './LifeGoals';
+import { WorkGoals } from './WorkGoals';
 import styles from './WeeklyGoalsPage.module.css';
 
 const shortDate = d => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
@@ -15,6 +18,7 @@ const shortDate = d => d.toLocaleDateString('en-US', { month: 'short', day: 'num
 export function WeeklyGoalsPage({ user, onClose, showCardio }) {
   const [area, setArea] = useState('health');
   const [weekStart, setWeekStart] = useState(() => sundayOf(new Date()));
+  const areas = GOAL_AREAS.filter(a => !a.ownerOnly || user?.email?.toLowerCase() === OWNER_EMAIL);
   const isThisWeek = isoDate(weekStart) === isoDate(sundayOf(new Date()));
   const range = `${shortDate(weekStart)} – ${shortDate(addDays(weekStart, 6))}`;
 
@@ -30,7 +34,7 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
         </div>
       </div>
       <nav className={styles.tabs} aria-label="Kinds of goals">
-        {GOAL_AREAS.map(a => (
+        {areas.map(a => (
           <button key={a.key} type="button" aria-current={a.key === area ? 'page' : undefined} onClick={() => setArea(a.key)}>{a.label}</button>
         ))}
       </nav>
@@ -38,7 +42,8 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
       <div hidden={area !== 'health'}>
         <HealthGoals user={user} weekStart={weekStart} showCardio={showCardio} />
       </div>
-      {area !== 'health' && <LifeGoals key={area} area={area} user={user} weekStart={weekStart} />}
+      {area === 'work' && <WorkGoals weekStart={weekStart} />}
+      {area !== 'health' && area !== 'work' && <LifeGoals key={area} area={area} user={user} weekStart={weekStart} />}
     </div>
   );
 }

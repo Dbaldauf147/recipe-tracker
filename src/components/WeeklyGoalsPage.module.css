@@ -111,12 +111,29 @@
 .off > button { min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-full); border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text-secondary); cursor: pointer; }
 .footnote { margin: var(--space-4) 0 0; font-size: var(--font-size-xs); line-height: 1.5; color: var(--color-text-secondary); }
 
+.yearCard { padding: var(--space-5); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+.yearHead { margin: 0 0 var(--space-3); font-size: var(--font-size-md); }
+.yearHead strong { font-size: var(--font-size-2xl); font-variant-numeric: tabular-nums; }
+.yearTrack { position: relative; height: 14px; border-radius: 7px; background: var(--color-surface-alt); }
+.yearTrack .fill { border-radius: 7px; }
+.paceMark { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--color-text); box-shadow: 0 0 0 2px var(--color-surface); }
+.yearNote { margin: var(--space-3) 0 0; font-size: var(--font-size-sm); line-height: 1.5; color: var(--color-text-secondary); }
+.yearStats { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-8); margin: var(--space-4) 0 0; }
+.yearStats dt { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
+.yearStats dd { margin: 0; font-size: var(--font-size-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
+.yearStats dd span { font-size: var(--font-size-sm); font-weight: 400; color: var(--color-text-secondary); }
+.sectionTitle { margin: var(--space-6) 0 var(--space-2); font-size: var(--font-size-lg); font-weight: 700; }
+.weekFigure { display: flex; flex-direction: column; align-items: center; padding: var(--space-1) 0; font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+
 /* Six columns don't fit a phone: each goal becomes name + result, the bar, then
    the two rates and the line. */
 @media (max-width: 700px) {
-  .tabs button { flex: 0 1 auto; padding: 0 var(--space-2); font-size: var(--font-size-sm); line-height: 1.2; }
-  .table, .table tbody { display: block; }
-  .table thead { display: none; }
+  .tabs { justify-content: space-between; }
+  .tabs button { flex: 0 1 auto; padding: 0 2px; font-size: var(--font-size-sm); line-height: 1.2; }
+  .table:not(.kpiTable), .table:not(.kpiTable) tbody { display: block; }
+  .table:not(.kpiTable) thead { display: none; }
+  .table.kpiTable th, .table.kpiTable td { padding: var(--space-2); }
+  .kpiTable .num { white-space: normal; }
   .groupRow, .table .groupRow th { display: block; }
   .row { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: var(--space-2) var(--space-3); padding: var(--space-3); border-bottom: 1px solid var(--color-border-light); }
   .table .row td { padding: 0; border: none; }

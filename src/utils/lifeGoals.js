@@ -17,6 +17,7 @@ export const GOAL_AREAS = [
   { key: 'relationships', label: 'Relationships' },
   { key: 'finance', label: 'Finance' },
   { key: 'personal', label: 'Personal Development' },
+  { key: 'work', label: 'Work', ownerOnly: true },
 ];
 
 /** What a goal can count. */
@@ -116,6 +117,8 @@ export function lifeActuals(dates, { defs, logs }) {
   const used = defs.some(def => !def.marks && dates.some(d => logs[def.key][d] > 0));
   return Object.fromEntries(defs.map(def => {
     if (!def.since || dates[dates.length - 1] < def.since) return [def.key, null];
+    // Work goals arrive already counted; a week without a count is unknown, not 0.
+    if (def.counted && !dates.some(d => d in logs[def.key])) return [def.key, null];
     if (def.kind === 'max' && !used) return [def.key, null];
     const total = dates.reduce((sum, d) => sum + (Number(logs[def.key][d]) || 0), 0);
     if (def.marks && !total && habitExcused(def, dates)) return [def.key, null];
