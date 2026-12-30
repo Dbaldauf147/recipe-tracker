@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GOAL_DEFS, goalStatusText, goalTargets, goalValueText, goalWrite, groupGoals, monthWeeks, summarizeGoals, weekActuals, weekStartOf, } from './goals.js';
+import { GOAL_DEFS, goalStatusText, goalTargets, goalValueText, goalWrite, groupGoals, monthWeeks, stepsByDay, summarizeGoals, weekActuals, weekStartOf, } from './goals.js';
 import { addDays, buildWorkoutsByDate, isoDate, saunaDatesOf, weekDates } from './weekGoals.js';
 import { summarizeGoals as emailGoals, summarizeGoalTrend, summarizeGoalTrendMonths } from '../../lib/weeklySummary.js';
 const START = weekStartOf('2026-12-20'); // Sun Dec 20 – Sat Dec 26
@@ -169,4 +169,20 @@ test('groups go by the past twelve months, not the past weeks, and a few weeks i
   assert.deepEqual(groups.map(g => [g.key, g.rows.map(x => x.def.key).join('')]),
     [['weak', 'a'], ['stable', 'cg'], ['strong', 'be'], ['new', 'df']]);
   assert.deepEqual(groupGoals([r('a', 1, 10)]).map(g => g.key), ['weak']);
+});
+
+test('steps: the phone’s count, the ring’s where it has none, and not a day still running', () => {
+  const steps = stepsByDay(
+    { [WEEK[0]]: { steps: 12000 }, [WEEK[1]]: { steps: 0 }, [AFTER]: { steps: 900 } },
+    { [WEEK[0]]: { steps: 5 }, [WEEK[1]]: { steps: 9001 }, '2026-12-29': { steps: 11000 } },
+  );
+  const d = data({ steps });
+  assert.equal(weekActuals(WEEK, d).steps, 10501);
+  assert.equal(weekActuals(weekDates(weekStartOf(AFTER)), d).steps, 11000);
+  assert.equal(weekActuals([AFTER], d).steps, 900);
+  const r = row(summarizeGoals(START, d, goalTargets({}, {})), 'steps');
+  assert.equal(goalValueText(r.def, r.actual, r.target), '10,501 / 10,000');
+  // No steps from anywhere: no row.
+  assert.equal(stepsByDay({ [WEEK[0]]: { steps: 0 } }, {}), undefined);
+  assert.equal(row(summarizeGoals(START, data(), goalTargets({}, {})), 'steps'), undefined);
 });

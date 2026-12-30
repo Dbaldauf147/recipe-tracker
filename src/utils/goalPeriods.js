@@ -64,13 +64,14 @@ export function goalPeriods(def, view, weekStart, data) {
 }
 
 /** One entry per day. `good` is whether the day by itself reached the goal; a
- *  weekly limit (meals out) can't be judged on one day, so it stays null. */
+ *  weekly limit (meals out) can't be judged on one day, so it stays null. A limit
+ *  per day (`daily`) can. */
 export function goalDays(def, dates, target, data) {
   const counted = new Set(countedDays(def, dates, data));
   return dates.map(date => {
     const value = counted.has(date) ? weekActuals([date], data)[def.key] : null;
     let good = null;
-    if (value != null && def.kind !== 'max') good = isDayCount(def) ? value > 0 : isMet(def, value, target);
+    if (value != null && (def.kind !== 'max' || def.daily)) good = isDayCount(def) ? value > 0 : isMet(def, value, target);
     return { date, value, good, future: date > data.todayKey };
   });
 }
