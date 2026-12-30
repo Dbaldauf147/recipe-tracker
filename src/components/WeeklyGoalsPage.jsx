@@ -16,7 +16,7 @@ import { fetchOuraRecent, loadOuraHistory, loadOuraWorkouts } from '../utils/our
 import { addDays, buildWorkoutsByDate, isoDate, saunaDatesOf, sundayOf } from '../utils/weekGoals';
 import {
   GOAL_DEFS, GOAL_FIELDS, TREND_MONTHS, TREND_WEEKS,
-  goalStatusText, goalTargets, goalValueText, goalWrite, summarizeGoals,
+  goalStatusText, goalTargets, goalValueText, goalWrite, groupGoals, summarizeGoals,
 } from '../utils/goals';
 import { CARDIO_GOALS, cardioMinutesByDay, cardioRange } from '../utils/cardioGoals';
 import { mergeOuraWorkouts } from '../utils/ouraLinks';
@@ -289,39 +289,44 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
             <th className={styles.num}>{TREND_WEEKS} wks</th><th className={styles.num}>{TREND_MONTHS} mos</th><th className={styles.num}>Trend</th>
           </tr>
         </thead>
-        <tbody>
-          {summary.rows.map(r => {
-            const { def } = r;
-            const isOpen = openKey === def.key;
-            const over = def.kind === 'max' && r.actual > r.target;
-            // A limit's bar fills with what's been used; the rest fill toward the goal.
-            const width = def.kind === 'max' ? Math.min(100, ((r.actual ?? 0) / Math.max(r.target, 1)) * 100) : r.pct;
-            const color = over ? styles.fillOver : (r.met || r.onTrack ? styles.fillMet : '');
-            return (
-              <Fragment key={def.key}>
-                <tr className={styles.row} onClick={() => setOpenKey(isOpen ? null : def.key)}>
-                  <td className={styles.goalCell}>
-                    <button type="button" className={styles.goalBtn} aria-expanded={isOpen} title={`${def.label}: change the goal or see past results`}>
-                      <span aria-hidden="true">{def.icon}</span> {def.label}
-                    </button>
-                    {def.needs === 'cardioMinutes' && <span className={styles.count}>{cardioRange(CARDIO_GOALS.find(g => g.goalKey === def.key), maxHr.value)}</span>}
-                  </td>
-                  <td className={styles.barCell}>
-                    <div className={styles.track}><div className={`${styles.fill} ${color}`} style={{ width: `${width}%` }} /></div>
-                  </td>
-                  <td className={`${styles.num} ${styles.resultCell}`}>
-                    {goalValueText(def, r.actual, r.target)}
-                    <span className={`${styles.status} ${r.met ? styles.statusMet : ''}`}>{goalStatusText(r)}</span>
-                  </td>
-                  <td className={styles.num} data-label={`${TREND_WEEKS} wks`}><Rate rate={r.tenWeeks} /></td>
-                  <td className={styles.num} data-label={`${TREND_MONTHS} mos`}><Rate rate={r.tenMonths} /></td>
-                  <td className={`${styles.num} ${styles.trendCell}`}><Sparkline row={r} weekStart={weekStart} /></td>
-                </tr>
-                {isOpen && <tr className={styles.editorRow}><td colSpan={6}>{renderEditor(def, r)}</td></tr>}
-              </Fragment>
-            );
-          })}
-        </tbody>
+        {groupGoals(summary.rows).map(group => (
+          <tbody key={group.key}>
+            <tr className={`${styles.groupRow} ${styles[group.key]}`}>
+              <th colSpan={6} scope="rowgroup">{group.label} <span>{group.note}</span></th>
+            </tr>
+            {group.rows.map(r => {
+              const { def } = r;
+              const isOpen = openKey === def.key;
+              const over = def.kind === 'max' && r.actual > r.target;
+              // A limit's bar fills with what's been used; the rest fill toward the goal.
+              const width = def.kind === 'max' ? Math.min(100, ((r.actual ?? 0) / Math.max(r.target, 1)) * 100) : r.pct;
+              const color = over ? styles.fillOver : (r.met || r.onTrack ? styles.fillMet : '');
+              return (
+                <Fragment key={def.key}>
+                  <tr className={styles.row} onClick={() => setOpenKey(isOpen ? null : def.key)}>
+                    <td className={styles.goalCell}>
+                      <button type="button" className={styles.goalBtn} aria-expanded={isOpen} title={`${def.label}: change the goal or see past results`}>
+                        <span aria-hidden="true">{def.icon}</span> {def.label}
+                      </button>
+                      {def.needs === 'cardioMinutes' && <span className={styles.count}>{cardioRange(CARDIO_GOALS.find(g => g.goalKey === def.key), maxHr.value)}</span>}
+                    </td>
+                    <td className={styles.barCell}>
+                      <div className={styles.track}><div className={`${styles.fill} ${color}`} style={{ width: `${width}%` }} /></div>
+                    </td>
+                    <td className={`${styles.num} ${styles.resultCell}`}>
+                      {goalValueText(def, r.actual, r.target)}
+                      <span className={`${styles.status} ${r.met ? styles.statusMet : ''}`}>{goalStatusText(r)}</span>
+                    </td>
+                    <td className={styles.num} data-label={`${TREND_WEEKS} wks`}><Rate rate={r.tenWeeks} /></td>
+                    <td className={styles.num} data-label={`${TREND_MONTHS} mos`}><Rate rate={r.tenMonths} /></td>
+                    <td className={`${styles.num} ${styles.trendCell}`}><Sparkline row={r} weekStart={weekStart} /></td>
+                  </tr>
+                  {isOpen && <tr className={styles.editorRow}><td colSpan={6}>{renderEditor(def, r)}</td></tr>}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        ))}
       </table>
 
       {summary.off.length > 0 && (

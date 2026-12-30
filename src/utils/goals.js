@@ -296,6 +296,28 @@ export function summarizeGoals(weekStart, data, targets) {
   };
 }
 
+// ── Groups ─────────────────────────────────────────────────────────────────
+/** Fewer finished weeks than this is too little to call a goal strong or weak. */
+export const MIN_GROUP_WEEKS = 3;
+
+/** By how often a goal was met in the past ten weeks, at the percentages where
+ *  the weekly email turns its figures green and amber. */
+const GROUPS = [
+  { key: 'strong', label: 'Strong', note: 'met in at least 80% of the past 10 weeks', has: r => r.pct >= 80 },
+  { key: 'stable', label: 'Stable', note: 'met in 50–79%', has: r => r.pct >= 50 },
+  { key: 'weak', label: 'Weak', note: 'met in less than 50%', has: () => true },
+];
+const TOO_NEW = { key: 'new', label: 'Too new to tell', note: `fewer than ${MIN_GROUP_WEEKS} finished weeks so far` };
+
+/** summarizeGoals' rows in groups, keeping their order. Empty groups are left out. */
+export function groupGoals(rows) {
+  const groupOf = ({ tenWeeks }) => (!tenWeeks || tenWeeks.weeks < MIN_GROUP_WEEKS
+    ? TOO_NEW : GROUPS.find(g => g.has(tenWeeks)));
+  return [...GROUPS, TOO_NEW]
+    .map(({ key, label, note }) => ({ key, label, note, rows: rows.filter(r => groupOf(r).key === key) }))
+    .filter(g => g.rows.length > 0);
+}
+
 // ── Words ──────────────────────────────────────────────────────────────────
 const num = (n) => String(round1(n));
 
