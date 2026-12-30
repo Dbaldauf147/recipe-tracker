@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { fetchOuraRecent, loadOuraWorkouts } from '../utils/ouraClient';
 import { ouraWorkoutsOn, mergeOuraWorkouts, daysToFetch } from '../utils/ouraLinks';
 import { useMaxHeartRate } from '../hooks/useMaxHeartRate';
@@ -12,6 +11,11 @@ function todayKey() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+
+const dayLabel = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', {
+  weekday: 'short', month: 'short', day: 'numeric',
+  ...(d.slice(0, 4) !== todayKey().slice(0, 4) ? { year: 'numeric' } : {}),
+});
 
 function describe(w) {
   const mins = Math.round((Date.parse(w.end) - Date.parse(w.start)) / 60000);
@@ -36,26 +40,29 @@ export function OuraLinkButton({ exercise, linked, onClick }) {
   );
 }
 
-/** Pick which Oura workout an exercise was, then see its zones. */
-export function OuraLinkDialog({ user, date, exercise, linkedId, onLink, onClose }) {
-  const [workouts, setWorkouts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState('ok'); // ok | disconnected | needsPermission | error
+/**
+ * The exercise popup's Heart rate tab: pick which Oura workout a session was,
+ * then see its zones. `dates` are the days this exercise was logged, newest
+ * first; `links` is what useOuraLinks returns.
+ */
+export function OuraLinkPanel({ user, exercise, dates, initialDate, links }) {
+  const [date, setDate] = useState(initialDate);
+  const [workouts, setWorkouts] = useState(null); // null until the stored ones are read
+  const [checked, setChecked] = useState({ date: null, status: 'ok' }); // status: ok | disconnected | needsPermission | error
   const [saveError, setSaveError] = useState('');
   const [choosing, setChoosing] = useState(false);
   const maxHr = useMaxHeartRate(user);
-  const cardRef = useRef(null);
-  const closeRef = useRef(onClose);
-  useEffect(() => { closeRef.current = onClose; });
+  const storedRef = useRef(null);
 
   // What's stored first, then Oura itself when the day may have something new.
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      let known = [];
-      try {
-        known = await loadOuraWorkouts(user.uid);
-      } catch { if (!cancelled) setStatus('error'); }
+      let status = 'ok';
+      if (!storedRef.current) {
+        try { storedRef.current = await loadOuraWorkouts(user.uid); } catch { status = 'error'; }
+      }
+      const known = storedRef.current || [];
       if (cancelled) return;
       setWorkouts(known);
       const days = daysToFetch(date, todayKey(), ouraWorkoutsOn(known, date).length > 0);
@@ -63,92 +70,87 @@ export function OuraLinkDialog({ user, date, exercise, linkedId, onLink, onClose
         try {
           const recent = await fetchOuraRecent(user, days, { heartRate: true });
           if (cancelled) return;
-          setWorkouts(mergeOuraWorkouts(known, recent.workouts));
+          const all = mergeOuraWorkouts(known, recent.workouts);
+          if (storedRef.current) storedRef.current = all;
+          setWorkouts(all);
           const hr = recent.heartRateStatus;
-          setStatus(!recent.connected ? 'disconnected' : hr === 'needsPermission' ? hr : hr === 'error' ? hr : 'ok');
-        } catch { if (!cancelled) setStatus('error'); }
+          if (!recent.connected) status = 'disconnected';
+          else if (hr === 'needsPermission' || hr === 'error') status = hr;
+        } catch { status = 'error'; }
       }
-      if (!cancelled) setLoading(false);
+      if (!cancelled) setChecked({ date, status });
     })();
     return () => { cancelled = true; };
   }, [user, date]);
 
-  useEffect(() => {
-    const opener = document.activeElement;
-    cardRef.current?.focus();
-    const onKey = (e) => { if (e.key === 'Escape') closeRef.current(); };
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('keydown', onKey); opener?.focus?.(); };
-  }, []);
-
   async function choose(id) {
     setSaveError('');
     setChoosing(false);
-    try { await onLink(id); } catch { setSaveError('That didn’t save. Please try again.'); }
+    try { await links.setLink(date, exercise, id); } catch { setSaveError('That didn’t save. Please try again.'); }
   }
 
+  const loading = checked.date !== date;
+  const status = loading ? 'ok' : checked.status;
+  const linkedId = links.linkFor(date, exercise);
   const sameDay = ouraWorkoutsOn(workouts, date);
-  const linked = linkedId ? workouts.find(w => w.id === linkedId) : null;
-  const day = new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const linked = linkedId ? (workouts || []).find(w => w.id === linkedId) : null;
   const showList = !linkedId || choosing || (!linked && !loading);
 
-  return createPortal(
-    <div className={styles.overlay} onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className={styles.card} ref={cardRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Oura heart rate for ${exercise}`}>
-        <div className={styles.header}>
-          <div>
-            <h3 className={styles.title}>{exercise}</h3>
-            <div className={styles.meta}>{day}</div>
+  return (
+    <div>
+      <label className={styles.session}>
+        Session
+        <select value={date} onChange={e => { setDate(e.target.value); setChoosing(false); setSaveError(''); }}>
+          {dates.map(d => (
+            <option key={d} value={d}>{dayLabel(d)}{links.linkFor(d, exercise) ? ' (linked)' : ''}</option>
+          ))}
+        </select>
+      </label>
+
+      {linked && !choosing && (
+        <>
+          <div className={styles.linkedName}>{cap(linked.name)}</div>
+          <div className={styles.meta}>{describe(linked)}</div>
+          {linked.heartRate
+            ? <WorkoutHeartRate hr={linked.heartRate} name={exercise} maxHr={maxHr.value} />
+            : !loading && status === 'ok' && <p className={styles.note}>Oura has no heart rate for this workout.</p>}
+          {linked.heartRate && !maxHr.value && (
+            <p className={styles.note}>To see zones, enter your max heart rate on the Oura page, under Heart rate trends.</p>
+          )}
+          <div className={styles.actions}>
+            <button type="button" onClick={() => setChoosing(true)}>Change</button>
+            <button type="button" onClick={() => choose(null)}>Unlink</button>
           </div>
-          <button type="button" className={styles.close} onClick={onClose} aria-label="Close">×</button>
-        </div>
+        </>
+      )}
 
-        {linked && !choosing && (
-          <>
-            <div className={styles.linkedName}>{cap(linked.name)}</div>
-            <div className={styles.meta}>{describe(linked)}</div>
-            {linked.heartRate
-              ? <WorkoutHeartRate hr={linked.heartRate} name={exercise} maxHr={maxHr.value} />
-              : !loading && status === 'ok' && <p className={styles.note}>Oura has no heart rate for this workout.</p>}
-            {linked.heartRate && !maxHr.value && (
-              <p className={styles.note}>To see zones, enter your max heart rate on the Oura page, under Heart rate trends.</p>
-            )}
-            <div className={styles.actions}>
-              <button type="button" onClick={() => setChoosing(true)}>Change</button>
-              <button type="button" onClick={() => choose(null)}>Unlink</button>
-            </div>
-          </>
-        )}
+      {showList && sameDay.length > 0 && (
+        <>
+          <p className={styles.note}>Which Oura workout was this?</p>
+          <ul className={styles.list}>
+            {sameDay.map(w => (
+              <li key={w.id}>
+                <button type="button" className={styles.option} aria-pressed={w.id === linkedId} onClick={() => choose(w.id)}>
+                  <strong>{cap(w.name)}</strong>
+                  <span className={styles.meta}>{describe(w)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
 
-        {showList && sameDay.length > 0 && (
-          <>
-            <p className={styles.note}>Which Oura workout was this?</p>
-            <ul className={styles.list}>
-              {sameDay.map(w => (
-                <li key={w.id}>
-                  <button type="button" className={styles.option} aria-pressed={w.id === linkedId} onClick={() => choose(w.id)}>
-                    <strong>{cap(w.name)}</strong>
-                    <span className={styles.meta}>{describe(w)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-
-        {loading && <p className={styles.note} role="status">Checking Oura…</p>}
-        {!loading && showList && sameDay.length === 0 && status === 'ok' && (
-          <p className={styles.note}>
-            No Oura workouts found for {day}. If you just finished, open the Oura app so your ring can sync, then try
-            again. For older workouts, use Load full history on the Oura page.
-          </p>
-        )}
-        {status === 'disconnected' && <p className={styles.note}>Oura isn’t connected. Connect it again on the Oura page.</p>}
-        {status === 'needsPermission' && <p className={styles.note}>Prep Day needs permission to read heart rate. On the Oura page, click Allow heart rate.</p>}
-        {status === 'error' && <p className={styles.error}>Couldn’t load everything from Oura. Close this and try again.</p>}
-        {saveError && <p className={styles.error} role="alert">{saveError}</p>}
-      </div>
-    </div>,
-    document.body,
+      {loading && <p className={styles.note} role="status">Checking Oura…</p>}
+      {!loading && showList && sameDay.length === 0 && status === 'ok' && (
+        <p className={styles.note}>
+          No Oura workouts found for {dayLabel(date)}. If you just finished, open the Oura app so your ring can sync, then try
+          again. For older workouts, use Load full history on the Oura page.
+        </p>
+      )}
+      {status === 'disconnected' && <p className={styles.note}>Oura isn’t connected. Connect it again on the Oura page.</p>}
+      {status === 'needsPermission' && <p className={styles.note}>Prep Day needs permission to read heart rate. On the Oura page, click Allow heart rate.</p>}
+      {status === 'error' && <p className={styles.error}>Couldn’t load everything from Oura. Close this window and try again.</p>}
+      {saveError && <p className={styles.error} role="alert">{saveError}</p>}
+    </div>
   );
 }
