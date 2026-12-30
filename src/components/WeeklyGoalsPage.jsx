@@ -1,5 +1,5 @@
-// The Goals page: weekly goals in three tabs. Health is worked out from what the
-// app already records; Relationships and Finance are logged by hand.
+// The Goals page: weekly goals in four tabs. Health is worked out from what the
+// app already records; the others are logged by hand or follow a habit.
 //
 // (GoalsPage.jsx is something else: the what-do-you-want-to-use-this-for step
 // of onboarding.)

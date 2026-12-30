@@ -1,4 +1,4 @@
-// Where the Relationships and Finance goals live: users/{uid}/data/lifeGoals, or
+// Where the goals of every tab but Health live: users/{uid}/data/lifeGoals, or
 // this browser when there's no account.
 import { deleteField, doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';

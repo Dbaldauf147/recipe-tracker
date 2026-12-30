@@ -114,6 +114,7 @@
 /* Six columns don't fit a phone: each goal becomes name + result, the bar, then
    the two rates and the line. */
 @media (max-width: 700px) {
+  .tabs button { flex: 0 1 auto; padding: 0 var(--space-2); font-size: var(--font-size-sm); line-height: 1.2; }
   .table, .table tbody { display: block; }
   .table thead { display: none; }
   .groupRow, .table .groupRow th { display: block; }

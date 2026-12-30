@@ -1,4 +1,4 @@
-// The Relationships and Finance tabs of the Goals page. Open a goal to log a day,
+// The Relationships, Finance and Personal Development tabs of the Goals page. Open a goal to log a day,
 // change it, or see its history.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TREND_MONTHS, TREND_WEEKS, isGoalOn, summarizeGoals } from '../utils/goals';
@@ -111,6 +111,7 @@ function MarkHabit({ habit, weekly, habitLog, weekStart, todayKey, onMark }) {
 }
 
 const ADD_TYPES = ['days', 'save', 'limit'];
+const NAME_HINT = { relationships: 'Write to Grandma', finance: 'Pay down the card', personal: 'Practice guitar' };
 
 function AddGoal({ area, disabled, habits, onAdd, onAddHabit }) {
   const [open, setOpen] = useState(false);
@@ -139,7 +140,7 @@ function AddGoal({ area, disabled, habits, onAdd, onAddHabit }) {
         setOpen(false);
       }}
     >
-      {!fromHabit && <label>Goal<input autoFocus value={name} maxLength={60} placeholder={area === 'finance' ? 'Pay down the card' : 'Write to Grandma'} onChange={e => setName(e.target.value)} /></label>}
+      {!fromHabit && <label>Goal<input autoFocus value={name} maxLength={60} placeholder={NAME_HINT[area]} onChange={e => setName(e.target.value)} /></label>}
       <label>Counts
         <select value={type} onChange={e => { setType(e.target.value); setTarget(String(LIFE_TYPES[e.target.value]?.target ?? 1)); }}>
           {ADD_TYPES.map(k => <option key={k} value={k}>{LIFE_TYPES[k].label}</option>)}

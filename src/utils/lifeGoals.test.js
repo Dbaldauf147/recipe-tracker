@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STARTER_GOALS, lifeGoalList, lifeGoals, lifeNumber, withLog } from './lifeGoals.js';
+import { GOAL_AREAS, STARTER_GOALS, lifeGoalList, lifeGoals, lifeNumber, withLog } from './lifeGoals.js';
 import { goalStatusText, goalValueText, summarizeGoals, weekStartOf } from './goals.js';
 import { goalPeriods } from './goalPeriods.js';
 
@@ -58,4 +58,13 @@ test('dollars: totals, wording, and a limit in a week with nothing entered', () 
 test('clearing a day removes it, and typed amounts are cleaned up', () => {
   assert.deepEqual(withLog(withLog({}, 'a', TODAY, 5), 'a', TODAY, 0).logs.a, {});
   assert.deepEqual(['$1,250.456', '0', '', 'abc', '-5'].map(t => lifeNumber(t)), [1250.46, 0, null, null, null]);
+});
+
+test('every tab but Health has goals to start with, and no two share an id', () => {
+  const areas = GOAL_AREAS.map(a => a.key).filter(k => k !== 'health');
+  assert.deepEqual(Object.keys(STARTER_GOALS).sort(), [...areas].sort());
+  // Entries are saved by goal id alone, whichever tab it's in.
+  const ids = areas.flatMap(a => lifeGoalList({}, a).map(g => g.id));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(areas.every(a => lifeGoalList({}, a).length > 0));
 });
