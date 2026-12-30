@@ -3,7 +3,13 @@
 // there they go through goals.js like the Health goals, for the same table,
 // rates and history.
 //
-// Saved as { goals: { [area]: [goal] }, logs: { [goalId]: { 'YYYY-MM-DD': n } } }.
+// Goals with a `habitId` are the exception: they read a habit's marks (habitGoals.js).
+//
+// Saved as { goals: { [area]: [goal] }, logs: { [goalId]: { 'YYYY-MM-DD': n } },
+// habitsPulled: { [area]: true } }. The last says the tab's habits are already in
+// the saved list, so one you removed stays removed.
+import { habitDays, isOffWeek, withPulledHabits } from './habitGoals.js';
+import { periodKey } from './habitOutstanding.js';
 import { isoDate, parseDate, sundayOf } from './weekGoals.js';
 
 export const GOAL_AREAS = [
@@ -15,6 +21,7 @@ export const GOAL_AREAS = [
 /** What a goal can count. */
 export const LIFE_TYPES = {
   days: { label: 'Days a week', unit: ' days', unitOne: ' day', kind: 'min', step: 1, max: 7, target: 1 },
+  times: { label: 'Times a week', unit: ' times', unitOne: ' time', kind: 'min', step: 1, max: 1, target: 1 },
   save: { label: 'Dollars a week, at least', unit: '$', kind: 'min', step: 25, max: 100000, target: 100 },
   limit: { label: 'Dollars a week, at most', unit: '$', kind: 'max', step: 25, max: 100000, target: 100 },
 };
@@ -36,9 +43,10 @@ export const STARTER_GOALS = {
   ],
 };
 
-export function lifeGoalList(saved, area) {
+export function lifeGoalList(saved, area, habits = []) {
   const list = saved?.goals?.[area];
-  return (Array.isArray(list) ? list : STARTER_GOALS[area]).filter(g => g?.id && LIFE_TYPES[g.type]);
+  const goals = (Array.isArray(list) ? list : STARTER_GOALS[area]).filter(g => g?.id && LIFE_TYPES[g.type]);
+  return saved?.habitsPulled?.[area] ? goals : withPulledHabits(goals, area, habits, saved?.logs);
 }
 
 /** A typed target or amount as a number the goal can use, or null. */
@@ -62,18 +70,22 @@ export function withLog(saved, id, date, value) {
  * Each def's `since` is the Sunday it starts counting: when it was added, or for
  * a starter goal when the tab was first used, or its own first entry if earlier.
  * From then on a week with no entry is a miss. Null: never used, nothing to judge.
+ * A goal that follows a habit counts from the habit's first mark.
  */
-export function lifeGoals(saved, area, todayKey) {
-  const list = lifeGoalList(saved, area);
-  const logs = Object.fromEntries(list.map(g => [g.id, saved?.logs?.[g.id] || {}]));
+export function lifeGoals(saved, area, todayKey, { habits = [], habitLog = {} } = {}) {
+  const list = lifeGoalList(saved, area, habits);
+  const habitOf = g => habits.find(h => h.id === g.habitId);
+  const marks = Object.fromEntries(list.filter(g => g.habitId).map(g => [g.id, habitDays(habitOf(g), habitLog, todayKey)]));
+  const logs = Object.fromEntries(list.map(g => [g.id, marks[g.id]?.days || saved?.logs?.[g.id] || {}]));
   const earliest = days => days.filter(Boolean).sort()[0];
-  const tabStart = earliest(Object.values(logs).flatMap(Object.keys));
+  // A habit's history says nothing about when you began logging the others.
+  const tabStart = earliest(list.filter(g => !g.habitId).flatMap(g => Object.keys(logs[g.id])));
   const defs = list.map(g => {
     const { unit, unitOne, kind, step, max } = LIFE_TYPES[g.type];
-    const start = earliest([g.since || tabStart, ...Object.keys(logs[g.id])]);
+    const start = g.habitId ? marks[g.id].since : earliest([g.since || tabStart, ...Object.keys(logs[g.id])]);
     return {
       key: g.id, icon: g.icon || '🎯', label: g.name, per: g.note || LIFE_TYPES[g.type].label,
-      unit, unitOne, kind, step, max,
+      unit, unitOne, kind, step, max, habit: g.habitId ? habitOf(g) : undefined, marks: marks[g.id],
       since: start ? isoDate(sundayOf(parseDate(start))) : null,
     };
   });
@@ -84,14 +96,21 @@ export function lifeGoals(saved, area, todayKey) {
   };
 }
 
+/** A habit that was only skipped on these dates, or wasn't due, isn't a miss. */
+function habitExcused({ marks, habit }, dates) {
+  if (dates.some(d => marks.missed[d])) return false;
+  return dates.some(d => marks.skipped[d]) || dates.every(d => isOffWeek(habit, periodKey('Weekly', parseDate(d))));
+}
+
 /** Each goal's total over `dates`; null where there's nothing to judge. */
 export function lifeActuals(dates, { defs, logs }) {
   // Nothing entered in the tab at all isn't proof of having spent nothing.
-  const used = Object.values(logs).some(days => dates.some(d => days[d] > 0));
+  const used = defs.some(def => !def.marks && dates.some(d => logs[def.key][d] > 0));
   return Object.fromEntries(defs.map(def => {
     if (!def.since || dates[dates.length - 1] < def.since) return [def.key, null];
     if (def.kind === 'max' && !used) return [def.key, null];
     const total = dates.reduce((sum, d) => sum + (Number(logs[def.key][d]) || 0), 0);
+    if (def.marks && !total && habitExcused(def, dates)) return [def.key, null];
     return [def.key, Math.round(total * 100) / 100];
   }));
 }

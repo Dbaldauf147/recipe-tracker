@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { habitDays, habitGoal } from './habitGoals.js';
+import { STARTER_GOALS, lifeGoalList, lifeGoals, withLog } from './lifeGoals.js';
+import { summarizeGoals, weekStartOf } from './goals.js';
+import { goalDays, goalPeriods } from './goalPeriods.js';
+import { periodKey } from './habitOutstanding.js';
+import { addDays, isoDate, parseDate } from './weekGoals.js';
+
+const TODAY = '2026-12-30'; // a Wednesday
+const reach = { id: 'r1', name: 'Daily Reach Out', cadence: 'Daily' };
+const plans = { id: 'p1', name: 'Make next week plans w/Sam', cadence: 'Weekly', weekDays: ['friday'] };
+const habits = [reach, plans, { id: 'x', name: 'Floss', cadence: 'Daily' }];
+const week = day => periodKey('Weekly', parseDate(day));
+function summary(habitLog, { saved = {}, list = habits, day = TODAY } = {}) {
+  const { defs, data, targets } = lifeGoals(saved, 'relationships', TODAY, { habits: list, habitLog });
+  const s = summarizeGoals(weekStartOf(day), data, targets, defs);
+  return { data, targets, row: k => s.rows.find(r => r.def.key === k) };
+}
+
+test('the two habits are pulled in, the first in place of the starter like it', () => {
+  const ids = lifeGoalList({}, 'relationships', habits).map(g => g.id);
+  assert.deepEqual(ids, ['date-night', 'phone-free', 'see-friends', 'call-family', 'habit-r1', 'habit-p1']);
+  assert.deepEqual(lifeGoalList({}, 'finance', habits), STARTER_GOALS.finance);
+  assert.deepEqual(lifeGoalList({}, 'relationships', []), STARTER_GOALS.relationships);
+  // Entries already made by hand are not thrown away.
+  assert.ok(lifeGoalList(withLog({}, 'reach-out', TODAY, 1), 'relationships', habits).some(g => g.id === 'reach-out'));
+});
+
+test('one you removed does not come back', () => {
+  const saved = { goals: { relationships: [habitGoal(plans)] }, habitsPulled: { relationships: true } };
+  assert.deepEqual(lifeGoalList(saved, 'relationships', habits).map(g => g.habitId), ['p1']);
+});
+
+test('a daily habit counts its done days, from its first mark', () => {
+  const habitLog = {};
+  for (let i = 1; i <= 16; i++) habitLog[isoDate(addDays(parseDate(TODAY), -i))] = { r1: i === 5 ? 'missed' : i === 6 ? 'exceeded' : 'done' };
+  const s = summary(habitLog); // Dec 14 to Dec 29
+  const r = s.row('habit-r1');
+  assert.deepEqual([r.actual, r.target], [3, 7]);
+  // Dec 13–19 has six days, Dec 20–26 has six done and a miss.
+  assert.deepEqual([r.monthRate.met, r.monthRate.weeks], [0, 2]);
+  assert.equal(s.row('date-night').actual, null, 'the habit does not start the other goals');
+});
+
+test('a weekly habit is once a week, on its due day, or today if that is ahead', () => {
+  const habitLog = { [week('2026-12-14')]: { p1: 'done' }, [week('2026-12-21')]: { p1: 'missed' }, [week(TODAY)]: { p1: 'done' } };
+  assert.deepEqual(Object.keys(habitDays(plans, habitLog, TODAY).days).sort(), ['2026-12-18', TODAY]);
+  const s = summary(habitLog);
+  const r = s.row('habit-p1');
+  assert.deepEqual([r.actual, r.target, r.met], [1, 1, true]);
+  assert.deepEqual([r.monthRate.met, r.monthRate.weeks], [1, 2]);
+  assert.deepEqual(goalPeriods(r.def, 'week', weekStartOf(TODAY), s.data).slice(-4).map(p => p.value), [null, 1, 0, 1]);
+  assert.deepEqual(goalDays(r.def, ['2026-12-17', '2026-12-18'], 1, s.data).map(d => d.good), [false, true]);
+});
+
+test('a skipped week is left out, and so is an off week', () => {
+  const skipped = summary({ [week('2026-12-07')]: { p1: 'done' }, [week('2026-12-14')]: { p1: 'skipped' } });
+  // Dec 6 met, Dec 13 skipped, Dec 20 never marked.
+  assert.deepEqual([skipped.row('habit-p1').monthRate.met, skipped.row('habit-p1').monthRate.weeks], [1, 2]);
+  const biweekly = { ...plans, weekEvery: 2, weekAnchor: week('2026-12-07') };
+  const off = summary({ [week('2026-12-07')]: { p1: 'done' }, [week('2026-12-21')]: { p1: 'done' } }, { list: [biweekly] });
+  assert.deepEqual([off.row('habit-p1').monthRate.met, off.row('habit-p1').monthRate.weeks], [2, 2]);
+});
+
+test('a deleted habit has nothing to judge', () => {
+  const saved = { goals: { relationships: [habitGoal(reach)] }, habitsPulled: { relationships: true } };
+  assert.equal(summary({}, { saved, list: [] }).row('habit-r1').actual, null);
+});

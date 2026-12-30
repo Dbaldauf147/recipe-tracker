@@ -2,8 +2,9 @@
 // change it, or see its history.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TREND_MONTHS, TREND_WEEKS, isGoalOn, summarizeGoals } from '../utils/goals';
+import { canBeGoal, habitGoal } from '../utils/habitGoals';
 import { LIFE_TYPES, lifeGoalList, lifeGoals, lifeNumber, withLog } from '../utils/lifeGoals';
-import { loadLifeGoals, saveLifeGoalList, saveLifeGoalLog } from '../utils/lifeGoalsStore';
+import { loadHabitMarks, loadLifeGoals, saveLifeGoalList, saveLifeGoalLog } from '../utils/lifeGoalsStore';
 import { isoDate, parseDate, weekDates } from '../utils/weekGoals';
 import { GoalHistory } from './GoalHistory';
 import { GoalsTable } from './GoalsTable';
@@ -66,13 +67,18 @@ function LogDays({ goal, days, weekStart, todayKey, onLog }) {
   );
 }
 
-function AddGoal({ area, disabled, onAdd }) {
+const ADD_TYPES = ['days', 'save', 'limit'];
+
+function AddGoal({ area, disabled, habits, onAdd, onAddHabit }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [type, setType] = useState('days');
   const [target, setTarget] = useState('1');
-  const amount = lifeNumber(target, LIFE_TYPES[type].max);
-  const ready = cleanName(name) && amount != null && (amount > 0 || type === 'limit');
+  const [habitId, setHabitId] = useState('');
+  const fromHabit = type === 'habit';
+  const habit = habits.find(h => h.id === habitId);
+  const amount = fromHabit ? null : lifeNumber(target, LIFE_TYPES[type].max);
+  const ready = fromHabit ? !!habit : cleanName(name) && amount != null && (amount > 0 || type === 'limit');
 
   if (!open) return <button type="button" className={styles.plainBtn} disabled={disabled} onClick={() => setOpen(true)}>+ Add a goal</button>;
   return (
@@ -81,18 +87,31 @@ function AddGoal({ area, disabled, onAdd }) {
       onSubmit={e => {
         e.preventDefault();
         if (!ready) return;
-        onAdd({ name: cleanName(name), type, target: type === 'days' ? Math.round(amount) || 1 : amount });
+        if (fromHabit) onAddHabit(habit);
+        else onAdd({ name: cleanName(name), type, target: type === 'days' ? Math.round(amount) || 1 : amount });
         setName('');
+        setHabitId('');
+        setType('days');
+        setTarget('1');
         setOpen(false);
       }}
     >
-      <label>Goal<input autoFocus value={name} maxLength={60} placeholder={area === 'finance' ? 'Pay down the card' : 'Write to Grandma'} onChange={e => setName(e.target.value)} /></label>
+      {!fromHabit && <label>Goal<input autoFocus value={name} maxLength={60} placeholder={area === 'finance' ? 'Pay down the card' : 'Write to Grandma'} onChange={e => setName(e.target.value)} /></label>}
       <label>Counts
-        <select value={type} onChange={e => { setType(e.target.value); setTarget(String(LIFE_TYPES[e.target.value].target)); }}>
-          {Object.entries(LIFE_TYPES).map(([k, t]) => <option key={k} value={k}>{t.label}</option>)}
+        <select value={type} onChange={e => { setType(e.target.value); setTarget(String(LIFE_TYPES[e.target.value]?.target ?? 1)); }}>
+          {ADD_TYPES.map(k => <option key={k} value={k}>{LIFE_TYPES[k].label}</option>)}
+          {habits.length > 0 && <option value="habit">One of your habits</option>}
         </select>
       </label>
-      <label>{type === 'days' ? 'Days' : 'Dollars'}<input className={styles.target} inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} /></label>
+      {fromHabit && (
+        <label>Habit
+          <select value={habitId} onChange={e => setHabitId(e.target.value)}>
+            <option value="">Choose…</option>
+            {habits.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}
+          </select>
+        </label>
+      )}
+      {!fromHabit && <label>{type === 'days' ? 'Days' : 'Dollars'}<input className={styles.target} inputMode="decimal" value={target} onChange={e => setTarget(e.target.value)} /></label>}
       <button type="submit" className={styles.addBtn} disabled={!ready}>Add goal</button>
       <button type="button" className={styles.plainBtn} onClick={() => setOpen(false)}>Cancel</button>
     </form>
@@ -102,6 +121,7 @@ function AddGoal({ area, disabled, onAdd }) {
 export function LifeGoals({ area, user, weekStart }) {
   const uid = user?.uid;
   const [saved, setSaved] = useState({});
+  const [marks, setMarks] = useState(null); // null: couldn't be loaded
   const [load, setLoad] = useState('loading');
   const [saveFailed, setSaveFailed] = useState(false);
   const [openKey, setOpenKey] = useState(null);
@@ -110,8 +130,13 @@ export function LifeGoals({ area, user, weekStart }) {
 
   useEffect(() => {
     let cancelled = false;
-    loadLifeGoals(uid).then(all => {
+    const habitMarks = loadHabitMarks(uid).catch(err => {
+      console.warn('Could not load habits', err);
+      return null;
+    });
+    Promise.all([loadLifeGoals(uid), habitMarks]).then(([all, found]) => {
       if (cancelled) return;
+      setMarks(found);
       savedRef.current = all;
       setSaved(all);
       setLoad('ready');
@@ -136,15 +161,20 @@ export function LifeGoals({ area, user, weekStart }) {
   const changeList = edit => {
     const now = savedRef.current;
     change(
-      { ...now, goals: { ...now.goals, [area]: edit(lifeGoalList(now, area)) } },
+      {
+        ...now,
+        goals: { ...now.goals, [area]: edit(lifeGoalList(now, area, marks?.habits)) },
+        // Without the habits there was nothing to pull in yet.
+        habitsPulled: { ...now.habitsPulled, [area]: !!now.habitsPulled?.[area] || !!marks?.habits.length },
+      },
       all => saveLifeGoalList(uid, area, all),
     );
   };
   const patch = (id, fields) => changeList(list => list.map(g => (g.id === id ? { ...g, ...fields } : g)));
 
   const todayKey = isoDate(new Date());
-  const goals = lifeGoalList(saved, area);
-  const { defs, data, targets } = useMemo(() => lifeGoals(saved, area, todayKey), [saved, area, todayKey]);
+  const goals = lifeGoalList(saved, area, marks?.habits);
+  const { defs, data, targets } = useMemo(() => lifeGoals(saved, area, todayKey, marks || undefined), [saved, area, todayKey, marks]);
   const summary = useMemo(() => {
     const s = summarizeGoals(weekStart, data, targets, defs);
     // In your own order: ticking a day would otherwise move the row you're in.
@@ -158,12 +188,12 @@ export function LifeGoals({ area, user, weekStart }) {
     return (
       <div className={styles.editor}>
         <p className={styles.goalNote}>{def.per}.</p>
-        {isGoalOn(def, target) && (
+        {isGoalOn(def, target) && !goal.habitId && (
           <LogDays goal={goal} days={saved.logs?.[goal.id] || {}} weekStart={weekStart} todayKey={todayKey} onLog={(date, v) => log(goal.id, date, v)} />
         )}
         {isGoalOn(def, target) && <GoalHistory def={def} target={target} weekStart={weekStart} data={data} />}
         <div className={styles.fields}>
-          {goal.type === 'days' ? (
+          {LIFE_TYPES[goal.type].unit !== '$' ? (
             <div className={styles.stepper}>
               <button type="button" onClick={() => step(-1)} disabled={target <= 0} aria-label={`Lower the ${def.label} goal`}>−</button>
               <output aria-label={`${def.label} goal`}>{target}</output>
@@ -196,6 +226,7 @@ export function LifeGoals({ area, user, weekStart }) {
         <strong>{summary.met} of {summary.rows.length}</strong> goals met{summary.running ? ' so far' : ''}
       </p>
       {saveFailed && <p className={styles.notice} role="alert">Your last change didn’t save. Check your connection and make it again.</p>}
+      {!marks && goals.some(g => g.habitId) && <p className={styles.notice}>Couldn’t load your habits, so the goals that follow one are blank. Check your connection and reload.</p>}
       {summary.rows.length > 0 && <GoalsTable rows={summary.rows} weekStart={weekStart} openKey={openKey} setOpenKey={setOpenKey} renderEditor={renderEditor} />}
       {summary.off.length > 0 && (
         <div className={styles.off}>
@@ -211,13 +242,15 @@ export function LifeGoals({ area, user, weekStart }) {
       <div className={styles.addArea}>
         <AddGoal
           area={area}
+          habits={(marks?.habits || []).filter(h => canBeGoal(h) && !goals.some(g => g.habitId === h.id))}
+          onAddHabit={h => changeList(list => [...list, habitGoal(h)])}
           onAdd={g => changeList(list => [...list, { ...g, id: `g${Date.now().toString(36)}`, icon: '🎯', since: todayKey }])}
         />
       </div>
       <p className={styles.footnote}>
         Click a goal to log it, change it or see past results. The percentages are how many finished weeks met it in the
         past {TREND_WEEKS} weeks and {TREND_MONTHS} months, judged against today’s goal. Once you’ve started, a week with nothing
-        logged counts as a miss, except for a spending limit, which is left out.
+        logged counts as a miss, except for a spending limit, or a habit you skipped all week, which are left out.
       </p>
     </>
   );
