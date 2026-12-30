@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GOAL_DEFS, goalTargets, summarizeGoals, weekStartOf } from './goals.js';
-import { goalDays, goalPeriods } from './goalPeriods.js';
+import { goalDays, goalPeriods, recentDays } from './goalPeriods.js';
 import { addDays, isoDate, parseDate } from './weekGoals.js';
 
 const START = weekStartOf('2026-12-30'); // Sun Dec 27, running into January
@@ -69,4 +69,14 @@ test('days: value, whether it reached the goal, and what is still to come', () =
   assert.deepEqual(sleep.map(x => x.good), [null, true, false, null]);
   assert.deepEqual(sleep.map(x => x.future), [false, false, false, true]);
   assert.deepEqual(goalDays(def('weights'), dates, 3, d).map(x => x.good), [false, true, false, null]);
+});
+
+test('the daily view gives every goal its four weeks of days', () => {
+  const d = data({ dailyLog: log('2026-11-10', '2026-12-30', () => ({ sleep: 8, entries: [{ mealSlot: 'lunch', nutrition: { protein: 40, fiber: 9 } }] })) });
+  const targets = goalTargets({}, {});
+  for (const g of GOAL_DEFS.filter(x => !x.needs)) {
+    const days = goalDays(g, recentDays(START), targets[g.key], d);
+    assert.deepEqual([days.length, days[0].date, days[27].date], [28, '2026-12-06', '2027-01-02'], g.key);
+    assert.deepEqual(days.map(x => x.value != null), days.map(x => !x.future), g.key);
+  }
 });
