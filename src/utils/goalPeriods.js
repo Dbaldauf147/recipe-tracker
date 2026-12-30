@@ -10,18 +10,20 @@ export const PERIOD_COUNT = 12;
 export const isDayCount = (def) => def.unit === ' days';
 
 /** Goals that add up over the week, so a month has to be scaled to compare. */
-export const addsUp = (def) => isDayCount(def) || def.unit === ' min' || def.key === 'eatingOut';
+export const addsUp = (def) => isDayCount(def) || def.unit === ' min' || def.unit === '$' || def.key === 'eatingOut';
 
 function monthDates(year, month) {
   const n = new Date(year, month + 1, 0).getDate();
   return Array.from({ length: n }, (_, i) => isoDate(new Date(year, month, i + 1)));
 }
 
-/** Days that count: already here, and in a week with something logged. */
-function countedDays(dates, data) {
+/** Days that count: already here, in a week with something logged, and since the
+ *  goal began if it has a start. */
+function countedDays(def, dates, data) {
   const active = new Map();
   return dates.filter(d => {
     if (d > data.todayKey) return false;
+    if ('since' in def && !(d >= def.since && def.since)) return false;
     const start = sundayOf(parseDate(d));
     const key = isoDate(start);
     if (!active.has(key)) active.set(key, weekHasActivity(weekDates(start), data));
@@ -32,7 +34,7 @@ function countedDays(dates, data) {
 /** A month against a weekly goal: averages are over its days, and goals that add
  *  up become a per-week average. Under a week in, the total stands as it is. */
 function monthValue(def, dates, data) {
-  const counted = countedDays(dates, data);
+  const counted = countedDays(def, dates, data);
   if (!counted.length) return null;
   const v = weekActuals(counted, data)[def.key];
   if (v == null || !addsUp(def)) return v;
@@ -64,7 +66,7 @@ export function goalPeriods(def, view, weekStart, data) {
 /** One entry per day. `good` is whether the day by itself reached the goal; a
  *  weekly limit (meals out) can't be judged on one day, so it stays null. */
 export function goalDays(def, dates, target, data) {
-  const counted = new Set(countedDays(dates, data));
+  const counted = new Set(countedDays(def, dates, data));
   return dates.map(date => {
     const value = counted.has(date) ? weekActuals([date], data)[def.key] : null;
     let good = null;

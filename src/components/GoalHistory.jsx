@@ -1,6 +1,6 @@
 // One goal's past twelve weeks or months. Click one for its days.
 import { useMemo, useState } from 'react';
-import { goalStatusText, goalValueText, isMet } from '../utils/goals';
+import { goalNumber, goalStatusText, goalValueText, isMet } from '../utils/goals';
 import { addsUp, goalDays, goalPeriods, isDayCount } from '../utils/goalPeriods';
 import { parseDate } from '../utils/weekGoals';
 import styles from './WeeklyGoalsPage.module.css';
@@ -14,7 +14,7 @@ function dayText(def, { value, future }) {
   if (future) return '';
   if (value == null) return '—';
   if (isDayCount(def)) return value > 0 ? '✓' : '·';
-  return `${value}${def.unit === '%' ? '%' : ''}`;
+  return goalNumber(def, value);
 }
 
 function dayLabel(def, day) {
@@ -31,7 +31,6 @@ export function GoalHistory({ def, target, weekStart, data }) {
   const periods = useMemo(() => goalPeriods(def, view, weekStart, data), [def, view, weekStart, data]);
   const open = periods.find(p => p.key === openKey);
   const days = useMemo(() => (open ? goalDays(def, open.dates, target, data) : []), [def, open, target, data]);
-  const pct = def.unit === '%' ? '%' : '';
   const perWeek = view === 'month' && addsUp(def);
 
   const periodName = p => (view === 'month'
@@ -59,7 +58,7 @@ export function GoalHistory({ def, target, weekStart, data }) {
               onClick={() => setOpenKey(p.key === openKey ? null : p.key)}
             >
               <span>{view === 'month' ? fmt(p.key, { month: 'short' }) : shortDate(p.key)}</span>
-              <strong className={isMet(def, p.value, target) ? styles.good : ''}>{p.value == null ? '—' : `${p.value}${pct}`}</strong>
+              <strong className={isMet(def, p.value, target) ? styles.good : ''}>{p.value == null ? '—' : goalNumber(def, p.value)}</strong>
             </button>
           </li>
         ))}

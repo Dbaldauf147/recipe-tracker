@@ -14,6 +14,7 @@ import { DEFAULT_SAUNA_GOAL, MAX_SAUNA_GOAL, normalizeSaunaGoal } from './saunaP
 import { MAIN_MEALS, mealStatsForDays, mealsTrackedGoalOf } from './mealsTracked.js';
 import { produceAveragePerDay } from './produceServings.js';
 import { CARDIO_GOALS } from './cardioGoals.js';
+import { lifeActuals } from './lifeGoals.js';
 
 const days = { unit: ' days', unitOne: ' day' };
 
@@ -177,6 +178,7 @@ function cardioTotals(week, cardioMinutes) {
 
 /** Each goal's figure for one Sun→Sat week; null = nothing recorded to judge. */
 export function weekActuals(week, data) {
+  if (data.life) return lifeActuals(week, data.life);
   const meals = mealStatsForDays(week, data.dailyLog);
   const produce = produceAveragePerDay(week, data.dailyLog, data.todayKey);
   const perMealAvg = perMealAverages(week, data.dailyLog);
@@ -212,6 +214,7 @@ export const TREND_MONTHS = 12;
 /** A week with nothing recorded is left out of the rates rather than counted as
  *  a miss — it would also score seven rest days. */
 export function weekHasActivity(week, data) {
+  if (data.life) return true; // lifeActuals decides, goal by goal
   return week.some(d => {
     const day = data.dailyLog[d];
     return !!day?.daySkipped
@@ -249,7 +252,7 @@ function goalPct(def, actual, target) {
  * The rates count finished weeks only, so while this week is running they end
  * with last week.
  */
-export function summarizeGoals(weekStart, data, targets) {
+export function summarizeGoals(weekStart, data, targets, allDefs = GOAL_DEFS) {
   const start = sundayOf(weekStart);
   const week = weekDates(start);
   const running = week[6] >= data.todayKey;
@@ -271,7 +274,7 @@ export function summarizeGoals(weekStart, data, targets) {
   const rateMonths = monthWeeks(lastDone);
   const trend = weeksBack(start, TREND_WEEKS).reverse();
   const now = weekActuals(week, data);
-  const defs = GOAL_DEFS.filter(d => !d.needs || data[d.needs]);
+  const defs = allDefs.filter(d => !d.needs || data[d.needs]);
   const rows = defs.filter(d => isGoalOn(d, targets[d.key])).map(def => {
     const target = targets[def.key];
     const actual = now[def.key];
@@ -321,12 +324,17 @@ export function groupGoals(rows) {
 // ── Words ──────────────────────────────────────────────────────────────────
 const num = (n) => String(round1(n));
 
+/** A goal's figure with its sign, if it has one: "57%", "$1,250", "2.5". */
+export function goalNumber(def, n) {
+  if (def.unit === '$') return `$${n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+  return `${num(n)}${def.unit === '%' ? '%' : ''}`;
+}
+
 /** "2 / 3 days", "57% / 50%", "— / 7 h/night". */
 export function goalValueText(def, actual, target) {
-  const pct = def.unit === '%' ? '%' : '';
-  const got = actual == null ? '—' : `${num(actual)}${pct}`;
+  const got = actual == null ? '—' : goalNumber(def, actual);
   const suffix = target === 1 && def.unitOne ? def.unitOne : def.unit;
-  return `${got} / ${num(target)}${pct}${suffix === '%' ? '' : suffix}${def.kind === 'max' ? ' max' : ''}`;
+  return `${got} / ${goalNumber(def, target)}${suffix === '%' || suffix === '$' ? '' : suffix}${def.kind === 'max' ? ' max' : ''}`;
 }
 
 export function goalStatusText(r) {
@@ -336,10 +344,9 @@ export function goalStatusText(r) {
     return 'on track';
   if (r.actual == null)
     return 'nothing logged';
-  const pct = r.def.unit === '%' ? '%' : '';
   return r.def.kind === 'max'
-    ? `${num(r.actual - r.target)}${pct} over`
-    : `${num(r.target - r.actual)}${pct} to go`;
+    ? `${goalNumber(r.def, r.actual - r.target)} over`
+    : `${goalNumber(r.def, r.target - r.actual)} to go`;
 }
 
 /** The week's start as a Date, from any day key in it. */
