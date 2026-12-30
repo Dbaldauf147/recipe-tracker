@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { whoopHistorySummary } from '../utils/whoopDaily';
+import { latestWorkouts } from '../utils/ouraRollup';
 import {
   fetchOuraRecent, startOuraConnect, disconnectOura, loadOuraHistory, runOuraBackfill,
 } from '../utils/ouraClient';
@@ -43,10 +44,34 @@ function Card({ label, day, value, color, sub }) {
   );
 }
 
+function WorkoutHeartRate({ hr, name }) {
+  return (
+    <div>
+      <div className={styles.workoutMeta}>
+        Heart rate: <strong>{hr.avg}</strong> avg · <strong>{hr.max}</strong> highest bpm
+      </div>
+      {hr.points.length > 2 && (
+        <div role="img" aria-label={`Heart rate during ${name}: average ${hr.avg}, highest ${hr.max} bpm`}>
+          <ResponsiveContainer width="100%" height={110}>
+            <LineChart data={hr.points} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
+              <XAxis dataKey="min" type="number" domain={['dataMin', 'dataMax']} tickFormatter={m => `${m}m`} tick={{ fontSize: 11 }} />
+              <YAxis domain={['dataMin - 5', 'dataMax + 5']} allowDecimals={false} tick={{ fontSize: 11 }} />
+              <Tooltip labelFormatter={m => `Minute ${m}`} formatter={v => [`${v} bpm`, 'Heart rate']} />
+              <Line type="monotone" dataKey="bpm" stroke="#dc2626" strokeWidth={2} dot={false} isAnimationActive={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function OuraPage({ user, returned, onClose }) {
   const [status, setStatus] = useState('loading'); // loading | disconnected | connected | error
   const [daily, setDaily] = useState({});
   const [workouts, setWorkouts] = useState([]);
+  const [heartRateStatus, setHeartRateStatus] = useState('ok'); // ok | needsPermission | error
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -56,11 +81,12 @@ export function OuraPage({ user, returned, onClose }) {
     if (!user?.uid) { setStatus('disconnected'); return; }
     setStatus('loading');
     try {
-      const recent = await fetchOuraRecent(user, 30);
+      const recent = await fetchOuraRecent(user, 30, { heartRate: true });
       if (!recent.connected) { setStatus('disconnected'); return; }
       // After the fetch, which stores what it pulled.
       setDaily({ ...await loadOuraHistory(user.uid), ...recent.daily });
       setWorkouts(recent.workouts || []);
+      setHeartRateStatus(recent.heartRateStatus || 'ok');
       setStatus('connected');
     } catch (err) {
       setError(err.message);
@@ -192,13 +218,34 @@ export function OuraPage({ user, returned, onClose }) {
           {workouts.length > 0 && (
             <div className={styles.workoutsCard}>
               <div className={styles.cardLabel}>Recent workouts</div>
+              {heartRateStatus === 'needsPermission' && (
+                <div>
+                  <p className={styles.historyHelp}>
+                    To see your heart rate for each workout, connect Oura again and allow heart rate.
+                  </p>
+                  {returned === 'error' && !actionError && (
+                    <p className={styles.historyError}>Oura didn’t connect. Please try again.</p>
+                  )}
+                  <button className={styles.historyBtn} onClick={handleConnect} disabled={busy || running}>
+                    {busy ? 'Opening Oura…' : 'Allow heart rate'}
+                  </button>
+                </div>
+              )}
+              {heartRateStatus === 'error' && (
+                <p className={styles.historyHelp}>Some heart rate didn’t load. Refresh to try again.</p>
+              )}
               <ul className={styles.workoutList}>
-                {[...workouts].sort((a, b) => (b.start || '').localeCompare(a.start || '')).slice(0, 6).map(w => (
-                  <li key={w.id} className={styles.workoutRow}>
+                {latestWorkouts(workouts).map(w => (
+                  <li key={w.id}>
+                    <div className={styles.workoutRow}>
                     <span className={styles.workoutName} style={{ textTransform: 'capitalize' }}>{w.name}</span>
                     <span className={styles.workoutMeta}>
                       {[fmtDay(w.date), w.intensity, w.calories != null && `${w.calories} cal`].filter(Boolean).join(' · ')}
                     </span>
+                    </div>
+                    {w.heartRate
+                      ? <WorkoutHeartRate hr={w.heartRate} name={w.name} />
+                      : heartRateStatus === 'ok' && <div className={styles.workoutMeta}>No heart rate recorded</div>}
                   </li>
                 ))}
               </ul>

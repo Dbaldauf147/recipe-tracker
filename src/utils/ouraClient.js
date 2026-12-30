@@ -15,7 +15,8 @@ async function call(user, path, { method = 'GET', params = {} } = {}) {
   return json;
 }
 
-export const fetchOuraRecent = (user, days) => call(user, 'data', { params: { days } });
+export const fetchOuraRecent = (user, days, { heartRate = false } = {}) =>
+  call(user, 'data', { params: { days, ...(heartRate ? { heartRate: 1 } : {}) } });
 export const startOuraConnect = (user) => call(user, 'start', { method: 'POST' });
 export const disconnectOura = (user) => call(user, 'disconnect', { method: 'POST' });
 
