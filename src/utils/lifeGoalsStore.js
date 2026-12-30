@@ -3,8 +3,8 @@
 import { deleteField, doc, getDoc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { loadField } from './firestoreSync';
-import { loadHabitLog } from './habitLogYears';
-import { readCache, replayQueue } from './habitOfflineStore';
+import { loadHabitLog, loadHabitLogAuto, saveHabitLogAutoCells, saveHabitLogCells } from './habitLogYears';
+import { pendingCount, queueMark, readCache, replayQueue } from './habitOfflineStore';
 
 const GUEST_KEY = 'sunday-life-goals';
 const ref = uid => doc(db, 'users', uid, 'data', 'lifeGoals');
@@ -21,6 +21,24 @@ export async function loadHabitMarks(uid) {
     : [readCache()?.habits, readCache()?.habitLog];
   const all = replayQueue({ habits, habitLog: habitLog || {} });
   return { habits: Array.isArray(all.habits) ? all.habits : [], habitLog: all.habitLog || {} };
+}
+
+/**
+ * Mark a habit, or erase its mark with null. Rejects if it didn't save.
+ *
+ * Written straight to the server rather than left in the Habits page's queue,
+ * which only that page keeps retrying.
+ */
+export async function saveHabitMark(uid, cell) {
+  // An older change to this cell still waiting there would land on top of it.
+  if (pendingCount() > 0) queueMark(uid, cell);
+  if (cell.mark) {
+    // As on the Habits page: a mark you make is no longer the automation's to revise.
+    const auto = await loadHabitLogAuto(uid);
+    if (auto?.[cell.key]?.[cell.habitId] !== undefined) await saveHabitLogAutoCells(uid, [{ ...cell, mark: null }]);
+  }
+  await saveHabitLogCells(uid, [cell]);
+  window.dispatchEvent(new Event('habit-marked')); // the menu's count
 }
 
 /** `all` is the whole state after the change, which is what a guest saves. */

@@ -25,11 +25,23 @@ export function habitGoal(h, icon = '✅') {
     id: `habit-${h.id}`, habitId: h.id, icon, name: String(h.name).trim(),
     type: weekly ? 'times' : 'days',
     target: weekly ? 1 : [0, 1, 2, 3, 4, 5, 6].filter(i => tracksDate(h, new Date(2026, 0, 4 + i))).length,
-    note: weekly
-      ? 'Follows your weekly habit, and shows on the day it’s due. Mark it on the Habits page'
-      : 'Days you marked this habit done. Mark it on the Habits page',
+    note: habitNote(weekly),
   };
 }
+
+export const habitNote = (weekly) => (weekly
+  ? 'Follows your weekly habit, and shows on the day it’s due. Marking it here or on the Habits page is the same thing'
+  : 'Days you marked this habit done. Marking it here or on the Habits page is the same thing');
+
+/** `habitLog` with one cell set, or erased when `mark` is null. */
+export function withMark(habitLog, { key, habitId, mark }) {
+  const bucket = { ...habitLog?.[key] };
+  if (mark) bucket[habitId] = mark;
+  else delete bucket[habitId];
+  return { ...habitLog, [key]: bucket };
+}
+
+export const isDoneMark = (mark) => mark === 'done' || mark === 'exceeded';
 
 /** `list` with the tab's own habits added. `logs` are the hand-made entries: a
  *  starter goal that has some is kept beside the habit. */
@@ -67,7 +79,7 @@ export function habitDays(habit, habitLog, todayKey) {
     const first = weekly ? isoDate(sunday) : key;
     if (first > todayKey) continue;
     const day = weekly ? dayInWeek(sunday) : key;
-    if (mark === 'done' || mark === 'exceeded') out.days[day] = 1;
+    if (isDoneMark(mark)) out.days[day] = 1;
     else (mark === 'skipped' ? out.skipped : out.missed)[day] = true;
     if (!out.since || first < out.since) out.since = first;
   }
