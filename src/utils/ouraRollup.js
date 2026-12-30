@@ -72,19 +72,23 @@ export function rollupOuraDaily({ sleep, dailySleep, readiness, activity }) {
   return daily;
 }
 
+const readable = (activity) => String(activity || 'workout').replace(/_/g, ' ');
+
 export function normalizeOuraWorkouts(workoutsRaw) {
   return (workoutsRaw || []).map(w => ({
     id: w.id,
-    date: w.day,
-    start: w.start_datetime,
-    end: w.end_datetime,
-    name: w.label || String(w.activity || 'workout').replace(/_/g, ' '),
+    date: w.day || null,
+    start: w.start_datetime || null,
+    end: w.end_datetime || null,
+    name: w.label || readable(w.activity),
+    // The kind of workout, whatever its label, for comparing like with like.
+    activity: readable(w.activity),
     intensity: w.intensity || null,
     calories: isNum(w.calories) ? Math.round(w.calories) : null,
   }));
 }
 
-// How many workouts the Oura page lists, and so how many get heart rate.
+// How many workouts the Oura page lists.
 export const RECENT_WORKOUTS = 6;
 
 export function latestWorkouts(workouts) {
@@ -121,6 +125,42 @@ export function summarizeHeartRate(readings, start, end) {
     max: Math.round(max),
     points: perMinute.map(p => ({ min: p.min, bpm: Math.round(p.bpm) })),
   };
+}
+
+// ── Stored workouts ──────────────────────────────────────────────────────
+// users/{uid}/ouraWorkouts/{year} holds { workouts: { id: record } }. The
+// minute-by-minute readings are one string ("0:110,1:112"): as numbers they
+// would use up the document's index entries within months.
+
+export function encodeStoredWorkout({ heartRate, ...w }, checkedAt) {
+  return {
+    ...w,
+    checkedAt,
+    hrAvg: heartRate?.avg ?? null,
+    hrMax: heartRate?.max ?? null,
+    hrMinutes: heartRate ? heartRate.points.map(p => `${p.min}:${p.bpm}`).join(',') : '',
+  };
+}
+
+export function decodeStoredWorkout({ checkedAt, hrAvg, hrMax, hrMinutes, ...w }) { // eslint-disable-line no-unused-vars
+  return {
+    ...w,
+    heartRate: hrMinutes ? {
+      avg: hrAvg,
+      max: hrMax,
+      points: hrMinutes.split(',').map(s => {
+        const [min, bpm] = s.split(':').map(Number);
+        return { min, bpm };
+      }),
+    } : null,
+  };
+}
+
+// Whether a stored workout's heart rate is final. The ring can take a day or
+// two to upload, so a workout is looked up again until then.
+const SETTLE_MS = 2 * 86400000;
+export function isSettled(stored) {
+  return !!stored && stored.checkedAt > (Date.parse(stored.end) || 0) + SETTLE_MS;
 }
 
 // { '2026': { '2026-01-01': {...} }, ... } — history is stored one document

@@ -3,8 +3,10 @@ import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianG
 import { whoopHistorySummary } from '../utils/whoopDaily';
 import { latestWorkouts } from '../utils/ouraRollup';
 import {
-  fetchOuraRecent, startOuraConnect, disconnectOura, loadOuraHistory, runOuraBackfill,
+  fetchOuraRecent, startOuraConnect, disconnectOura, loadOuraHistory, loadOuraWorkouts, runOuraBackfill,
 } from '../utils/ouraClient';
+import { useMaxHeartRate } from '../hooks/useMaxHeartRate';
+import { WorkoutHeartRate, HeartRateTrends } from './OuraHeartRate';
 import styles from './WhoopPage.module.css';
 
 function fmtHours(h) {
@@ -44,34 +46,13 @@ function Card({ label, day, value, color, sub }) {
   );
 }
 
-function WorkoutHeartRate({ hr, name }) {
-  return (
-    <div>
-      <div className={styles.workoutMeta}>
-        Heart rate: <strong>{hr.avg}</strong> avg · <strong>{hr.max}</strong> highest bpm
-      </div>
-      {hr.points.length > 2 && (
-        <div role="img" aria-label={`Heart rate during ${name}: average ${hr.avg}, highest ${hr.max} bpm`}>
-          <ResponsiveContainer width="100%" height={110}>
-            <LineChart data={hr.points} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
-              <XAxis dataKey="min" type="number" domain={['dataMin', 'dataMax']} tickFormatter={m => `${m}m`} tick={{ fontSize: 11 }} />
-              <YAxis domain={['dataMin - 5', 'dataMax + 5']} allowDecimals={false} tick={{ fontSize: 11 }} />
-              <Tooltip labelFormatter={m => `Minute ${m}`} formatter={v => [`${v} bpm`, 'Heart rate']} />
-              <Line type="monotone" dataKey="bpm" stroke="#dc2626" strokeWidth={2} dot={false} isAnimationActive={false} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function OuraPage({ user, returned, onClose }) {
   const [status, setStatus] = useState('loading'); // loading | disconnected | connected | error
   const [daily, setDaily] = useState({});
   const [workouts, setWorkouts] = useState([]);
-  const [heartRateStatus, setHeartRateStatus] = useState('ok'); // ok | needsPermission | error
+  const [stored, setStored] = useState([]); // every workout with heart rate looked up
+  const maxHr = useMaxHeartRate(user);
+  const [heartRateStatus, setHeartRateStatus] = useState('ok'); // ok | partial | needsPermission | error
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -86,6 +67,8 @@ export function OuraPage({ user, returned, onClose }) {
       // After the fetch, which stores what it pulled.
       setDaily({ ...await loadOuraHistory(user.uid), ...recent.daily });
       setWorkouts(recent.workouts || []);
+      // Trends are an extra: without them the page still works.
+      setStored(await loadOuraWorkouts(user.uid).catch(() => []));
       setHeartRateStatus(recent.heartRateStatus || 'ok');
       setStatus('connected');
     } catch (err) {
@@ -126,8 +109,9 @@ export function OuraPage({ user, returned, onClose }) {
     setActionError('');
     setBackfill({ status: 'running' });
     try {
-      await runOuraBackfill(user, reached => setBackfill({ status: 'running', reached }));
+      await runOuraBackfill(user, (reached, what) => setBackfill({ status: 'running', reached, what }));
       setDaily(await loadOuraHistory(user.uid));
+      setStored(await loadOuraWorkouts(user.uid));
       setBackfill({ status: 'done' });
     } catch (err) {
       setActionError(err.message);
@@ -231,7 +215,7 @@ export function OuraPage({ user, returned, onClose }) {
                   </button>
                 </div>
               )}
-              {heartRateStatus === 'error' && (
+              {(heartRateStatus === 'error' || heartRateStatus === 'partial') && (
                 <p className={styles.historyHelp}>Some heart rate didn’t load. Refresh to try again.</p>
               )}
               <ul className={styles.workoutList}>
@@ -244,13 +228,15 @@ export function OuraPage({ user, returned, onClose }) {
                     </span>
                     </div>
                     {w.heartRate
-                      ? <WorkoutHeartRate hr={w.heartRate} name={w.name} />
+                      ? <WorkoutHeartRate hr={w.heartRate} name={w.name} maxHr={maxHr.value} />
                       : heartRateStatus === 'ok' && <div className={styles.workoutMeta}>No heart rate recorded</div>}
                   </li>
                 ))}
               </ul>
             </div>
           )}
+
+          <HeartRateTrends workouts={stored} maxHr={maxHr} />
 
           <div className={styles.historyCard}>
             <div className={styles.cardLabel}>Stored history</div>
@@ -261,12 +247,13 @@ export function OuraPage({ user, returned, onClose }) {
             </p>
             <p className={styles.historyHelp}>
               Syncing covers recent days. Load the full history once to bring in
-              everything from before you connected.
+              everything from before you connected, including heart rate for
+              past workouts if you’ve allowed it. It can take several minutes.
             </p>
             <button className={styles.historyBtn} onClick={handleBackfill} disabled={running}>
               {running ? 'Loading history…' : 'Load full history'}
             </button>
-            {running && backfill.reached && <p className={styles.historyStatus}>Reached {fmtDate(backfill.reached)}…</p>}
+            {running && backfill.reached && <p className={styles.historyStatus}>{backfill.what === 'workouts' ? 'Workouts: reached' : 'Reached'} {fmtDate(backfill.reached)}…</p>}
             {backfill?.status === 'done' && <p className={styles.historyStatus}>Done. That’s everything Oura has.</p>}
             {actionError && <p className={styles.historyError}>{actionError}</p>}
           </div>
