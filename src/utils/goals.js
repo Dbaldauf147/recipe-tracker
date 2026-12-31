@@ -40,7 +40,7 @@ export const GOAL_DEFS = [
     per: 'Minutes a week in this heart rate range, from your Oura workouts. Strength, yoga and stretching aren’t counted',
     unit: ' min', kind: 'min', step: g.step, max: g.max,
   })),
-  { key: 'eatingOut', icon: '🍔', label: 'Eating out', per: 'The most meals out you want in a week', unit: ' meals', unitOne: ' meal', kind: 'max', step: 1, max: 21 },
+  { key: 'eatingOut', icon: '🍔', label: 'Eating out', per: 'Stay under this many meals out a week', unit: ' meals', unitOne: ' meal', kind: 'max', under: true, step: 1, max: 21 },
 ];
 
 /** User-doc fields the targets live in, besides `nutritionGoals`. The first two
@@ -225,9 +225,15 @@ export function weekActuals(week, data) {
   };
 }
 
+/** The highest count that still keeps a limit: 2 when the goal is under 3. Under 0
+ *  can't be done, so 0 means none. */
+const limitOf = (def, target) => (def.under && target > 0 ? target - 1 : target);
+
 export function isMet(def, actual, target) {
   if (actual == null)
     return false;
+  // Not limitOf: a month's 2.5 a week is still under 3.
+  if (def.under && target > 0) return actual < target;
   return def.kind === 'max' ? actual <= target : actual >= target;
 }
 
@@ -269,7 +275,7 @@ function goalPct(def, actual, target) {
   if (actual == null)
     return 0;
   if (def.kind === 'max')
-    return actual <= target ? 100 : Math.round((target / actual) * 100);
+    return isMet(def, actual, target) ? 100 : Math.round((limitOf(def, target) / actual) * 100);
   return Math.max(0, Math.min(100, Math.round((actual / target) * 100)));
 }
 
@@ -408,10 +414,11 @@ export function goalNumber(def, n) {
   return `${num(n)}${def.unit === '%' ? '%' : ''}`;
 }
 
-/** "2 / 3 days", "57% / 50%", "— / 7 h/night". */
+/** "2 / 3 days", "57% / 50%", "— / 7 h/night", "2 / under 3 meals". */
 export function goalValueText(def, actual, target) {
   const got = actual == null ? '—' : goalNumber(def, actual);
   const suffix = target === 1 && def.unitOne ? def.unitOne : def.unit;
+  if (def.under && target > 0) return `${got} / under ${goalNumber(def, target)}${suffix}`;
   return `${got} / ${goalNumber(def, target)}${suffix === '%' || suffix === '$' ? '' : suffix}${def.kind === 'max' ? ' max' : ''}`;
 }
 
@@ -440,6 +447,8 @@ export function goalStatusText(r) {
     return 'on track';
   if (r.actual == null)
     return 'nothing logged';
+  if (r.def.under)
+    return `${goalNumber(r.def, r.actual - limitOf(r.def, r.target))} too many`;
   return r.def.kind === 'max'
     ? `${goalNumber(r.def, r.actual - r.target)} over`
     : `${goalNumber(r.def, r.target - r.actual)} to go`;

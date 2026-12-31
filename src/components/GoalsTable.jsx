@@ -3,7 +3,7 @@
 // twelve-week line. A row opens to whatever `renderEditor` gives.
 import { Fragment } from 'react';
 import { addDays, parseDate } from '../utils/weekGoals';
-import { TREND_MONTHS, TREND_WEEKS, goalResultText, goalStatusText, goalValueText, groupGoals } from '../utils/goals';
+import { TREND_MONTHS, TREND_WEEKS, goalResultText, goalStatusText, goalValueText, groupGoals, isMet } from '../utils/goals';
 import styles from './WeeklyGoalsPage.module.css';
 
 const SPARK_W = 120;
@@ -72,7 +72,7 @@ export function GoalsTable({ rows, weekStart, openKey, setOpenKey, renderEditor,
           {group.rows.map(r => {
             const { def } = r;
             const isOpen = openKey === def.key;
-            const over = def.kind === 'max' && r.actual > r.target;
+            const over = def.kind === 'max' && r.actual != null && !isMet(def, r.actual, r.target);
             // A limit's bar fills with what's been used; the rest fill toward the goal.
             const width = def.kind === 'max' ? Math.min(100, ((r.actual ?? 0) / Math.max(r.target, 1)) * 100) : r.pct;
             const color = over ? styles.fillOver : (r.met || r.onTrack ? styles.fillMet : '');
