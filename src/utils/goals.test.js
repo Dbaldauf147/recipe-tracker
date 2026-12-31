@@ -68,15 +68,18 @@ test('per meal: items in a slot are one meal, snacks and skipped days are out', 
   assert.equal(a.fiberMeal, 6); // dinner had no fiber figure: unknown, not zero
 });
 
-test('eating out is a limit: met at or under it once the week is over', () => {
+test('eating out is a limit: met only under it once the week is over', () => {
   const out = (n) => ({ dailyLog: Object.fromEntries(WEEK.map((d, i) => [d, {
         entries: [meal('dinner', {}, { eatingOut: i < n })],
       }])) });
   const t = goalTargets({}, {});
-  assert.equal(row(summarizeGoals(START, data(out(3)), t), 'eatingOut').met, true);
+  assert.equal(row(summarizeGoals(START, data(out(2)), t), 'eatingOut').met, true);
+  // Under 3 means 3 is already a miss.
+  const at = row(summarizeGoals(START, data(out(3)), t), 'eatingOut');
+  assert.deepEqual([at.met, at.pct, goalStatusText(at)], [false, 67, '1 too many']);
   const over = row(summarizeGoals(START, data(out(5)), t), 'eatingOut');
   assert.equal(over.met, false);
-  assert.equal(goalStatusText(over), '2 over');
+  assert.equal(goalStatusText(over), '3 too many');
   // Mid-week it can still go wrong, so it isn't counted as met yet.
   const live = row(summarizeGoals(START, data({ ...out(1), todayKey: WEEK[3] }), t), 'eatingOut');
   assert.deepEqual([live.met, live.onTrack], [false, true]);
@@ -85,6 +88,7 @@ test('eating out is a limit: met at or under it once the week is over', () => {
   // A limit of 0 is "never", not "off".
   const none = row(summarizeGoals(START, data(out(0)), goalTargets({ eatingOutWeeklyMax: 0 }, {})), 'eatingOut');
   assert.equal(none.met, true);
+  assert.equal(goalValueText(none.def, none.actual, none.target), '0 / 0 meals max');
 });
 
 test('the rates skip empty weeks, and a running week does not count yet', () => {
@@ -127,7 +131,7 @@ test('wording follows the email', () => {
   assert.equal(goalValueText(def('tracked'), 57, 50), '57% / 50%');
   assert.equal(goalValueText(def('veg'), 2.5, 5), '2.5 / 5 servings/day');
   assert.equal(goalValueText(def('sleep'), null, 7), '— / 7 h/night');
-  assert.equal(goalValueText(def('eatingOut'), 2, 3), '2 / 3 meals max');
+  assert.equal(goalValueText(def('eatingOut'), 2, 3), '2 / under 3 meals');
 });
 
 test('a finished week reads the same here as in the weekly email', () => {
