@@ -6,6 +6,7 @@ import { NUTRIENTS } from './nutrients.js';
 import { computeFermentedServings, computeOmega3Servings } from './mealQualities.js';
 import { getSizeGrams } from './units.js';
 import { parseQuantity } from './parseQuantity.js';
+import { computeVegServings } from './vegServings.js';
 
 const API_KEY = import.meta.env.VITE_USDA_API_KEY || 'DEMO_KEY';
 const BASE_URL = 'https://api.nal.usda.gov/fdc/v1/foods/search';
@@ -15,48 +16,7 @@ const BASE_URL = 'https://api.nal.usda.gov/fdc/v1/foods/search';
 // Re-exported here because most callers import it from './nutrition'.
 export { NUTRIENTS, NUTRIENT_BY_KEY, KCAL_PER_GRAM } from './nutrients.js';
 
-// 1 serving of vegetables ≈ 80g (WHO standard)
-const VEG_SERVING_GRAMS = 80;
-
-const VEGETABLE_KEYWORDS = [
-  'spinach', 'kale', 'broccoli', 'cauliflower', 'carrot', 'celery',
-  'bell pepper', 'pepper', 'zucchini', 'cucumber', 'asparagus',
-  'green bean', 'string bean', 'pea', 'corn', 'eggplant',
-  'cabbage', 'brussels sprout', 'brussel sprout', 'lettuce', 'arugula',
-  'collard green', 'sweet potato', 'potato', 'beet', 'radish',
-  'mushroom', 'shiitake', 'tomato', 'onion', 'shallot', 'leek',
-  'artichoke', 'squash', 'pumpkin', 'turnip', 'parsnip', 'okra',
-  'bok choy', 'chard', 'watercress', 'endive', 'fennel',
-  'spring mix', 'coleslaw', 'edamame', 'green pea',
-  'cauliflower rice', 'spaghetti squash',
-  // Alliums and aromatics. They're used in small amounts, so they contribute
-  // fractions of a serving rather than whole ones — but they were counting as
-  // zero, which is wrong: a bunch of scallions in a bowl is real vegetable.
-  // 'onion', 'shallot' and 'leek' were already above; 'scallion' does NOT
-  // contain the substring 'onion', which is why it scored nothing.
-  'scallion', 'green onion', 'spring onion', 'chive', 'garlic', 'ginger',
-];
-
-// Ingredient forms that are NOT real vegetable servings
-const VEG_EXCLUDE = [
-  'powder', 'stock', 'broth', 'oil', 'extract', 'seasoning',
-  'sauce', 'vinegar', 'dried', 'flakes', 'paste',
-  // Foods that merely carry an allium's name in them. Without these,
-  // 'garlic bread' and 'gingerbread' would both score as vegetables.
-  'garlic bread', 'garlic salt', 'garlic butter',
-  'gingerbread', 'ginger ale', 'ginger beer', 'ginger snap',
-];
-
-export function isVegetable(ingredientName) {
-  const lower = (ingredientName || '').toLowerCase();
-  if (VEG_EXCLUDE.some(ex => lower.includes(ex))) return false;
-  return VEGETABLE_KEYWORDS.some(v => lower.includes(v));
-}
-
-export function computeVegServings(ingredientName, grams) {
-  if (!isVegetable(ingredientName)) return 0;
-  return Math.round((grams / VEG_SERVING_GRAMS) * 10) / 10;
-}
+export { isVegetable, computeVegServings } from './vegServings.js';
 
 // 1 serving of fruit ≈ 80g (WHO standard, same as vegetables)
 const FRUIT_SERVING_GRAMS = 80;

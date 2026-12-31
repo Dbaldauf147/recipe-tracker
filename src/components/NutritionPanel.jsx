@@ -262,7 +262,7 @@ function NutrientGroup({ title, keys, totals, perServing, showPerServing, select
 
 const NUTRITION_CACHE_KEY = 'sunday-nutrition-cache';
 const CACHE_VERSION_KEY = 'sunday-nutrition-cache-version';
-const CACHE_VERSION = 9; // bump to invalidate all cached nutrition
+const CACHE_VERSION = 10; // bump to invalidate all cached nutrition
 
 // One-time cache bust when version changes
 try {
@@ -696,8 +696,9 @@ export function NutritionPanel({ recipeId, ingredients, servings = 1, portionLab
     const fracTag = /\d\s*[/⁄]\s*\d|[¼½¾⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]/.test(rows) ? '@frac' : '';
     // Bumped when the matching itself changes, so every recipe recomputes once
     // with it. m2: whole-word sheet + USDA matching ("salt" no longer lands on
-    // "butter_salted", "pumpkin pie spice" on "ice").
-    return `${rows}@db:${dbSignature}${fracTag}@m2`;
+    // "butter_salted", "pumpkin pie spice" on "ice"). m3: lentils and beans
+    // count as veg, pears and peanuts don't.
+    return `${rows}@db:${dbSignature}${fracTag}@m3`;
   }, [ingredients, dbSignature]);
 
   async function calculate() {
