@@ -53,9 +53,8 @@ function Rate({ rate }) {
   return <><strong>{rate.pct}%</strong><span className={styles.count}>{rate.met}/{rate.weeks}</span></>;
 }
 
-/** `note` gives a small second line under a goal's name, if it has one; `action`
- *  a button there. */
-export function GoalsTable({ rows, weekStart, openKey, setOpenKey, renderEditor, note, action }) {
+/** `note` gives a small second line under a goal's name, if it has one. */
+export function GoalsTable({ rows, weekStart, openKey, setOpenKey, renderEditor, note }) {
   return (
     <table className={styles.table}>
       <thead>
@@ -84,7 +83,6 @@ export function GoalsTable({ rows, weekStart, openKey, setOpenKey, renderEditor,
                       <span aria-hidden="true">{def.icon}</span> {def.label}
                     </button>
                     {note?.(def) && <span className={styles.count}>{note(def)}</span>}
-                    {action?.(def)}
                   </td>
                   <td className={styles.barCell}>
                     <div className={styles.track}><div className={`${styles.fill} ${color}`} style={{ width: `${width}%` }} /></div>
