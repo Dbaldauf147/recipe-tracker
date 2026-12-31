@@ -7,6 +7,17 @@ import { parseDate } from '../utils/weekGoals';
 import styles from './WeeklyGoalsPage.module.css';
 
 const VIEWS = [['day', 'Daily'], ['week', 'Weekly'], ['month', 'Monthly']];
+// The view last picked, kept in this browser and used for every goal. Until one
+// is picked, each goal opens on the view that suits it.
+const VIEW_KEY = 'sunday-goal-history-view';
+function savedView() {
+  try {
+    const id = localStorage.getItem(VIEW_KEY);
+    return VIEWS.some(([v]) => v === id) ? id : null;
+  } catch {
+    return null;
+  }
+}
 const isTick = def => def.byDay || isDayCount(def);
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const fmt = (key, opts) => parseDate(key).toLocaleDateString('en-US', opts);
@@ -47,13 +58,19 @@ function DayGrid({ def, days }) {
 }
 
 export function GoalHistory({ def, target, weekStart, data }) {
-  const [view, setView] = useState(def.byDay ? 'day' : def.monthly ? 'month' : 'week');
+  const [view, setView] = useState(() => savedView() ?? (def.byDay ? 'day' : def.monthly ? 'month' : 'week'));
   const [openKey, setOpenKey] = useState(null);
   const recent = useMemo(() => (view === 'day' ? goalDays(def, recentDays(weekStart), target, data) : []), [def, view, weekStart, target, data]);
   const periods = useMemo(() => (view === 'day' ? [] : goalPeriods(def, view, weekStart, data)), [def, view, weekStart, data]);
   const open = periods.find(p => p.key === openKey);
   const days = useMemo(() => (open ? goalDays(def, open.dates, target, data) : []), [def, open, target, data]);
   const perWeek = view === 'month' && addsUp(def);
+
+  function pickView(id) {
+    setView(id);
+    setOpenKey(null);
+    try { localStorage.setItem(VIEW_KEY, id); } catch { /* storage full or blocked */ }
+  }
 
   const periodName = p => (view === 'month'
     ? fmt(p.key, { month: 'long', year: 'numeric' })
@@ -64,7 +81,7 @@ export function GoalHistory({ def, target, weekStart, data }) {
       <div className={styles.historyHead}>
         <div className={styles.viewSwitch} role="group" aria-label="Show results by">
           {VIEWS.map(([id, label]) => (
-            <button key={id} type="button" aria-pressed={view === id} onClick={() => { setView(id); setOpenKey(null); }}>{label}</button>
+            <button key={id} type="button" aria-pressed={view === id} onClick={() => pickView(id)}>{label}</button>
           ))}
         </div>
         <span>{view === 'day' ? `${shortDate(recent[0].date)} – ${shortDate(recent[27].date)}` : `Click a ${view} to see its days.`}{perWeek ? ' Months show the average per week.' : ''}</span>
