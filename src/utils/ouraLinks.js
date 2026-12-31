@@ -20,6 +20,19 @@ export function ouraWorkoutsOn(workouts, date) {
     .sort((a, b) => (Date.parse(a.start) || 0) - (Date.parse(b.start) || 0));
 }
 
+const fmtTime = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+
+/** "7:05 AM · 32 min · 210 cal · 118 bpm avg" */
+export function describeOuraWorkout(w) {
+  const mins = Math.round((Date.parse(w.end) - Date.parse(w.start)) / 60000);
+  return [
+    w.start && fmtTime(w.start),
+    mins > 0 && `${mins} min`,
+    w.calories != null && `${w.calories} cal`,
+    w.heartRate ? `${w.heartRate.avg} bpm avg` : 'no heart rate',
+  ].filter(Boolean).join(' · ');
+}
+
 /** `fresh` over `old`, by id. Heart rate already known isn't lost to a miss. */
 export function mergeOuraWorkouts(old, fresh) {
   const byId = new Map((old || []).map(w => [w.id, w]));
