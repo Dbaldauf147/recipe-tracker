@@ -1,6 +1,7 @@
 // The Goals page: goals in tabs. Health is worked out from what the app already
 // records, Work (the owner's only) comes from Prospect Tracker, and the others are
-// logged by hand or follow a habit.
+// logged by hand or follow a habit. Finance also has the owner's card benefits, from
+// Wealth Architect.
 //
 // (GoalsPage.jsx is something else: the what-do-you-want-to-use-this-for step
 // of onboarding.)
@@ -8,6 +9,7 @@ import { useState } from 'react';
 import { addDays, isoDate, sundayOf } from '../utils/weekGoals';
 import { GOAL_AREAS } from '../utils/lifeGoals';
 import { OWNER_EMAIL } from '../utils/pageAccess';
+import { CardBenefitsGoal } from './CardBenefitsGoal';
 import { HealthGoals } from './HealthGoals';
 import { LifeGoals } from './LifeGoals';
 import { WorkGoals } from './WorkGoals';
@@ -18,7 +20,8 @@ const shortDate = d => d.toLocaleDateString('en-US', { month: 'short', day: 'num
 export function WeeklyGoalsPage({ user, onClose, showCardio }) {
   const [area, setArea] = useState('health');
   const [weekStart, setWeekStart] = useState(() => sundayOf(new Date()));
-  const areas = GOAL_AREAS.filter(a => !a.ownerOnly || user?.email?.toLowerCase() === OWNER_EMAIL);
+  const isOwner = user?.email?.toLowerCase() === OWNER_EMAIL;
+  const areas = GOAL_AREAS.filter(a => !a.ownerOnly || isOwner);
   const isThisWeek = isoDate(weekStart) === isoDate(sundayOf(new Date()));
   const range = `${shortDate(weekStart)} – ${shortDate(addDays(weekStart, 6))}`;
 
@@ -44,6 +47,7 @@ export function WeeklyGoalsPage({ user, onClose, showCardio }) {
       </div>
       {area === 'work' && <WorkGoals weekStart={weekStart} />}
       {area !== 'health' && area !== 'work' && <LifeGoals key={area} area={area} user={user} weekStart={weekStart} />}
+      {area === 'finance' && isOwner && <CardBenefitsGoal weekStart={weekStart} />}
     </div>
   );
 }
