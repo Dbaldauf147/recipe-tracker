@@ -5445,7 +5445,9 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
       const updated = current.includes(slot)
         ? current.filter(s => s !== slot)
         : [...current, slot];
-      next[d] = { ...next[d], skippedMeals: updated };
+      // Skipping a meal marked eating out (travel included) replaces that mark.
+      const day = current.includes(slot) ? next[d] : trackMeal(next[d], slot);
+      next[d] = { ...day, skippedMeals: updated };
       saveDailyLog(next, user, prev);
       return next;
     });
