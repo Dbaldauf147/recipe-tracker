@@ -38,26 +38,42 @@ function dayLabel(def, day) {
   return `${date}: ${dayText(def, day)}`;
 }
 
-function DayGrid({ def, days }) {
-  return (
+/** `renderDay(date)`, when given, makes each day with a figure a button that
+ *  shows what's behind it below the grid. */
+function DayGrid({ def, days, renderDay }) {
+  const [picked, setPicked] = useState(null);
+  const pickedDay = renderDay && days.find(d => d.date === picked && d.value != null);
+  const grid = (
     <ol className={styles.dayGrid}>
       {WEEKDAYS.map(d => <li key={d} className={styles.weekday} aria-hidden="true">{d}</li>)}
-      {days.map((d, i) => (
-        <li
-          key={d.date}
-          className={`${styles.day} ${d.good ? styles.dayGood : ''} ${d.future ? styles.dayFuture : ''}`}
-          style={i === 0 ? { gridColumnStart: parseDate(d.date).getDay() + 1 } : undefined}
-          title={dayLabel(def, d)}
-        >
-          <span>{parseDate(d.date).getDate()}</span>
-          <strong>{dayText(def, d)}</strong>
-        </li>
-      ))}
+      {days.map((d, i) => {
+        const className = `${styles.day} ${d.good ? styles.dayGood : ''} ${d.future ? styles.dayFuture : ''}`;
+        const style = i === 0 ? { gridColumnStart: parseDate(d.date).getDay() + 1 } : undefined;
+        const figures = <><span>{parseDate(d.date).getDate()}</span><strong>{dayText(def, d)}</strong></>;
+        if (!renderDay || d.value == null) {
+          return <li key={d.date} className={className} style={style} title={dayLabel(def, d)}>{figures}</li>;
+        }
+        return (
+          <li key={d.date} style={style}>
+            <button
+              type="button"
+              className={className}
+              title={dayLabel(def, d)}
+              aria-label={dayLabel(def, d)}
+              aria-expanded={d.date === picked}
+              onClick={() => setPicked(d.date === picked ? null : d.date)}
+            >
+              {figures}
+            </button>
+          </li>
+        );
+      })}
     </ol>
   );
+  return <>{grid}{pickedDay && renderDay(pickedDay.date)}</>;
 }
 
-export function GoalHistory({ def, target, weekStart, data }) {
+export function GoalHistory({ def, target, weekStart, data, renderDay }) {
   const [view, setView] = useState(() => savedView() ?? (def.byDay ? 'day' : def.monthly ? 'month' : 'week'));
   const [openKey, setOpenKey] = useState(null);
   const recent = useMemo(() => (view === 'day' ? goalDays(def, recentDays(weekStart), target, data) : []), [def, view, weekStart, target, data]);
@@ -84,10 +100,10 @@ export function GoalHistory({ def, target, weekStart, data }) {
             <button key={id} type="button" aria-pressed={view === id} onClick={() => pickView(id)}>{label}</button>
           ))}
         </div>
-        <span>{view === 'day' ? `${shortDate(recent[0].date)} – ${shortDate(recent[27].date)}` : `Click a ${view} to see its days.`}{perWeek ? ' Months show the average per week.' : ''}</span>
+        <span>{view === 'day' ? `${shortDate(recent[0].date)} – ${shortDate(recent[27].date)}` : `Click a ${view} to see its days.`}{perWeek ? ' Months show the average per week.' : ''}{renderDay ? ' Click a day to see its workouts.' : ''}</span>
       </div>
 
-      {view === 'day' && <DayGrid def={def} days={recent} />}
+      {view === 'day' && <DayGrid key={recent[0].date} def={def} days={recent} renderDay={renderDay} />}
       <ol className={styles.weeks}>
         {periods.map(p => (
           <li key={p.key}>
@@ -112,7 +128,7 @@ export function GoalHistory({ def, target, weekStart, data }) {
               ? goalStatusText({ def, actual: null })
               : `${goalValueText(def, open.value, target)}${perWeek ? ', average per week' : ''}`}
           </p>
-          <DayGrid def={def} days={days} />
+          <DayGrid key={open.key} def={def} days={days} renderDay={renderDay} />
         </div>
       )}
     </div>

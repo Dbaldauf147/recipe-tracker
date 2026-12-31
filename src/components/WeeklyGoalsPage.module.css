@@ -76,6 +76,17 @@
 .day span { font-size: var(--font-size-xs); color: var(--color-text-secondary); }
 .dayGood strong { color: var(--color-success); }
 .dayFuture { opacity: 0.45; }
+button.day { width: 100%; box-sizing: border-box; color: inherit; cursor: pointer; }
+button.day:hover { border-color: var(--color-accent); }
+button.day[aria-expanded="true"] { border-color: var(--color-accent); background: var(--color-accent-light); }
+.dayDetail { margin-top: var(--space-3); padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); font-size: var(--font-size-sm); }
+.dayDetail p { margin: 0; color: var(--color-text-secondary); }
+.dayDetail ul { margin: 0; padding: 0; list-style: none; }
+.dayDetail li { padding: var(--space-3) 0; border-top: 1px solid var(--color-border-light); }
+.dayDetail li:last-child { padding-bottom: 0; }
+.dayDetail h4 { margin: 0 0 var(--space-2); font-size: var(--font-size-sm); }
+.dayWorkoutHead { display: flex; justify-content: space-between; gap: var(--space-3); font-weight: 600; }
+.dayWorkoutHead span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .logDays { flex-basis: 100%; min-width: 0; margin: 0; padding: 0; border: none; }
 .logDays legend { padding: 0; margin-bottom: var(--space-2); font-size: var(--font-size-sm); font-weight: 600; }

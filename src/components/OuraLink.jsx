@@ -1,12 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { fetchOuraRecent, loadOuraWorkouts } from '../utils/ouraClient';
-import { ouraWorkoutsOn, mergeOuraWorkouts, daysToFetch } from '../utils/ouraLinks';
+import { describeOuraWorkout, ouraWorkoutsOn, mergeOuraWorkouts, daysToFetch } from '../utils/ouraLinks';
 import { useMaxHeartRate } from '../hooks/useMaxHeartRate';
 import { WorkoutHeartRate } from './OuraHeartRate';
 import styles from './OuraLink.module.css';
 
 const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : 'Workout');
-const fmtTime = (iso) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 function todayKey() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -16,16 +15,6 @@ const dayLabel = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', {
   weekday: 'short', month: 'short', day: 'numeric',
   ...(d.slice(0, 4) !== todayKey().slice(0, 4) ? { year: 'numeric' } : {}),
 });
-
-function describe(w) {
-  const mins = Math.round((Date.parse(w.end) - Date.parse(w.start)) / 60000);
-  return [
-    w.start && fmtTime(w.start),
-    mins > 0 && `${mins} min`,
-    w.calories != null && `${w.calories} cal`,
-    w.heartRate ? `${w.heartRate.avg} bpm avg` : 'no heart rate',
-  ].filter(Boolean).join(' · ');
-}
 
 /** The heart on a cardio row: outlined until it's linked. */
 export function OuraLinkButton({ exercise, linked, onClick }) {
@@ -110,7 +99,7 @@ export function OuraLinkPanel({ user, exercise, dates, initialDate, links }) {
       {linked && !choosing && (
         <>
           <div className={styles.linkedName}>{cap(linked.name)}</div>
-          <div className={styles.meta}>{describe(linked)}</div>
+          <div className={styles.meta}>{describeOuraWorkout(linked)}</div>
           {linked.heartRate
             ? <WorkoutHeartRate hr={linked.heartRate} name={exercise} maxHr={maxHr.value} />
             : !loading && status === 'ok' && <p className={styles.note}>Oura has no heart rate for this workout.</p>}
@@ -132,7 +121,7 @@ export function OuraLinkPanel({ user, exercise, dates, initialDate, links }) {
               <li key={w.id}>
                 <button type="button" className={styles.option} aria-pressed={w.id === linkedId} onClick={() => choose(w.id)}>
                   <strong>{cap(w.name)}</strong>
-                  <span className={styles.meta}>{describe(w)}</span>
+                  <span className={styles.meta}>{describeOuraWorkout(w)}</span>
                 </button>
               </li>
             ))}

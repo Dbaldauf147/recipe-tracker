@@ -4,6 +4,7 @@
 // minutes a week at that heart rate, counted from Oura workouts. `minutes` is
 // the goal until you set one: the low end of `duration`, so one session.
 import { minutesAtEach } from './heartRateZones.js';
+import { ouraWorkoutsOn } from './ouraLinks.js';
 
 export const CARDIO_GOALS = [
   {
@@ -69,6 +70,30 @@ export function cardioGoalAt(bpm, maxHr) {
 // Oura records these as workouts too, and they aren't cardio.
 const NOT_CARDIO = /strength|weight ?(lift|train)|yoga|pilates|stretch|meditat|sauna/i;
 
+const isCounted = (w) => !!w.heartRate && !NOT_CARDIO.test(w.activity || '');
+const noMinutes = () => Object.fromEntries(CARDIO_GOALS.map(g => [g.goalKey, 0]));
+
+/** One workout's minutes toward each goal, whether or not its kind counts. */
+function workoutMinutes(w, maxHr) {
+  const out = noMinutes();
+  for (const { bpm, minutes } of minutesAtEach(w.heartRate?.points)) {
+    const key = cardioGoalAt(bpm, maxHr);
+    if (key) out[key] += minutes;
+  }
+  return out;
+}
+
+/** One day's workouts, earliest first, each with the minutes it added to a goal.
+ *  The minutes add up to that day in cardioMinutesByDay. `skipped` is why a
+ *  workout doesn't count: 'kind' (strength, yoga…) or 'noHeartRate'. */
+export function cardioWorkoutsOn(workouts, date, goalKey, maxHr) {
+  return ouraWorkoutsOn(workouts, date).map(workout => ({
+    workout,
+    minutes: isCounted(workout) && maxHr ? workoutMinutes(workout, maxHr)[goalKey] : 0,
+    skipped: isCounted(workout) ? null : NOT_CARDIO.test(workout.activity || '') ? 'kind' : 'noHeartRate',
+  }));
+}
+
 /**
  * { 'YYYY-MM-DD': { cardioLong, cardioTempo, cardioIntervals } } in minutes.
  *
@@ -78,17 +103,13 @@ const NOT_CARDIO = /strength|weight ?(lift|train)|yoga|pilates|stretch|meditat|s
 export function cardioMinutesByDay(workouts, ringDays, maxHr) {
   const out = {};
   if (!maxHr) return out;
-  const zeros = () => Object.fromEntries(CARDIO_GOALS.map(g => [g.goalKey, 0]));
   const list = (workouts || []).filter(w => w?.date);
   const first = list.reduce((min, w) => (w.date < min ? w.date : min), '9999');
-  for (const d of ringDays || []) if (d >= first) out[d] = zeros();
+  for (const d of ringDays || []) if (d >= first) out[d] = noMinutes();
   for (const w of list) {
-    const day = (out[w.date] ||= zeros());
-    if (!w.heartRate || NOT_CARDIO.test(w.activity || '')) continue;
-    for (const { bpm, minutes } of minutesAtEach(w.heartRate.points)) {
-      const key = cardioGoalAt(bpm, maxHr);
-      if (key) day[key] += minutes;
-    }
+    const day = (out[w.date] ||= noMinutes());
+    if (!isCounted(w)) continue;
+    for (const [key, minutes] of Object.entries(workoutMinutes(w, maxHr))) day[key] += minutes;
   }
   return out;
 }

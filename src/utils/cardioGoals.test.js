@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CARDIO_GOALS, bpmRange, cardioGoalAt, cardioMinutesByDay, percentRange } from './cardioGoals.js';
+import { CARDIO_GOALS, bpmRange, cardioGoalAt, cardioMinutesByDay, cardioWorkoutsOn, percentRange } from './cardioGoals.js';
 import { goalTargets, goalWrite, summarizeGoals, weekStartOf } from './goals.js';
 import { goalPeriods } from './goalPeriods.js';
 
@@ -32,6 +32,20 @@ test('minutes by day: lifting is out, and days without the ring are unknown', ()
   assert.equal(out['2026-12-01'], undefined); // before the first workout
   assert.equal(out['2026-12-10'], undefined);
   assert.deepEqual(cardioMinutesByDay([session('2026-12-07', 120, 30)], days, null), {});
+});
+
+test('a day’s workouts add up to its minutes, and say why one was left out', () => {
+  const all = [
+    { ...session('2026-12-07', 120, 11), id: 'b', start: '2026-12-07T18:00:00Z' },
+    { ...session('2026-12-07', 120, 21), id: 'a', start: '2026-12-07T08:00:00Z' },
+    { ...session('2026-12-07', 120, 50, 'strength training'), id: 'c', start: '2026-12-07T19:00:00Z' },
+    { id: 'd', date: '2026-12-07', activity: 'cycling', heartRate: null, start: '2026-12-07T20:00:00Z' },
+    session('2026-12-08', 120, 40),
+  ];
+  const day = cardioWorkoutsOn(all, '2026-12-07', 'cardioLong', 183);
+  assert.deepEqual(day.map(x => [x.workout.id, x.minutes, x.skipped]), [['a', 21, null], ['b', 11, null], ['c', 0, 'kind'], ['d', 0, 'noHeartRate']]);
+  assert.equal(day.reduce((s, x) => s + x.minutes, 0), cardioMinutesByDay(all, [], 183)['2026-12-07'].cardioLong);
+  assert.deepEqual(cardioWorkoutsOn(all, '2026-12-09', 'cardioLong', 183), []);
 });
 
 test('the cardio goals are rows like any other, and only when asked for', () => {

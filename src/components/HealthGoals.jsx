@@ -17,6 +17,7 @@ import {
 import { CARDIO_GOALS, cardioMinutesByDay, cardioRange } from '../utils/cardioGoals';
 import { mergeOuraWorkouts } from '../utils/ouraLinks';
 import { useMaxHeartRate } from '../hooks/useMaxHeartRate';
+import { CardioDay } from './CardioDay';
 import { CardioGoalInfo } from './CardioGoalInfo';
 import { GoalHistory } from './GoalHistory';
 import { GoalsTable } from './GoalsTable';
@@ -210,7 +211,17 @@ export function HealthGoals({ user, weekStart, showCardio }) {
             : `Saves as you go.${def.kind === 'min' ? ' Set it to 0 to turn it off.' : ''}`}
         </p>
         <CardioGoalInfo goalKey={def.key} maxHr={maxHr} />
-        {row && <GoalHistory def={def} target={target} weekStart={weekStart} data={data} />}
+        {row && (
+          <GoalHistory
+            def={def}
+            target={target}
+            weekStart={weekStart}
+            data={data}
+            renderDay={def.needs === 'cardioMinutes'
+              ? date => <CardioDay date={date} goalKey={def.key} workouts={ring.workouts} maxHr={maxHr.value} />
+              : undefined}
+          />
+        )}
       </div>
     );
   }
