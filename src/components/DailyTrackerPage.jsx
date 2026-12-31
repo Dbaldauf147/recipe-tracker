@@ -14,7 +14,7 @@ import { RecipeDetail } from './RecipeDetail';
 import styles from './DailyTrackerPage.module.css';
 import { WEEK_RANGE, chartRangeDates, weekRangeLabel, splitPlanned, uniqueSeries, planKey, isPlanKey } from '../utils/chartRange';
 import { parseQuantity } from '../utils/parseQuantity';
-import { isTravelDay, setTravelDay as withTravelDay } from '../utils/dayMarks';
+import { isTravelDay, setTravelDay as withTravelDay, toggleEatingOutMeal, trackMeal } from '../utils/dayMarks';
 
 import { setEventTag, eventTagOf, suggestedEventNames } from '../utils/specialMeals';
 
@@ -4216,6 +4216,9 @@ function WeeklyView({ dailyLog, date, recipes, onDayClick, onMoveEntry, onAddToS
                   slotIdx > 0 ? styles.weeklyGridRowDivider : '',
                   isDragTarget ? styles.weeklySlotDragOver : '',
                 ].filter(Boolean).join(' ');
+                // Every main meal of a travel day is eating out, whatever its list says.
+                const travelMeal = day.travelDay && slot !== 'snack';
+                const eatingOut = travelMeal || day.eatingOutMeals.includes(slot);
                 return (
                   <div
                     key={`${day.dateStr}-${slot}`}
@@ -4246,9 +4249,9 @@ function WeeklyView({ dailyLog, date, recipes, onDayClick, onMoveEntry, onAddToS
                           it while adding food was too easy when they were adjacent. */}
                       {mode === 'prepare' && slot !== 'snack' && onToggleEatingOut && (
                         <button
-                          className={`${styles.weeklySlotEatOutBtn} ${day.eatingOutMeals.includes(slot) ? styles.weeklySlotEatOutBtnActive : ''}`}
+                          className={`${styles.weeklySlotEatOutBtn} ${eatingOut ? styles.weeklySlotEatOutBtnActive : ''}`}
                           onClick={e => { e.stopPropagation(); onToggleEatingOut(day.dateStr, slot); }}
-                          title={day.eatingOutMeals.includes(slot)
+                          title={eatingOut
                             ? `Eating out — click to track ${MEAL_LABELS[slot]} again`
                             : `Mark ${MEAL_LABELS[slot]} as eating out (won't be tracked)`}
                         >×</button>
@@ -4273,18 +4276,18 @@ function WeeklyView({ dailyLog, date, recipes, onDayClick, onMoveEntry, onAddToS
                         >+</button>
                       </div>
                     </div>
-                    {day.daySkipped ? (
-                      <span className={styles.weeklyColSkipped}>{day.travelDay && slot !== 'snack' ? '✈️ Eating out' : 'Not Tracked'}</span>
-                    ) : day.eatingOutMeals.includes(slot) ? (
+                    {day.daySkipped && !travelMeal ? (
+                      <span className={styles.weeklyColSkipped}>Not Tracked</span>
+                    ) : eatingOut ? (
                       (mode === 'prepare' && onPickEatOut) ? (
                         <button
                           type="button"
                           className={`${styles.weeklyColEatingOut} ${styles.weeklyColEatingOutBtn}`}
                           onClick={e => { e.stopPropagation(); onPickEatOut(day.dateStr, slot); }}
                           title="Eating out — click to pick where you ate. (Use × above to track this meal normally again.)"
-                        >🍔 Eating out — pick a place</button>
+                        >{travelMeal ? '✈️' : '🍔'} Eating out — pick a place</button>
                       ) : (
-                        <span className={styles.weeklyColEatingOut} title="Eating out — not tracked. Click × to track this meal again.">🍔 Eating out</span>
+                        <span className={styles.weeklyColEatingOut} title="Eating out — not tracked. Click × to track this meal again.">{travelMeal ? '✈️' : '🍔'} Eating out</span>
                       )
                     ) : day.skippedMeals.includes(slot) ? (
                       <span className={styles.weeklyColSkippedMeal}>Skipped</span>
@@ -5451,17 +5454,12 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
   // Mark/unmark a (date, slot) as "eating out — won't be tracked". Greyed in the
   // grid, counts as an eating-out meal on the Week Plan, and the drag-spread
   // skips it. Stored per-day on `eatingOutMeals` (mirrors skippedMeals), which
-  // slimLogForFirestore preserves, so it syncs with no schema change.
+  // slimLogForFirestore preserves, so it syncs with no schema change. On a travel
+  // day this takes back just the one meal (utils/dayMarks.js).
   function toggleEatingOut(targetDate, slot) {
     const d = targetDate || date;
     setDailyLog(prev => {
-      const next = { ...prev };
-      if (!next[d]) next[d] = { entries: [] };
-      const current = next[d].eatingOutMeals || [];
-      const updated = current.includes(slot)
-        ? current.filter(s => s !== slot)
-        : [...current, slot];
-      next[d] = { ...next[d], eatingOutMeals: updated };
+      const next = toggleEatingOutMeal(prev, d, slot);
       saveDailyLog(next, user, prev);
       return next;
     });
@@ -5495,13 +5493,10 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
     setDailyLog(prev => {
       const next = { ...prev };
       if (!next[d]) next[d] = { entries: [] };
-      const dayNext = { ...next[d], entries: [...next[d].entries, finalEntry] };
-      // Logging a real eating-out meal supersedes the "eating out — not tracked"
-      // placeholder for that slot, so the meal itself shows in the grid.
-      if (entry.eatingOut && Array.isArray(dayNext.eatingOutMeals) && dayNext.eatingOutMeals.includes(slot)) {
-        dayNext.eatingOutMeals = dayNext.eatingOutMeals.filter(s => s !== slot);
-      }
-      next[d] = dayNext;
+      // Logging a meal supersedes the "eating out — not tracked" placeholder for
+      // that slot, travel's included, so the meal itself shows in the grid.
+      const day = trackMeal(next[d], slot);
+      next[d] = { ...day, entries: [...(day.entries || []), finalEntry] };
       saveDailyLog(next, user, prev);
       return next;
     });
@@ -5585,6 +5580,8 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
       for (let i = 0; i < fillDays.length && placed < plannedServings; i++) {
         const d = fillDays[i];
         if (!next[d]) next[d] = { entries: [] };
+        // Dropping onto an eating-out meal overrides it; see isDropDay below.
+        if (i === 0) next[d] = trackMeal(next[d], slot);
         const dayData = next[d];
         if (dayData.daySkipped) continue;
         if ((dayData.skippedMeals || []).includes(slot)) continue;
@@ -5666,6 +5663,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
         d,
         skipped: dailyLog[d]?.daySkipped ? 'y' : '',
         slots: dailyLog[d]?.skippedMeals || [],
+        out: dailyLog[d]?.eatingOutMeals || [],
         entries: (dailyLog[d]?.entries || []).filter(e => !e.autoSuggested).map(e => ({ id: e.id, slot: e.mealSlot, r: e.recipeId, n: e.ingredientName })),
       })),
       recipeKeys: recipes.map(r => `${r.id}:${r.servings}:${r.category}`).join('|'),
@@ -5894,16 +5892,18 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
           ...next[sourceDate],
           entries: next[sourceDate].entries.map(e => e.id === entryId ? movedEntry : e),
         };
+        next[sourceDate] = trackMeal(next[sourceDate], targetSlot);
       } else {
         next[sourceDate] = {
           ...next[sourceDate],
           entries: next[sourceDate].entries.filter(e => e.id !== entryId),
         };
-        if (next[sourceDate].entries.length === 0 && !next[sourceDate].daySkipped && !(Array.isArray(next[sourceDate].cookRecipes) && next[sourceDate].cookRecipes.length) && !(Array.isArray(next[sourceDate].autoSkip) && next[sourceDate].autoSkip.length)) {
+        if (next[sourceDate].entries.length === 0 && !next[sourceDate].daySkipped && !next[sourceDate].eatingOutMeals?.length && !(Array.isArray(next[sourceDate].cookRecipes) && next[sourceDate].cookRecipes.length) && !(Array.isArray(next[sourceDate].autoSkip) && next[sourceDate].autoSkip.length)) {
           delete next[sourceDate];
         }
         if (!next[targetDate]) next[targetDate] = { entries: [] };
-        next[targetDate] = { ...next[targetDate], entries: [...next[targetDate].entries, movedEntry] };
+        const target = trackMeal(next[targetDate], targetSlot);
+        next[targetDate] = { ...target, entries: [...(target.entries || []), movedEntry] };
       }
       saveDailyLog(next, user, prev);
       return next;
@@ -5948,6 +5948,7 @@ export function DailyTrackerPage({ recipes, getRecipe, onClose, user, weeklyPlan
 
       if (next[targetDate].entries.length === 0
         && !next[targetDate].daySkipped
+        && !next[targetDate].eatingOutMeals?.length
         && !(Array.isArray(next[targetDate].cookRecipes) && next[targetDate].cookRecipes.length)
         && !(Array.isArray(next[targetDate].autoSkip) && next[targetDate].autoSkip.length)) {
         delete next[targetDate];
