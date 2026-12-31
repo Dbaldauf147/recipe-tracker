@@ -8,6 +8,9 @@
 // whatever was logged or planned in them is taken off the day. It is kept in
 // `travelPrev`, so un-marking the day puts it back. Snacks stay where they are.
 //
+// One meal of a travel day can be taken back (`trackMeal`). `daySkipped` covers
+// the whole day, so that ends the travel day; the other meals stay eating out.
+//
 // MIRRORED by the PrepDay app's src/utils/dayMarks.ts. Keep the two in step.
 
 import { MAIN_MEALS } from './mealsTracked.js';
@@ -67,4 +70,43 @@ export function setTravelDay(log, dateStr, on) {
       } : {}),
     },
   };
+}
+
+/**
+ * Track `slot` after all, on a travel day or where it was marked eating out.
+ * What travel took off that meal comes back with `restore`; without it (a new
+ * meal is taking its place) it is dropped. Returns the same day when the meal
+ * is neither.
+ */
+export function trackMeal(day, slot, { restore = false } = {}) {
+  if (!MAIN_MEALS.includes(slot)) return day;
+  const travel = isTravelDay(day);
+  // Every meal of a travel day shows as eating out, whatever its list says.
+  const out = travel ? MAIN_MEALS : list(day?.eatingOutMeals);
+  if (!out.includes(slot)) return day;
+  const prev = day.travelPrev;
+  const others = (v) => list(v).filter(s => s !== slot);
+  return {
+    ...day,
+    ...(travel ? { daySkipped: false, travelDay: false } : {}),
+    eatingOutMeals: others(out),
+    ...(prev ? {
+      entries: restore
+        ? joinEntries(list(prev.entries).filter(e => e?.mealSlot === slot), list(day.entries))
+        : list(day.entries),
+      travelPrev: {
+        entries: list(prev.entries).filter(e => e?.mealSlot !== slot),
+        eatingOutMeals: others(prev.eatingOutMeals),
+        skippedMeals: others(prev.skippedMeals),
+      },
+    } : {}),
+  };
+}
+
+/** Mark one meal eating out, or track it again if it already is. */
+export function toggleEatingOutMeal(log, dateStr, slot) {
+  const day = log[dateStr] || { entries: [] };
+  const tracked = trackMeal(day, slot, { restore: true });
+  const next = tracked !== day ? tracked : { ...day, eatingOutMeals: [...list(day.eatingOutMeals), slot] };
+  return { ...log, [dateStr]: next };
 }
