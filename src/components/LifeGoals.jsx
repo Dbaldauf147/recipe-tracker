@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TREND_MONTHS, TREND_WEEKS, isGoalOn, summarizeGoals } from '../utils/goals';
 import { canBeGoal, habitGoal, isDoneMark, withMark } from '../utils/habitGoals';
-import { monthlyDueIn, periodKey, tracksDate } from '../utils/habitOutstanding';
+import { periodKey, tracksDate } from '../utils/habitOutstanding';
 import { LIFE_TYPES, SCREEN_GOAL, hasScreenTime, isDaily, lifeGoalList, lifeGoals, lifeNumber, monthOfWeek, pullVersion, withLog } from '../utils/lifeGoals';
 import { loadHabitMarks, loadLifeGoals, loadScreenDays, saveHabitMark, saveLifeGoalList, saveLifeGoalLog } from '../utils/lifeGoalsStore';
 import { isoDate, parseDate, weekDates } from '../utils/weekGoals';
@@ -254,35 +254,6 @@ export function LifeGoals({ area, user, weekStart }) {
     return { ...s, rows: defs.map(d => s.rows.find(r => r.def === d)).filter(Boolean) };
   }, [weekStart, data, targets, defs]);
 
-  const showsToday = weekDates(weekStart).includes(todayKey);
-  /** A one-click tick for today (this week, for a weekly habit) on the row itself. */
-  function todayButton(def) {
-    const goal = goals.find(g => g.id === def.key);
-    if (!showsToday || !isGoalOn(def, targets[def.key])) return null;
-    const weekly = goal.type === 'times';
-    const monthly = goal.type === 'monthly';
-    let on;
-    let toggle;
-    if (goal.habitId) {
-      if (!uid || !def.habit || (!weekly && !monthly && !tracksDate(def.habit, parseDate(todayKey)))) return null;
-      if (monthly && !monthlyDueIn(def.habit, todayKey.slice(0, 7))) return null;
-      const key = monthly ? todayKey.slice(0, 7) : weekly ? periodKey('Weekly', weekStart) : todayKey;
-      on = isDoneMark(marks.habitLog[key]?.[goal.habitId]);
-      toggle = () => markHabit(goal.habitId, key, on ? null : 'done');
-    } else {
-      if (goal.type !== 'days') return null;
-      on = saved.logs?.[goal.id]?.[todayKey] > 0;
-      toggle = () => log(goal.id, todayKey, on ? 0 : 1);
-    }
-    const when = monthly ? 'this month' : weekly ? 'this week' : 'today';
-    return (
-      <button
-        type="button" className={styles.todayBtn} aria-pressed={on} aria-label={`${def.label}: done ${when}`}
-        onClick={e => { e.stopPropagation(); toggle(); }}
-      >{on ? `✓ Done ${when}` : `Mark ${when}`}</button>
-    );
-  }
-
   function renderEditor(def) {
     const goal = goals.find(g => g.id === def.key);
     const target = targets[def.key];
@@ -347,7 +318,7 @@ export function LifeGoals({ area, user, weekStart }) {
       {saveFailed && <p className={styles.notice} role="alert">Your last change didn’t save. Check your connection and make it again.</p>}
       {!marks && goals.some(g => g.habitId) && <p className={styles.notice}>Couldn’t load your habits, so the goals that follow one are blank. Check your connection and reload.</p>}
       {!screenDays && goals.some(g => g.type === 'screen') && <p className={styles.notice}>Couldn’t load your Instagram time, so that goal is blank. Check your connection and reload.</p>}
-      {summary.rows.length > 0 && <GoalsTable rows={summary.rows} weekStart={weekStart} openKey={openKey} setOpenKey={setOpenKey} renderEditor={renderEditor} action={todayButton} />}
+      {summary.rows.length > 0 && <GoalsTable rows={summary.rows} weekStart={weekStart} openKey={openKey} setOpenKey={setOpenKey} renderEditor={renderEditor} />}
       {summary.off.length > 0 && (
         <div className={styles.off}>
           <span>Turned off:</span>
